@@ -23,6 +23,7 @@ function createApp(db) {
   // Test-paper uploads arrive as base64 JSON (4 MB file -> ~5.4 MB); everything else stays small.
   app.use('/api/candidates/:id/files', express.json({ limit: '6mb' }));
   app.use('/api/teachers/:id/photo', express.json({ limit: '3mb' }));
+  app.use('/api/calls/import', express.json({ limit: '6mb' })); // sheet .xlsx as base64
   app.use(express.json({ limit: '200kb' }));
   app.use(cookieParser());
 

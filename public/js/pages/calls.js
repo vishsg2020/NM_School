@@ -4,7 +4,7 @@ import {
   state, api, get, esc, html, raw, pill, inr, fmtDate, fmtStamp, fmtTime, fmtMonth, table, drawer, onSubmit, options, opt, setQuery,
   can, toast, uid, todayLocal, addDays, stateBox, confirmBox, ApiError,
 } from '../core.js';
-import { candidateForm, historyList } from './pretests.js';
+import { candidateForm, historyList, toBase64 } from './pretests.js';
 import { waNumber } from './admissions.js';
 import { barList } from '../charts.js';
 
@@ -269,7 +269,9 @@ async function summary(body, query) {
     <div class="chart-grid">
       <section class="panel"><h2>New leads by category</h2>${raw(barList(s.byCategory.map(c => ({ label: c.label, value: c.n })), { money: false, title: 'New leads by category', narrow }))}</section>
       <section class="panel"><h2>Calls by response</h2>${raw(barList(s.byResponse.map(c => ({ label: c.label || '—', value: c.n })), { money: false, title: 'Calls by response', narrow }))}</section>
-    </div>`;
+    </div>
+    <div id="cs-import"></div>`;
+  importPanel(body.querySelector('#cs-import'));
   body.querySelector('#cs-m').addEventListener('change', ev => { if (/^\d{4}-\d{2}$/.test(ev.target.value)) { setQuery({ tab: 'summary', month: ev.target.value }); summary(body, { month: ev.target.value }); } });
   body.querySelector('#cs-copy').addEventListener('click', async () => {
     const r = await api('POST', '/api/targets/copy', { month });
@@ -291,4 +293,55 @@ async function summary(body, query) {
       }),
     });
   };
+}
+
+// ---------- One-time import of the old Sales Management sheet (Manager) ----------
+const IMPORT_ROWS = [['leads_in_sheet', 'Leads in the sheet'], ['leads_new', 'New leads to add'], ['leads_skipped', 'Already in the app (skipped)'],
+  ['calls_in_sheet', 'Calls in the history'], ['calls_new', 'New calls to add'], ['calls_skipped', 'Calls already in (skipped)'],
+  ['calls_from_lead_row', 'Leads with a latest response but no history row (one call each)'], ['calls_without_lead', 'Calls whose lead is missing (left out)']];
+async function importPanel(box) {
+  const { last } = await get('/api/calls/import').catch(() => ({ last: null }));
+  box.innerHTML = html`<div class="cols top-gap">
+    <section class="panel"><h2>Import the old Sales Management sheet</h2>
+      <p class="small muted">One-time move from Google Sheets. In the sheet use <b>File → Download → Microsoft Excel (.xlsx)</b>, then choose the file here.
+        Check it first (nothing is saved), then import. Running it again later is harmless: leads and calls already in are skipped.</p>
+      ${raw(last ? html`<p class="notice info">Imported on ${fmtStamp(last.at)} by ${last.by}: ${last.leads_new} leads, ${last.calls_new} calls${last.filename ? ` (${last.filename})` : ''}.</p>` : '')}
+      <form id="imp-form" novalidate>
+        <div class="field"><label for="imp-file">Sheet file (.xlsx) *</label><input id="imp-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"><div class="hint" id="imp-info"></div></div>
+        <div class="row"><button class="btn" type="button" id="imp-check">1. Check the file (saves nothing)</button><button class="btn primary" type="button" id="imp-go" disabled>2. Import</button></div>
+      </form>
+    </section>
+    <section class="panel hidden" id="imp-result" aria-live="polite"></section></div>`;
+  const file = box.querySelector('#imp-file'); const go = box.querySelector('#imp-go'); const out = box.querySelector('#imp-result');
+  let payload = null;
+  const show = (r, dry) => {
+    const st = r.stats;
+    out.classList.remove('hidden');
+    const word = { 'New leads to add': 'Leads added', 'New calls to add': 'Calls added' };
+    out.innerHTML = `<h2>${dry ? 'Check result' : 'Imported'}</h2>${table([{ label: 'What', cell: x => esc(dry ? x[1] : word[x[1]] || x[1]) }, { label: 'Count', cls: 'num', cell: x => `<strong>${esc(st[x[0]])}</strong>` }],
+      IMPORT_ROWS.filter(([k]) => st[k] || ['leads_in_sheet', 'leads_new', 'calls_in_sheet', 'calls_new'].includes(k)))}
+      <p class="small">${st.reps_created.length ? `Sales reps ${dry ? 'to add' : 'added'} as inactive users: <b>${esc(st.reps_created.join(', '))}</b>. Give them a login under Users → Edit.` : 'No new sales reps.'}</p>
+      <p class="small muted">${dry ? 'Nothing has been saved yet. Press <b>Import</b> to save these.' : 'Done. The leads are now in the Calls lists.'}</p>`;
+  };
+  file.addEventListener('change', async () => {
+    payload = null; go.disabled = true; out.classList.add('hidden');
+    const f = file.files[0]; if (!f) { box.querySelector('#imp-info').textContent = ''; return; }
+    if (f.size > 4 * 1024 * 1024) { toast('The file is larger than 4 MB', 'error'); file.value = ''; return; }
+    box.querySelector('#imp-info').textContent = `${f.name} · ${Math.max(1, Math.round(f.size / 1024))} KB`;
+    payload = { filename: f.name, data: await toBase64(f) };
+  });
+  box.querySelector('#imp-check').addEventListener('click', async ev => {
+    if (!payload) { toast('Choose the sheet file first', 'error'); return; }
+    ev.target.disabled = true;
+    try { const r = await api('POST', '/api/calls/import', { ...payload, dry: true }); show(r, true); go.disabled = false; }
+    catch (e) { toast(e.message, 'error'); } finally { ev.target.disabled = false; }
+  });
+  go.addEventListener('click', async () => {
+    if (!payload) return;
+    const ok = await confirmBox({ title: 'Import the sheet now?', message: 'Leads and calls from the sheet will be added. Anything already in is skipped.', confirmLabel: 'Import' });
+    if (!ok) return;
+    go.disabled = true;
+    try { const r = await api('POST', '/api/calls/import', { ...payload, dry: false }); show(r, false); toast('Sheet imported'); payload = null; file.value = ''; box.querySelector('#imp-info').textContent = ''; }
+    catch (e) { toast(e.message, 'error'); go.disabled = false; }
+  });
 }

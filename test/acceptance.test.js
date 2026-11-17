@@ -1233,3 +1233,43 @@ test('Calls: tele team logs calls, queues, pre-test hand-off, visibility, summar
   r = await M.patch(`/api/users/${meghaId}`, { email: 'megha.n@x.in', password: 'another-pass-1' });
   assert.equal(r.status, 200); assert.equal(r.data.email, 'megha.n@x.in');
 });
+
+test('Calls: Manager imports the old Sales Management sheet (check first, then import; repeat adds nothing)', async () => {
+  const ExcelJS = require('exceljs');
+  const wb = new ExcelJS.Workbook();
+  const L = wb.addWorksheet('Leads'); L.addRow(['Leads']); L.addRow(['Manager master data.']);
+  L.addRow(['Lead ID', 'Assigned Rep', 'Created Date/Time', 'Phone Number', 'Name', 'Location', 'Gender', 'Age', 'Category', 'Latest Action', 'Latest Response', 'Last Called Date/Time', 'Queue Status', 'Sale Amount', 'Order ID', 'Current Status']);
+  L.addRow(['NM-20261001-AAA111', 'Test Rep', new Date(Date.UTC(2026, 9, 1, 10, 30)), 9800000001, 'Ammu', 'Kerala', 'Female', 7, 'Online Course', 'Called', 'Call Later', new Date(Date.UTC(2026, 9, 1)), 'Call Later', null, null, 'Open']);
+  L.addRow(['NM-20261002-BBB222', 'Sam Sales', new Date(Date.UTC(2026, 9, 2, 9, 0)), 9800000002, 'NIL', 'NIL', null, 0, 'NM', 'Called', 'Not Available', new Date(Date.UTC(2026, 9, 2)), 'Reconnect', null, null, 'Open']);
+  L.addRow(['NM-20261003-CCC333', 'Sam Sales', new Date(Date.UTC(2026, 9, 3, 9, 0)), 9800000003, 2, null, null, null, 'KVS', 'Called', 'Interested', new Date(Date.UTC(2026, 9, 3)), null, null, null, 'Open']);
+  const H = wb.addWorksheet('Activity History'); H.addRow(['Activity History']); H.addRow(['Append-only audit trail.']);
+  H.addRow(['Activity ID', 'Date/Time', 'Lead ID', 'Lead Name', 'Assigned Rep', 'Action', 'Response', 'Notes', 'Sale Amount', 'Order ID', 'Updated By']);
+  H.addRow(['ACT-0001', new Date(Date.UTC(2026, 9, 1)), 'NM-20261001-AAA111', 'Ammu', 'Test Rep', 'Called', 'Call Later', 'First call', null, null, 'Form']);
+  H.addRow(['ACT-0002', new Date(Date.UTC(2026, 9, 2)), 'NM-20261002-BBB222', 'NIL', 'Sam Sales', 'Called', 'Not Available', null, null, null, 'Form']);
+  const data = Buffer.from(await wb.xlsx.writeBuffer()).toString('base64');
+
+  assert.equal((await S.post('/api/calls/import', { data, dry: true })).status, 403);
+  assert.equal((await M.post('/api/calls/import', { data: Buffer.from('hello').toString('base64'), dry: true })).status, 400);
+  let r = await M.post('/api/calls/import', { data, filename: 'sheet.xlsx', dry: true });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual([r.data.stats.leads_new, r.data.stats.calls_new, r.data.stats.calls_from_lead_row], [3, 2, 1]);
+  assert.deepEqual(r.data.stats.reps_created, ['Test Rep']);
+  assert.equal((await M.get('/api/leads?tab=all&q=AAA')).data.rows.length, 0, 'the check saves nothing');
+  assert.equal((await M.get('/api/calls/import')).data.last, null);
+  r = await M.post('/api/calls/import', { data, filename: 'sheet.xlsx', dry: false });
+  assert.equal(r.status, 200); assert.equal(r.data.stats.leads_new, 3);
+  const ammu = (await M.get('/api/leads?tab=all&q=AAA')).data.rows[0];
+  assert.equal(ammu.name, 'Ammu'); assert.equal(ammu.last_response, 'Call Later'); assert.equal(ammu.rep_name, 'Test Rep'); assert.equal(ammu.source, 'import');
+  assert.equal(ammu.created_at, '2026-10-01T05:00:00.000Z', 'sheet times are India time');
+  const nil = (await M.get('/api/leads?tab=all&q=BBB')).data.rows[0];
+  assert.equal(nil.name, null); assert.equal(nil.location, null); assert.equal(nil.age, null);
+  assert.ok((await S.get('/api/leads?tab=reconnect')).data.rows.some(x => x.lead_code === 'NM-20261002-BBB222'), 'Sam sees his imported lead');
+  assert.ok((await S.get('/api/leads?tab=interested')).data.rows.some(x => x.lead_code === 'NM-20261003-CCC333'), 'latest response with no history row becomes one call');
+  const users = (await M.get('/api/users')).data;
+  assert.equal(users.find(u => u.name === 'Test Rep').active, 0);
+  const last = (await M.get('/api/calls/import')).data.last;
+  assert.equal(last.leads_new, 3); assert.equal(last.calls_new, 3); assert.equal(last.filename, 'sheet.xlsx');
+  r = await M.post('/api/calls/import', { data, dry: false });
+  assert.deepEqual([r.data.stats.leads_new, r.data.stats.calls_new, r.data.stats.calls_from_lead_row, r.data.stats.leads_skipped], [0, 0, 0, 3]);
+  assert.deepEqual(r.data.stats.reps_created, []);
+});

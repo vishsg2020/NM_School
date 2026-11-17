@@ -214,7 +214,9 @@ ones; the Manager sees all and can reassign.
   attention. Admitted = new admissions credited to the rep (same as Reports); conversion = admitted ÷ new leads assigned
   to the rep that month. Reps see their own progress on their dashboard.
 
-**Importing the old sheet** (download it from Google Sheets as .xlsx):
+**Importing the old sheet.** In the app (Manager): Calls → Summary & targets → *Import the old Sales Management sheet*.
+In Google Sheets use File → Download → Microsoft Excel (.xlsx), choose the file, press **Check the file** (saves nothing)
+and then **Import**. Or from a computer with the database address:
 
 ```bash
 DATABASE_URL="<supabase uri>" npm run import:calls -- "/path/Sales_Management.xlsx" --dry-run   # summary only, saves nothing

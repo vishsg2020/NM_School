@@ -292,6 +292,35 @@ module.exports = (app, { db }) => {
     res.json({ month, totals, byCategory, byResponse, reps });
   });
 
+  // ---------- One-time import of the old Sales Management sheet (Manager) ----------
+  app.get('/api/calls/import', requireRole('manager'), async (_req, res) => {
+    const r = await db.get(`SELECT value FROM app_settings WHERE key = 'calls_import_last'`);
+    let last = null; try { last = r && r.value ? JSON.parse(r.value) : null; } catch { last = null; }
+    res.json({ last });
+  });
+  app.post('/api/calls/import', requireRole('manager'), async (req, res) => {
+    const { importCallsWorkbook, NotASheet } = require('../calls-import');
+    const data = String(req.body.data || '');
+    if (!data) throw bad('Choose the sheet file (.xlsx)', { field: 'Sheet file (.xlsx)' });
+    const buf = Buffer.from(data, 'base64');
+    if (buf.length > 4 * 1024 * 1024) throw bad('The file is larger than 4 MB');
+    if (buf.subarray(0, 2).toString() !== 'PK') throw bad('This is not an Excel (.xlsx) file. In Google Sheets use File → Download → Microsoft Excel.', { field: 'Sheet file (.xlsx)' });
+    const dry = req.body.dry === true || req.body.dry === 'true';
+    let stats;
+    try { stats = await importCallsWorkbook(db, buf, { dry }); }
+    catch (e) { if (e instanceof NotASheet) throw bad(e.message, { field: 'Sheet file (.xlsx)' }); throw e; }
+    if (!dry) {
+      const last = { at: new Date().toISOString(), by: req.user.name, filename: str(req.body.filename, { max: 200 }) || null,
+        leads_new: stats.leads_new, calls_new: stats.calls_new + stats.calls_from_lead_row, reps_created: stats.reps_created };
+      await db.tx(async t => {
+        await t.run(`INSERT INTO app_settings (key, value, updated_by) VALUES ('calls_import_last', ?, ?)
+          ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now_iso()`, [JSON.stringify(last), req.user.id]);
+        await audit(t, req.user, 'calls_import', null, 'sheet_imported', null, { ...stats, filename: last.filename });
+      });
+    }
+    res.json({ dry, stats });
+  });
+
   app.put('/api/targets', requireRole('manager'), async (req, res) => {
     const b = req.body; const month = monthOf(b.month);
     const userId = int(b.user_id, { min: 1, required: true, name: 'Sales rep' }); await validRep(userId);
