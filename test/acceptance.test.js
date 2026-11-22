@@ -293,8 +293,12 @@ test('Class completion increments once; repeats do not double-count; cancelled d
   assert.equal(r.data.completed_classes, 1);
   // teacher can't un-complete; manager can, and the count goes back exactly once
   assert.equal((await T1.patch(`/api/classes/${c1}`, { status: 'Scheduled' })).status, 400);
+  assert.equal((await M.patch(`/api/classes/${c1}`, { status: 'Scheduled' })).status, 400); // reopen needs a reason
   r = await M.patch(`/api/classes/${c1}`, { status: 'Scheduled', reason: 'Entered on wrong class' });
   assert.equal(r.data.completed_classes, 0);
+  assert.equal(r.data.attendance, null);
+  // CA-02: Rescheduled can no longer be set (moving a class keeps it Scheduled)
+  assert.equal((await M.patch(`/api/classes/${c1}`, { status: 'Rescheduled' })).status, 400);
   r = await M.patch(`/api/classes/${c1}`, { status: 'Completed', attendance: 'Late' });
   assert.equal(r.data.completed_classes, 1);
   // other teacher can't touch it

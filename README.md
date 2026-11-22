@@ -291,6 +291,11 @@ times, so imported Call Later leads show as due now.
   - Sales or the Manager enter every candidate by hand; there's no spreadsheet sync.
   - Repeat clicks never create duplicates.
   - The same name *and* phone number gives a warning, but siblings sharing a phone are allowed.
+- **Recording a class (CA-02):**
+  - "What happened?" offers Completed, Student Absent, Teacher Absent or Cancelled. Until one is chosen the class stays Scheduled (notes can still be saved).
+  - Moving a class is a separate **Change date / time / teacher** form (⋯ menu in Class Activity, or the button on the class). The class keeps its ID; the change and reason are in its history. Only the Manager can change the teacher.
+  - The Manager can **Reopen class** (reason required) to put a recorded class back to Scheduled, for example one completed by mistake.
+  - "Rescheduled" is no longer set; older classes with it keep the label. The "Next class date" field is gone: the next class comes from the schedule.
 - **Pre-Test Queue filters:** test date, teacher (including Unassigned), status, time confirmation, sales rep and search. They combine, live in the URL, and **Clear filters** restores everything.
 - **Assessment:**
   - Keeps the Lead ID and the Assigned Sales Representative.

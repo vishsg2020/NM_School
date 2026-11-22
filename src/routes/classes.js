@@ -278,6 +278,14 @@ module.exports = (app, { db }) => {
         c.status = oneOf(b.status, STATUSES, { required: true, name: 'Class status' });
         if (before.status === 'Completed' && c.status !== 'Completed' && !isMgr)
           throw bad('This class is already completed. Ask the Manager to correct its status.');
+        // CA-02: "Rescheduled" is kept on old records only; a class is moved with Change date / time instead.
+        if (c.status === 'Rescheduled' && before.status !== 'Rescheduled') throw bad('To move a class, use Change date / time', { field: 'Class status' });
+        // Putting a class back to Scheduled is the Manager's "Reopen class", with a reason.
+        if (c.status === 'Scheduled' && before.status !== 'Scheduled') {
+          if (!isMgr) throw bad('Only the Manager can reopen a class');
+          if (!str(b.reason, { max: 500 })) throw bad('Give a reason for reopening the class', { field: 'Reason' });
+          c.attendance = null; c.absence_notice = null;
+        }
       }
       if (c.status === 'Completed') {
         if (!['Present', 'Late'].includes(c.attendance)) throw bad('A Completed class needs attendance Present or Late', { field: 'Attendance' });

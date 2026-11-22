@@ -5,6 +5,7 @@ import {
 } from '../core.js';
 
 const STATUSES = ['Scheduled', 'Completed', 'Cancelled', 'Student Absent', 'Teacher Absent', 'Rescheduled'];
+const OUTCOMES = ['Completed', 'Student Absent', 'Teacher Absent', 'Cancelled']; // CA-02: what can be recorded
 const KEYS = ['q', 'student', 'teacher', 'status', 'date', 'date_from', 'date_to'];
 const VIEW_KEY = 'nm.classes.view';
 const savedView = () => { try { return localStorage.getItem(VIEW_KEY); } catch { return null; } };
@@ -77,7 +78,7 @@ export async function renderActivity(page, { query }) {
         { label: 'Remaining', cls: 'num', cell: r => `${r.remaining_classes} <span class="sub">of ${r.total_classes}</span>` },
         { label: 'Actions', cls: 'cell-actions', cell: r => `<button class="btn small ${r.status === 'Scheduled' ? 'primary' : ''}" type="button" data-open="${r.id}">${r.status === 'Scheduled' ? 'Record' : 'View'}</button>`
           + (r.status === 'Scheduled' ? ` <details class="rowmenu"><summary class="btn small" aria-label="More actions for ${esc(r.class_code)}">⋯</summary><div class="rowmenu-list">
-              <button type="button" data-open="${r.id}" data-focus="change">Change date / time${isMgr ? ' / teacher' : ''}</button>
+              <button type="button" data-change="${r.id}">Change date / time${isMgr ? ' / teacher' : ''}</button>
               <button type="button" class="danger-text" data-del="${r.id}">Delete this class</button></div></details>` : '') },
       ], rows, n ? { empty: 'No classes match these filters', emptyHint: ' Try clearing a filter.' } : { empty: 'No classes yet', emptyHint: ' Schedule classes from a student profile.' });
     } catch (e) { if (my === seq) list.innerHTML = stateBox('error', 'Could not load classes', e.message); }
@@ -90,8 +91,10 @@ export async function renderActivity(page, { query }) {
   list.addEventListener('click', e => {
     const del = e.target.closest('[data-del]');
     if (del) { del.closest('details')?.removeAttribute('open'); deleteClass(rows.find(r => String(r.id) === del.dataset.del), load); return; }
+    const ch = e.target.closest('[data-change]');
+    if (ch) { ch.closest('details')?.removeAttribute('open'); get('/api/classes/' + ch.dataset.change).then(c => changeForm(c, load)).catch(err => toast(err.message, 'error')); return; }
     const b = e.target.closest('[data-open]');
-    if (b) { b.closest('details')?.removeAttribute('open'); activityForm(b.dataset.open, load, { focus: b.dataset.focus }); }
+    if (b) { b.closest('details')?.removeAttribute('open'); activityForm(b.dataset.open, load); }
   });
   await load();
   if (query.open) activityForm(query.open, load);
@@ -166,11 +169,13 @@ export function deleteClass(c, after) {
   });
 }
 
-export async function activityForm(id, after, { focus } = {}) {
+export async function activityForm(id, after) {
   const c = await get('/api/classes/' + id);
   const isMgr = can('manager');
   const lockedStatus = c.status === 'Completed' && !isMgr;
-  const statusOpts = lockedStatus ? ['Completed'] : STATUSES;
+  // CA-02: the list only says what happened. A class stays Scheduled until one is chosen; old "Rescheduled" rows are read-only.
+  const legacy = c.status === 'Rescheduled';
+  const statusOpts = lockedStatus ? ['Completed'] : OUTCOMES;
   drawer({
     title: `${c.class_code} · ${c.student_name}`,
     body: html`<form id="act-form" novalidate>
@@ -181,10 +186,14 @@ export async function activityForm(id, after, { focus } = {}) {
         <dt>Package</dt><dd>${c.completed_classes} completed · <strong>${c.remaining_classes} remaining</strong> of ${c.total_classes}</dd>
         ${raw(c.recorded_at ? `<dt>Last recorded</dt><dd>${esc(c.recorded_by_name)} · ${esc(new Date(c.recorded_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }))}</dd>` : '')}
       </dl>
-      <p></p>
+      <div class="row act-tools">${raw(c.status === 'Scheduled' ? `<button class="btn small" type="button" id="a-change">Change date / time${isMgr ? ' / teacher' : ''}</button>` : '')}${raw(isMgr && c.status !== 'Scheduled' && !legacy ? '<button class="btn small" type="button" id="a-reopen">Reopen class</button>' : '')}</div>
       <div class="grid2">
-        <div class="field"><label for="a-st">Class status</label><select id="a-st" name="status" ${lockedStatus ? 'disabled' : ''}>${raw(options(statusOpts, c.status))}</select>
-          ${raw(lockedStatus ? '<div class="hint">Completed classes can only be changed by the Manager.</div>' : '')}</div>
+        <div class="field"><label for="a-st">What happened?</label>${raw(legacy
+          ? `<input id="a-st" value="Rescheduled" disabled><input type="hidden" name="status" value="">`
+          : `<select id="a-st" name="status" ${lockedStatus ? 'disabled' : ''}>${options(statusOpts, c.status === 'Scheduled' ? '' : c.status, c.status === 'Scheduled' ? 'Choose… (not held yet)' : undefined)}</select>`)}
+          ${raw(lockedStatus ? '<div class="hint">Completed classes can only be changed by the Manager.</div>'
+            : legacy ? '<div class="hint">An older record. Classes are now moved with Change date / time.</div>'
+              : c.status === 'Scheduled' ? '<div class="hint">Leave on Choose… to save notes before the class; it stays Scheduled.</div>' : '')}</div>
         <div class="field"><label for="a-att">Attendance</label><select id="a-att" name="attendance">${raw(options(['Present', 'Late', 'Absent'], c.attendance, 'Not recorded'))}</select></div>
       </div>
       <fieldset id="notice-box" class="hidden"><legend id="notice-q">Did the family tell us in advance? *</legend>
@@ -195,9 +204,6 @@ export async function activityForm(id, after, { focus } = {}) {
       <div class="field"><label for="a-top">Topics covered</label><textarea id="a-top" name="topics">${c.topics}</textarea></div>
       <div class="field"><label for="a-hw">Homework</label><textarea id="a-hw" name="homework">${c.homework}</textarea></div>
       <div class="field"><label for="a-prog">Learning progress</label><textarea id="a-prog" name="progress" placeholder="What the student can now do">${c.progress}</textarea></div>
-      <div class="grid2">
-        <div class="field"><label for="a-next">Next class date</label><input id="a-next" name="next_class_date" type="date" value="${c.next_class_date}"></div>
-      </div>
       <div class="field"><label for="a-notes">Notes</label><textarea id="a-notes" name="notes">${c.notes}</textarea></div>
       <fieldset id="rate-box"><legend>Student in this class</legend>
         ${raw(starInput('rating_participation', 'Participation', c.rating_participation))}
@@ -208,15 +214,6 @@ export async function activityForm(id, after, { focus } = {}) {
       ${raw(c.status === 'Completed' ? `<div class="fb-box" id="fb-box">${c.feedback_at
         ? (c.feedback_rating ? `<div class="q">Parent feedback · ${esc(new Date(c.feedback_at).toLocaleDateString('en-IN'))}</div>${starsText(c.feedback_rating)}${c.feedback_tags ? ` · ${esc(c.feedback_tags)}` : ''}${c.feedback_comment ? `<div>“${esc(c.feedback_comment)}”</div>` : ''}` : '<div class="q">Parent feedback received.</div>')
         : `<div class="row"><span>${c.feedback_token ? 'Feedback link created, not answered yet.' : 'Ask the parent how the class went.'}</span><span class="spacer"></span><button class="btn small" type="button" id="fb-link">Copy feedback link for parent</button></div>`}</div>` : '')}
-      ${raw(c.status === 'Scheduled' ? html`<fieldset id="change-box"><legend>Change date / time${raw(isMgr ? ' / teacher' : '')}</legend>
-        <div class="grid3">
-          <div class="field"><label for="a-d">Date</label><input id="a-d" name="new_date" type="date" value="${c.scheduled_at.slice(0, 10)}"></div>
-          <div class="field"><label for="a-t">Time</label><input id="a-t" name="new_time" type="time" value="${c.scheduled_at.slice(11, 16)}"></div>
-          <div class="field"><label for="a-dur">Minutes</label><input id="a-dur" name="duration_min" type="number" min="5" max="240" value="${c.duration_min}"></div>
-        </div>
-        ${raw(isMgr ? `<div class="field"><label for="a-teach">Teacher</label><select id="a-teach" name="new_teacher">${teacherOptions(c.teacher_id, { mode: c.format, blank: null })}</select><div class="hint">For a substitute on this class only.</div></div>` : '')}
-        <div class="row"><span class="spacer"></span><button class="btn small danger" type="button" id="del-class">Delete this class</button></div>
-        </fieldset>` : '')}
       ${raw(isMgr && c.status === 'Completed' ? '<div class="field"><label for="a-reason">Reason for correction</label><input id="a-reason" name="reason" maxlength="500"></div>' : '')}
       <div id="ack-box"></div>
     </form>`,
@@ -224,8 +221,8 @@ export async function activityForm(id, after, { focus } = {}) {
     onMount: (d, close) => {
       const form = d.querySelector('#act-form');
       const st = form.querySelector('#a-st'); const att = form.querySelector('#a-att');
-      d.querySelector('#del-class')?.addEventListener('click', () => { close(); deleteClass(c, after); });
-      if (focus === 'change' && d.querySelector('#change-box')) { d.querySelector('#change-box').scrollIntoView({ block: 'center' }); d.querySelector('#a-d').focus(); }
+      d.querySelector('#a-change')?.addEventListener('click', () => { close(); changeForm(c, after); });
+      d.querySelector('#a-reopen')?.addEventListener('click', () => { close(); reopenForm(c, after); });
       wireStars(form);
       const rateBox = form.querySelector('#rate-box');
       const syncRate = () => rateBox.classList.toggle('hidden', !['Completed'].includes(st.value) && !c.rating_participation);
@@ -254,39 +251,79 @@ export async function activityForm(id, after, { focus } = {}) {
         if (st.value === 'Completed' && !att.value) att.value = 'Present';
         if (st.value === 'Student Absent') att.value = 'Absent';
       });
-      let ack = false;
       onSubmit(form, async v => {
-        const body = { attendance: v.attendance || null, topics: v.topics, homework: v.homework, progress: v.progress, notes: v.notes, next_class_date: v.next_class_date, reason: v.reason,
+        if (!v.status) v.status = c.status; // nothing chosen: the class keeps its status (Scheduled)
+        const body = { attendance: v.attendance || null, topics: v.topics, homework: v.homework, progress: v.progress, notes: v.notes, reason: v.reason,
           rating_participation: v.rating_participation ?? null, rating_homework: v.rating_homework ?? null, rating_progress: v.rating_progress ?? null, parent_note: v.parent_note };
-        if (!lockedStatus) body.status = v.status;
+        if (!lockedStatus && !legacy) body.status = v.status;
         if (['Student Absent', 'Teacher Absent'].includes(v.status)) {
           if (!v.absence_notice && v.status !== c.status) throw new Error(v.status === 'Student Absent' ? 'Say whether the family told us in advance' : 'Say whether the teacher gave notice');
           if (v.absence_notice) body.absence_notice = v.absence_notice;
         }
-        const teacherChanged = v.new_teacher && Number(v.new_teacher) !== c.teacher_id;
-        if (v.new_date && (`${v.new_date}T${v.new_time}` !== c.scheduled_at || Number(v.duration_min) !== c.duration_min || teacherChanged)) {
-          if (v.status !== 'Scheduled') throw new Error('Change the class or change its status, not both at once');
-          body.scheduled_at = `${v.new_date}T${v.new_time}`; body.duration_min = v.duration_min;
-          if (teacherChanged) body.teacher_id = v.new_teacher;
-        }
         if (body.status === 'Completed' && !['Present', 'Late'].includes(body.attendance)) throw new Error('A Completed class needs attendance Present or Late');
-        body.acknowledge_warnings = ack;
-        try {
-          const r = await api('PATCH', `/api/classes/${c.id}`, body);
-          close();
-          toast(r.status === 'Completed' && c.status !== 'Completed' ? `Class completed · ${r.remaining_classes} remaining` : 'Class saved');
-          after && after();
-          if (r.status === 'Completed' && c.status !== 'Completed') offerFeedback(r);
-        } catch (e) {
-          if (e instanceof ApiError && e.data.code === 'NEEDS_ACK') {
-            ack = true;
-            d.querySelector('#ack-box').innerHTML = warnBox(e.data, 'Save again to move the class anyway.');
-            return;
-          }
-          throw e;
-        }
+        const r = await api('PATCH', `/api/classes/${c.id}`, body);
+        close();
+        toast(r.status === 'Completed' && c.status !== 'Completed' ? `Class completed · ${r.remaining_classes} remaining` : 'Class saved');
+        after && after();
+        if (r.status === 'Completed' && c.status !== 'Completed') offerFeedback(r);
       });
     },
+  });
+}
+
+/** CA-02: change a scheduled class's date, time, length or (Manager) teacher, on its own. */
+export function changeForm(c, after) {
+  const isMgr = can('manager');
+  drawer({
+    title: `Change ${c.class_code} · ${c.student_name}`,
+    body: html`<form id="chg-form" novalidate>
+      <p class="muted small">Now: ${fmtDT(c.scheduled_at)} · ${c.duration_min} min · ${c.teacher_name}</p>
+      <div class="grid2">
+        <div class="field"><label for="chg-d">New date *</label><input id="chg-d" name="new_date" type="date" value="${c.scheduled_at.slice(0, 10)}"></div>
+        <div class="field"><label for="chg-t">New time (IST) *</label><input id="chg-t" name="new_time" type="time" value="${c.scheduled_at.slice(11, 16)}"></div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label for="chg-m">Minutes</label><input id="chg-m" name="duration_min" type="number" min="5" max="240" value="${c.duration_min}"></div>
+        ${raw(isMgr ? `<div class="field"><label for="chg-teach">Teacher</label><select id="chg-teach" name="new_teacher">${teacherOptions(c.teacher_id, { mode: c.format, blank: null })}</select><div class="hint">A substitute for this class only; the course keeps its regular teacher.</div></div>` : '')}
+      </div>
+      <div class="field"><label for="chg-r">Reason</label><input id="chg-r" name="reason" maxlength="500" placeholder="e.g. Parent asked to move to Saturday"></div>
+      <div id="chg-ack"></div>
+      <div class="row"><span class="spacer"></span><button class="btn small danger" type="button" id="chg-del">Delete this class</button></div>
+    </form>`,
+    foot: '<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="chg-form">Save change</button>',
+    onMount: (d, close) => {
+      d.querySelector('#chg-del').addEventListener('click', () => { close(); deleteClass(c, after); });
+      let ack = false;
+      onSubmit(d.querySelector('#chg-form'), async v => {
+        if (!v.new_date || !v.new_time) throw new Error('Choose the new date and time');
+        const body = { scheduled_at: `${v.new_date}T${v.new_time}`, duration_min: v.duration_min, reason: v.reason, acknowledge_warnings: ack };
+        if (v.new_teacher && Number(v.new_teacher) !== c.teacher_id) body.teacher_id = v.new_teacher;
+        if (body.scheduled_at === c.scheduled_at && Number(v.duration_min) === c.duration_min && !body.teacher_id) throw new Error('Nothing has changed');
+        try {
+          await api('PATCH', `/api/classes/${c.id}`, body);
+        } catch (e) {
+          if (e instanceof ApiError && e.data.code === 'NEEDS_ACK') { ack = true; d.querySelector('#chg-ack').innerHTML = warnBox(e.data, 'Save again to move the class anyway.'); return; }
+          throw e;
+        }
+        close(); toast(`${c.class_code} moved to ${fmtDT(body.scheduled_at)}`); after && after();
+      });
+    },
+  });
+}
+
+/** Manager: put a recorded class back to Scheduled (e.g. completed by mistake). */
+function reopenForm(c, after) {
+  drawer({
+    title: `Reopen ${c.class_code}`,
+    body: html`<form id="ro-form" novalidate><p>${c.student_name} · ${fmtDT(c.scheduled_at)} · now <strong>${c.status}</strong></p>
+      <p class="muted small">The class goes back to Scheduled and its attendance is cleared.${c.status === 'Completed' ? ' It no longer counts as used from the package.' : ''} Notes and topics are kept.</p>
+      <div class="field"><label for="ro-r">Reason *</label><input id="ro-r" name="reason" maxlength="500" placeholder="e.g. Marked on the wrong class"></div></form>`,
+    foot: '<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="ro-form">Reopen class</button>',
+    onMount: (d, close) => onSubmit(d.querySelector('#ro-form'), async v => {
+      if (!v.reason.trim()) throw Object.assign(new Error('Give a short reason'), { data: { field: 'Reason *' } });
+      await api('PATCH', `/api/classes/${c.id}`, { status: 'Scheduled', reason: v.reason });
+      close(); toast(`${c.class_code} reopened`); after && after();
+    }),
   });
 }
 
