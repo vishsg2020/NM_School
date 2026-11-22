@@ -1,7 +1,7 @@
-import { api, get, esc, html, raw, pill, onSubmit, toast, fmtStamp, confirmBox, copyText } from '../core.js';
+import { api, get, esc, html, raw, pill, onSubmit, toast, fmtStamp, confirmBox, copyText, fmtMonth, todayLocal } from '../core.js';
 
 export async function render(page, { query }) {
-  const [g, fb, terms, rem, pay, co] = await Promise.all([get('/api/settings/google'), get('/api/settings/feedback'), get('/api/settings/terms'), get('/api/settings/reminders'), get('/api/settings/pay-rates'), get('/api/call-options')]);
+  const [g, fb, terms, rem, pay, co, roy] = await Promise.all([get('/api/settings/google'), get('/api/settings/feedback'), get('/api/settings/terms'), get('/api/settings/reminders'), get('/api/settings/pay-rates'), get('/api/call-options'), get('/api/settings/royalty')]);
   const rate = (k, label) => html`<div class="field"><label for="pr-${k}">${label} (₹)</label><input id="pr-${k}" name="${k}" type="number" min="0" value="${pay.rates[k]}"></div>`;
   const account = g.account_email || g.suggested_account;
   const status = g.connected
@@ -9,7 +9,7 @@ export async function render(page, { query }) {
     : pill('Not connected', 'amber');
 
   page.innerHTML = html`<div class="page-head"><div><h1>Settings</h1>
-      <div class="sub">Fee reminders, teacher pay rates, parent feedback, student page terms and the Google account used for Meet links.</div></div></div>
+      <div class="sub">Royalty, fee reminders, teacher pay rates, parent feedback, student page terms and the Google account used for Meet links.</div></div></div>
     ${raw(query.google === 'connected' ? '<div class="notice info" role="status">Google account connected. New confirmed pre-tests will get a Meet link.</div>' : '')}
     ${raw(query.google === 'error' ? `<div class="notice error" role="alert">Could not connect Google: ${esc(query.msg || 'unknown error')}</div>` : '')}
 
@@ -22,6 +22,16 @@ export async function render(page, { query }) {
         ${raw(g.client_id && g.has_client_secret ? `<button class="btn primary" type="button" id="connect">${g.connected ? 'Reconnect Google account' : 'Connect Google account'}</button>` : '')}
         ${raw(g.connected ? '<button class="btn danger" type="button" id="disconnect">Disconnect</button>' : '')}
       </div>
+    </section>
+
+    <section class="panel"><h2>Royalty</h2>
+      <p class="small muted">Royalty = this % of the Paid fees received in a month (shown on the Dashboard). A new rate applies from the month you choose; earlier months keep the rate they had.</p>
+      <form id="roy-form" novalidate><div class="grid3">
+        <div class="field"><label for="roy-from">Applies from *</label><input id="roy-from" name="from" type="month" value="${todayLocal().slice(0, 7)}"></div>
+        <div class="field"><label for="roy-rate">Royalty rate (%) *</label><input id="roy-rate" name="rate" type="number" min="0" max="100" step="0.01" value="${roy.rates.at(-1)?.rate ?? ''}"></div>
+        <div class="field"><label for="roy-payee">Paid to</label><input id="roy-payee" name="payee" maxlength="100" value="${roy.rates.at(-1)?.payee || ''}" placeholder="e.g. Franchise owner"></div>
+      </div><button class="btn" type="submit">Save royalty rate</button></form>
+      ${raw(roy.rates.length ? `<h3 class="small">Rates so far</h3><ul class="plain small">${[...roy.rates].reverse().map(x => `<li>From ${esc(fmtMonth(x.from))}: <b>${esc(x.rate)}%</b>${x.payee ? ' · ' + esc(x.payee) : ''}</li>`).join('')}</ul>` : '<p class="small"><b>Not set yet.</b> The Dashboard shows the royalty once a rate is saved.</p>')}
     </section>
 
     <section class="panel"><h2>Fee reminders (WhatsApp)</h2>
@@ -114,6 +124,7 @@ export async function render(page, { query }) {
   page.querySelector('#rem-default').addEventListener('click', () => { page.querySelector('#rem-t').value = rem.default_template; });
   onSubmit(page.querySelector('#co-form'), async v => { await api('PUT', '/api/settings/call-options', v); toast('Call options saved'); });
   onSubmit(page.querySelector('#pay-rates'), async v => { await api('PUT', '/api/settings/pay-rates', v); toast('Pay rates saved'); });
+  onSubmit(page.querySelector('#roy-form'), async v => { await api('PUT', '/api/settings/royalty', v); toast('Royalty rate saved'); reload(); });
   onSubmit(page.querySelector('#fb-form'), async v => { await api('PUT', '/api/settings/feedback', v); toast('Feedback setting saved'); });
   onSubmit(page.querySelector('#g-form'), async v => {
     await api('PUT', '/api/settings/google', v);

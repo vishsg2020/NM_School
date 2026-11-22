@@ -58,6 +58,7 @@ module.exports.publicRoutes = (app, { db }) => {
     const classes = await db.all(`SELECT cl.scheduled_at, cl.duration_min, cl.status, t.name AS teacher
       FROM classes cl JOIN teachers t ON t.id = cl.teacher_id
       WHERE cl.enrollment_id = ? AND cl.status <> 'Rescheduled' ORDER BY cl.scheduled_at`, [e.id]);
+    const pause = e.status === 'Paused' ? await db.get('SELECT paused_from FROM enrollment_pauses WHERE enrollment_id = ? AND restarted_on IS NULL', [e.id]) : null;
     const kind = s => (s === 'Completed' ? 'done' : s === 'Scheduled' ? 'upcoming' : s === 'Student Absent' ? 'missed' : 'cancelled');
     res.set('Cache-Control', 'no-store');
     res.json({
@@ -65,6 +66,7 @@ module.exports.publicRoutes = (app, { db }) => {
       course: e.course, class_mode: e.class_mode, status: e.status,
       teacher: { name: e.teacher_name, about: e.teacher_about || null, photo: !!e.teacher_has_photo },
       slot_days: e.slot_days, slot_time: e.slot_time, start_date: e.start_date, end_date: e.end_date,
+      paused_from: pause ? pause.paused_from : null, terminated_on: e.status === 'Terminated' ? e.terminated_on : null,
       total_classes: e.total_classes, completed_classes: e.completed_classes,
       missed: classes.filter(c => c.status === 'Student Absent').length,
       classes: classes.map(c => ({ at: c.scheduled_at, minutes: c.duration_min, kind: kind(c.status), substitute: c.teacher !== e.teacher_name ? c.teacher : undefined })),

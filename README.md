@@ -196,6 +196,30 @@ list already filtered ("Also filtered by … · Clear").
   student profile creates an **Extra** Pending payment per class, which then counts in reminders and totals.
   Teacher-cancelled classes never count against the student. Classes marked absent before this change count as "with notice".
 
+## Royalty, fee targets, and pausing or ending a course (ST-07)
+
+**Royalty (Manager).** Settings → Royalty sets the rate (a % of fees) and who it is paid to, from a chosen month. Earlier
+months keep the rate they had. The Dashboard's Royalty panel picks a month and shows the Paid fees received in that month
+(by the date received; the same total as Payments → Paid for those dates), the rate, and the royalty (fees × rate, rounded
+to the rupee). Pending fees are not included. Nothing is stored: the figure is worked out each time.
+
+**Fee targets per sales rep.** Calls → Summary & targets → Set target now has a fee collection target (₹) next to the
+admissions target. Fees collected = Paid fees received in the month for students the rep admitted. The Summary table shows
+the amount and % of target; the Dashboard's "Fees collected by sales rep" chart draws the target as a dashed outline when the
+period is a single month (for example This month).
+
+**Pause, restart, terminate (Manager, on the student's course).**
+- *Pause* from a date, with a reason: scheduled classes from that date are removed (none are used up), the course becomes
+  Paused and has no end date until it restarts. Fees are unchanged. Classes cannot be booked while paused.
+- *Restart* on a date (with the weekly days and time): the classes left are projected from that date and the new end date is
+  shown before saving; "Restart & schedule classes" then opens the schedule form. Make-ups for later missed classes still move
+  the end date.
+- *Terminate* with a last day and a reason: later scheduled classes are removed and the course is closed as Terminated.
+  Pending fees stay pending; the Manager either records them as Paid or **Waives** them (Waived fees no longer count as pending
+  or outstanding, and stay in the history and audit log).
+- Each step shows what will happen before it is saved, and is recorded in the course history. The parent's student page shows
+  "Classes are paused" or "This course ended on …".
+
 ## Calls (tele team)
 
 **Pre-tests → Calls** replaces the Sales Management Google Sheet. Sales Team members see their own leads and unassigned

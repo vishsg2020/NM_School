@@ -45,15 +45,17 @@ export function columnChart(rows, { money = true, title = 'Chart', narrow = fals
 export function barList(rows, { money = true, title = 'Chart', narrow = false } = {}) {
   if (!rows.length) return '<p class="state small">Nothing to show for this period.</p>';
   const W = narrow ? 340 : 460, RH = 30, LW = narrow ? 118 : 150, VW = narrow ? 96 : 150, maxChars = narrow ? 15 : 20;
-  const max = Math.max(...rows.map(r => r.value), 1);
+  const max = Math.max(...rows.map(r => Math.max(r.value, r.target || 0)), 1);
   const body = rows.map((r, i) => {
     const yy = i * RH; const w = Math.max((r.value / max) * (W - LW - VW), r.value > 0 ? 2 : 0);
+    const tw = r.target ? (r.target / max) * (W - LW - VW) : 0; // dashed outline = the target
     const label = r.label.length > maxChars ? r.label.slice(0, maxChars - 1) + '…' : r.label;
     const tip = `${r.label}: ${full(r.value, money)}${r.note ? ' · ' + r.note : ''}`;
     const row = `<title>${esc(tip)}</title><rect class="hit" x="0" y="${yy + 2}" width="${W}" height="${RH - 4}"/>
       <text x="${LW - 8}" y="${yy + 19}" text-anchor="end">${esc(label)}</text>
       <rect class="cbar ${r.cls || ''}" x="${LW}" y="${yy + 7}" width="${w.toFixed(1)}" height="16" rx="2"/>
-      <text class="val" x="${(LW + w + 6).toFixed(1)}" y="${yy + 19}">${full(r.value, money)}${r.note && !narrow ? ` <tspan class="note">${esc(r.note)}</tspan>` : ''}</text>`;
+      ${tw ? `<rect class="ctarget" x="${LW}" y="${yy + 6}" width="${tw.toFixed(1)}" height="18" rx="2" stroke-dasharray="4 3"/>` : ''}
+      <text class="val" x="${(LW + Math.max(w, tw) + 6).toFixed(1)}" y="${yy + 19}">${full(r.value, money)}${r.note && !narrow ? ` <tspan class="note">${esc(r.note)}</tspan>` : ''}</text>`;
     return r.href ? `<a href="${esc(r.href)}" aria-label="${esc(tip)}">${row}</a>` : `<g>${row}</g>`;
   }).join('');
   return `<svg class="chart" viewBox="0 0 ${W} ${rows.length * RH + 4}" role="img" aria-label="${esc(title)}">${body}</svg>`;

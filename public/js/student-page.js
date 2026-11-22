@@ -50,9 +50,11 @@ function calendar(ym, classes) {
       <div class="sp-stats">
         <div><b>${esc(slot)}</b><span>${s.slot_time ? esc(time12(s.slot_time)) + ' IST' : 'time to be fixed'}</span></div>
         <div><b>${s.completed_classes} / ${s.total_classes}</b><span>classes done</span></div>
-        <div><b>${s.end_date ? esc(dateText(s.end_date).slice(4)) : '—'}</b><span>end date</span></div>
+        <div><b>${s.end_date ? esc(dateText(s.end_date).slice(4)) : s.paused_from ? 'Paused' : '—'}</b><span>${s.terminated_on ? 'ended' : 'end date'}</span></div>
       </div>
-      ${next ? `<p class="sp-next">Next class: <b>${esc(dateText(next.at.slice(0, 10)))}, ${esc(time12(next.at.slice(11, 16)))} IST</b>${next.substitute ? ` · with ${esc(next.substitute)}` : ''}</p>` : ''}
+      ${s.paused_from ? `<p class="sp-missed">Classes are <b>paused</b> from ${esc(dateText(s.paused_from))}. The new end date is shared when classes restart.</p>` : ''}
+      ${s.terminated_on ? `<p class="sp-missed">This course ended on <b>${esc(dateText(s.terminated_on))}</b>.</p>` : ''}
+      ${next && !s.paused_from && !s.terminated_on ? `<p class="sp-next">Next class: <b>${esc(dateText(next.at.slice(0, 10)))}, ${esc(time12(next.at.slice(11, 16)))} IST</b>${next.substitute ? ` · with ${esc(next.substitute)}` : ''}</p>` : ''}
       ${s.missed ? `<p class="sp-missed">Missed classes so far: <b>${s.missed}</b></p>` : ''}
       <div class="sp-mhead"><button type="button" id="prev" aria-label="Previous month">‹</button><b>${MONTHS[Number(ym.slice(5)) - 1]} ${ym.slice(0, 4)}</b><button type="button" id="next" aria-label="Next month">›</button></div>
       ${calendar(ym, s.classes)}

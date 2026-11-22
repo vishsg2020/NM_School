@@ -1273,3 +1273,101 @@ test('Calls: Manager imports the old Sales Management sheet (check first, then i
   assert.deepEqual([r.data.stats.leads_new, r.data.stats.calls_new, r.data.stats.calls_from_lead_row, r.data.stats.leads_skipped], [0, 0, 0, 3]);
   assert.deepEqual(r.data.stats.reps_created, []);
 });
+
+test('Royalty, fee targets per rep, and ST-07 pause / restart / terminate', async () => {
+  // ---------- Royalty ----------
+  assert.equal((await S.get('/api/royalty?month=2026-10')).status, 403);
+  let r = await M.get('/api/royalty?month=2026-10');
+  assert.equal(r.data.rate, null); assert.equal(r.data.royalty, null);
+  assert.equal((await M.put('/api/settings/royalty', { from: '2026-10', rate: 150 })).status, 400);
+  assert.equal((await M.put('/api/settings/royalty', { from: '2026-10', rate: 10, payee: 'Nalla Malayalam' })).status, 200);
+  assert.equal((await M.put('/api/settings/royalty', { from: '2026-11', rate: 12.5, payee: 'Nalla Malayalam' })).status, 200);
+  for (const [m, rate] of [['2026-10', 10], ['2026-11', 12.5], ['2026-09', null]]) {
+    const end = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5), 0)).toISOString().slice(0, 10);
+    const paid = (await M.get(`/api/payments?status=Paid&date_from=${m}-01&date_to=${end}`)).data;
+    r = (await M.get('/api/royalty?month=' + m)).data;
+    assert.equal(r.fees_received, paid.summary.received, m + ' fees received match the Payments page');
+    assert.equal(r.payments, paid.rows.length);
+    assert.equal(r.rate, rate); assert.equal(r.royalty, rate == null ? null : Math.round(paid.summary.received * rate / 100));
+  }
+
+  // ---------- Fee targets ----------
+  r = await M.put('/api/targets', { month: '2026-10', user_id: salesId, target_count: 2, fee_target: 5000 });
+  assert.equal(r.status, 200);
+  let row = r.data.reps.find(x => x.id === salesId);
+  const repPaid = (await M.get(`/api/payments?status=Paid&date_from=2026-10-01&date_to=2026-10-31&sales_rep=${salesId}`)).data.totals.paid;
+  assert.equal(row.fees_collected, repPaid); assert.equal(row.fee_target, 5000); assert.equal(row.fee_pct, Math.round(repPaid / 5000 * 100));
+  let tr = (await M.get('/api/dashboard/trends?date_from=2026-10-01&date_to=2026-10-31')).data;
+  assert.equal(tr.target_month, '2026-10'); assert.equal(tr.byRep.find(x => x.id === salesId).fee_target, 5000);
+  tr = (await M.get('/api/dashboard/trends?date_from=2026-09-01&date_to=2026-10-31')).data;
+  assert.equal(tr.target_month, null); assert.ok(tr.byRep.every(x => x.fee_target === undefined));
+  assert.equal((await M.post('/api/targets/copy', { month: '2026-12' })).status, 200);
+
+  // ---------- ST-07 ----------
+  r = await M.post('/api/teachers', { name: 'Teacher Pause', employment_type: 'Regular', supports_1to1: true, supports_3to1: true,
+    hours: [1, 2, 3, 4, 5, 6].map(d => ({ weekday: d, start_time: '08:00', end_time: '21:00' })) });
+  const tid = r.data.id;
+  const c = (await M.post('/api/candidates', { age: 25, student_name: 'Pause Kid', phone: '9876500001', pretest_teacher_id: tid })).data;
+  await M.put(`/api/candidates/${c.id}/result`, { recommended_course: 'Starter', assessment: 'ok', admission_status: 'Confirmed' });
+  const sid = (await M.get(`/api/candidates/${c.id}`)).data.student_id;
+  const e = (await M.post('/api/admissions', { student_id: sid, course: 'Starter', class_mode: '1:1', slot_days: [1, 3, 5], slot_time: '17:00', total_classes: 6,
+    teacher_id: tid, start_date: '2026-10-05', total_fee: 1200, advance: { amount: 600, status: 'Paid', date: '2026-10-05', method: 'UPI' },
+    final: { amount: 600, status: 'Pending', date: '2026-11-05' } })).data;
+  const book = async at => (await M.post('/api/classes', { enrollment_id: e.id, scheduled_at: at, duration_min: 30, acknowledge_warnings: true })).data[0].id;
+  const ids = {};
+  for (const d of ['2026-10-05', '2026-10-07', '2026-10-09', '2026-10-12', '2026-10-14', '2026-10-16', '2026-10-19']) ids[d] = await book(`${d}T17:00`);
+  for (const d of ['2026-10-05', '2026-10-07']) assert.equal((await M.patch(`/api/classes/${ids[d]}`, { status: 'Completed', attendance: 'Present' })).status, 200);
+  assert.equal((await S.post(`/api/enrollments/${e.id}/pause`, { from: '2026-10-12', reason: 'x' })).status, 403);
+  // Pause: preview, then remove the scheduled classes from that date
+  r = await M.post(`/api/enrollments/${e.id}/pause?preview=1`, { from: '2026-10-12' });
+  assert.equal(r.data.preview, true); assert.equal(r.data.classes_removed, 4);
+  assert.equal((await M.get(`/api/classes?student=${sid}`)).data.length, 7, 'preview saves nothing');
+  assert.equal((await M.post(`/api/enrollments/${e.id}/pause`, { from: '2026-10-12' })).status, 400); // reason required
+  r = await M.post(`/api/enrollments/${e.id}/pause`, { from: '2026-10-12', reason: 'Family travelling' });
+  assert.equal(r.status, 200, JSON.stringify(r.data)); assert.equal(r.data.status, 'Paused'); assert.equal(r.data.end_date, null); assert.equal(r.data.classes_removed, 4);
+  const left = (await M.get(`/api/classes?student=${sid}`)).data;
+  assert.equal(left.length, 3); assert.equal(left.filter(x => x.status === 'Completed').length, 2);
+  assert.equal((await M.post('/api/classes', { enrollment_id: e.id, scheduled_at: '2026-10-21T17:00', duration_min: 30, acknowledge_warnings: true })).status, 400, 'no booking while paused');
+  assert.equal((await M.post(`/api/enrollments/${e.id}/pause`, { from: '2026-10-13', reason: 'again' })).status, 400);
+  assert.ok(!(await M.get('/api/students?status=finishing')).data.some(x => x.id === sid));
+  // Restart: 4 classes left from Mon 2 Nov on Mon/Wed/Fri → Mon 9 Nov
+  assert.equal((await M.post(`/api/enrollments/${e.id}/restart`, { on: '2026-10-01' })).status, 400); // before the pause
+  r = await M.post(`/api/enrollments/${e.id}/restart?preview=1`, { on: '2026-11-02' });
+  assert.equal(r.data.classes_left, 4); assert.equal(r.data.end_date, '2026-11-09');
+  r = await M.post(`/api/enrollments/${e.id}/restart?preview=1`, { on: '2026-11-03', slot_days: [2, 4], slot_time: '18:00' });
+  assert.equal(r.data.end_date, '2026-11-12'); // Tue/Thu: 3, 5, 10, 12 Nov
+  r = await M.post(`/api/enrollments/${e.id}/restart`, { on: '2026-11-02' });
+  assert.equal(r.status, 200); assert.equal(r.data.status, 'Active'); assert.equal(r.data.end_date, '2026-11-09');
+  // A class missed after the restart adds a make-up
+  const nov2 = await book('2026-11-02T17:00');
+  process.env.TODAY_OVERRIDE = '2026-11-03';
+  try { assert.equal((await M.patch(`/api/classes/${nov2}`, { status: 'Student Absent', absence_notice: 'Yes' })).status, 200); }
+  finally { process.env.TODAY_OVERRIDE = '2026-10-15'; }
+  assert.equal((await M.get(`/api/enrollments/${e.id}`)).data.end_date, '2026-11-11');
+  // Terminate: later scheduled classes go; pending fees stay until waived
+  const nov6 = await book('2026-11-06T17:00');
+  assert.equal((await M.post(`/api/payments/${(await M.get(`/api/payments?enrollment=${e.id}&stage=Final`)).data.rows[0].id}/waive`, { reason: 'x' })).status, 400, 'only terminated courses');
+  r = await M.post(`/api/enrollments/${e.id}/terminate?preview=1`, { last_day: '2026-11-04' });
+  assert.equal(r.data.classes_removed, 1); assert.deepEqual(r.data.pending, [{ stage: 'Final', amount: 600 }]);
+  r = await M.post(`/api/enrollments/${e.id}/terminate`, { last_day: '2026-11-04', reason: 'Moved to another school' });
+  assert.equal(r.status, 200); assert.equal(r.data.status, 'Terminated'); assert.equal(r.data.end_date, '2026-11-04');
+  assert.equal((await M.get(`/api/classes/${nov6}`)).status, 404);
+  assert.equal((await M.get(`/api/classes/${nov2}`)).status, 200, 'past classes stay');
+  assert.equal((await M.post(`/api/enrollments/${e.id}/pause`, { from: '2026-11-05', reason: 'x' })).status, 400);
+  let en = (await M.get(`/api/enrollments/${e.id}`)).data;
+  assert.equal(en.money.outstanding, 600); assert.equal(en.money.pending_amount, 600);
+  const fin = (await M.get(`/api/payments?enrollment=${e.id}&stage=Final`)).data.rows[0];
+  assert.equal((await M.post(`/api/payments/${fin.id}/waive`, {})).status, 400); // reason required
+  r = await M.post(`/api/payments/${fin.id}/waive`, { reason: 'Family moved; agreed to waive' });
+  assert.equal(r.data.status, 'Waived');
+  en = (await M.get(`/api/enrollments/${e.id}`)).data;
+  assert.equal(en.money.outstanding, 0); assert.equal(en.money.pending_amount, 0); assert.equal(en.money.waived, 600);
+  assert.ok((await M.get('/api/payments?status=Waived')).data.rows.some(x => x.id === fin.id));
+  assert.ok(!(await M.get('/api/payments?status=Pending')).data.rows.some(x => x.id === fin.id));
+  const hist = (await M.get(`/api/enrollments/${e.id}`)).data.history.map(h => h.action);
+  assert.ok(['paused', 'restarted', 'terminated'].every(a => hist.includes(a)));
+  // Parent page shows the course ended
+  const tok = (await M.post(`/api/enrollments/${e.id}/share-link`, {})).data.token;
+  const pub = (await anon.get('/api/public/student/' + tok)).data;
+  assert.equal(pub.status, 'Terminated'); assert.equal(pub.terminated_on, '2026-11-04');
+});

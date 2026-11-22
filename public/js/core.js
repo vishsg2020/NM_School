@@ -72,7 +72,7 @@ export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.
 const PILL = {
   Scheduled: 'blue', 'Time Required': 'amber', 'Needs Review': 'amber', Completed: 'green', Cancelled: '', 'Follow-up': 'amber',
   Confirmed: 'green', 'Not Confirmed': 'amber', 'Reschedule Requested': 'red', 'Not Interested': '',
-  Paid: 'green', Pending: 'amber', Overdue: 'red', Active: 'green', Paused: 'amber', Inactive: '',
+  Paid: 'green', Pending: 'amber', Overdue: 'red', Active: 'green', Paused: 'amber', Inactive: '', Terminated: 'red', Waived: '',
   'Student Absent': 'red', 'Teacher Absent': 'red', Rescheduled: '', Present: 'green', Late: 'amber', Absent: 'red',
 };
 export const pill = (text, cls) => raw(`<span class="pill ${cls ?? PILL[text] ?? ''}">${esc(text)}</span>`);

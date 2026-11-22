@@ -504,6 +504,9 @@ a.kpi:hover { border-color: #B7C4BE; }
 .chart .cbar.amber { fill: var(--turmeric); }
 .chart .cbar.grey { fill: #B9C3BE; }
 .chart .hit { fill: transparent; }
+.chart .ctarget { fill: none; stroke: var(--ink); stroke-width: 1.2; opacity: .55; }
+.royalty .kpis { margin-bottom: 0; }
+.royalty .trend-head select, .royalty .trend-head input { max-width: 170px; }
 .chart a { cursor: pointer; }
 .chart a:hover .cbar, .chart a:focus .cbar { fill: var(--green); }
 .chart a:hover .cbar.red, .chart a:focus .cbar.red { fill: #7E2A1F; }
@@ -529,3 +532,4 @@ a.kpi:hover { border-color: #B7C4BE; }
 .resp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .found { background: var(--green-soft); border: 1px solid #CFE6C2; border-radius: 8px; padding: 10px 12px; font-size: 14px; margin-bottom: 12px; }
 .chip input:focus-visible + span { outline: 3px solid var(--green); outline-offset: 2px; }
+.plain { list-style: none; margin: 0; padding: 0; } .plain li { padding: 2px 0; }

@@ -61,6 +61,7 @@ function createApp(db) {
   require('./routes/followups')(app, ctx);
   require('./routes/pay')(app, ctx);
   require('./routes/leads')(app, ctx);
+  require('./routes/royalty')(app, ctx);
   require('./routes/settings')(app, ctx);
   require('./routes/notifications')(app, ctx);
   require('./routes/feedback')(app, ctx);

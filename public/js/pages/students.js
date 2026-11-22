@@ -98,14 +98,19 @@ export async function renderProfile(page, { id }) {
         ${raw(['Active', 'Upcoming'].includes(e.status) ? '<button class="btn small primary" type="button" data-act="schedule">Schedule classes</button>' : '')}
         ${raw(isMgr && e.status === 'Upcoming' ? '<button class="btn small" type="button" data-act="start">Start this course now</button>' : '')}
         ${raw(isMgr && ['Active', 'Completed'].includes(e.status) && !s.enrollments.some(x => x.renewal_of === e.id) ? `<button class="btn small ${e.remaining_classes <= 3 ? 'primary' : ''}" type="button" data-act="renew">Renew</button>` : '')}
-        ${raw(isMgr ? '<button class="btn small" type="button" data-act="reset">Reset schedule</button>' : '')}
+        ${raw(isMgr && e.status === 'Active' ? '<button class="btn small" type="button" data-act="pause">Pause</button>' : '')}
+        ${raw(isMgr && e.status === 'Paused' ? '<button class="btn small primary" type="button" data-act="restart">Restart</button>' : '')}
+        ${raw(isMgr && ['Active', 'Paused', 'Upcoming'].includes(e.status) ? '<button class="btn small danger" type="button" data-act="terminate">Terminate</button>' : '')}
+        ${raw(isMgr && e.status === 'Active' ? '<button class="btn small" type="button" data-act="reset">Reset schedule</button>' : '')}
         <button class="btn small" type="button" data-act="share">Copy student page link</button>
         ${raw(isMgr ? '<button class="btn small" type="button" data-act="edit">Edit</button>' : '')}</div>
       <dl class="facts">
         <dt>Teacher</dt><dd>${e.teacher_name}</dd>
         <dt>Preferred slot</dt><dd>${slotText(e)}</dd>
         <dt>Start date</dt><dd>${fmtDate(e.start_date)}</dd>
-        <dt>End date</dt><dd>${e.end_date ? fmtDate(e.end_date) : '—'}${raw(e.end_date ? ` <span class="small muted">(planned${e.missed && (e.missed.student_absent + e.missed.teacher_absent) ? `, includes ${e.missed.student_absent + e.missed.teacher_absent} make-up class${e.missed.student_absent + e.missed.teacher_absent === 1 ? '' : 'es'}` : ''})</span>` : '')}</dd>
+        ${raw(e.pause ? `<dt>Paused</dt><dd>Since ${esc(fmtDate(e.pause.paused_from))} · ${esc(e.pause.reason)}</dd>` : '')}
+        ${raw(e.status === 'Terminated' ? `<dt>Terminated</dt><dd>Last day ${esc(fmtDate(e.terminated_on))}${e.termination_reason ? ' · ' + esc(e.termination_reason) : ''}</dd>` : '')}
+        <dt>End date</dt><dd>${e.end_date ? fmtDate(e.end_date) : e.pause ? 'Worked out on restart' : '—'}${raw(e.end_date ? ` <span class="small muted">(planned${e.missed && (e.missed.student_absent + e.missed.teacher_absent) ? `, includes ${e.missed.student_absent + e.missed.teacher_absent} make-up class${e.missed.student_absent + e.missed.teacher_absent === 1 ? '' : 'es'}` : ''})</span>` : '')}</dd>
         ${raw(e.status === 'Upcoming' ? `<dt>Starts</dt><dd>When ${esc((s.enrollments.find(x => x.id === e.renewal_of) || {}).course || 'the current course')} finishes (its last class is completed)</dd>` : '')}
         <dt>Admitted</dt><dd>${fmtDate(e.admission_date)}</dd>
         <dt>Classes</dt><dd><progress max="${e.total_classes}" value="${e.completed_classes}" aria-label="Classes completed"></progress>
@@ -120,8 +125,10 @@ export async function renderProfile(page, { id }) {
           { label: 'Status', cell: p => (p.status === 'Pending' && p.date < today ? pill('Overdue') : pill(p.status)).__raw },
           { label: 'Date', cell: p => `${esc(fmtDate(p.date))}<span class="sub">${p.status === 'Paid' ? 'received' : 'due'}</span>` },
           { label: 'Method', cell: p => esc([p.method, p.reference].filter(Boolean).join(' · ') || '—') },
-          { label: '', cls: 'cell-actions', cell: p => `<button class="btn small" type="button" data-pay="${p.id}">Update</button>` },
+          { label: '', cls: 'cell-actions', cell: p => `<button class="btn small" type="button" data-pay="${p.id}">Update</button>`
+            + (e.status === 'Terminated' && p.status === 'Pending' ? ` <button class="btn small" type="button" data-waive="${p.id}">Waive</button>` : '') },
         ], e.payments))}
+        ${raw(e.money.waived ? `<p class="small muted">Waived: ${esc(inr(e.money.waived))} (no longer owed).</p>` : '')}
         <p></p><div class="row"><button class="btn small" type="button" data-act="fee">Edit fee plan</button><button class="btn small" type="button" data-act="hist">Enrollment history</button></div>` : '')}
       ${raw(missedBlock(e, isMgr))}
       ${raw(endOfCourse(e))}
@@ -150,6 +157,9 @@ export async function renderProfile(page, { id }) {
     const e = s.enrollments.find(x => String(x.id) === panel.dataset.enr);
     const act = ev.target.closest('[data-act]')?.dataset.act;
     const pay = ev.target.closest('[data-pay]');
+    const waive = ev.target.closest('[data-waive]');
+    if (waive) waiveForm(e.payments.find(p => String(p.id) === waive.dataset.waive), reload);
+    if (act === 'pause' || act === 'restart' || act === 'terminate') courseStepForm(act, e, s, reload);
     if (pay) paymentForm({ ...e.payments.find(p => String(p.id) === pay.dataset.pay), student_name: s.student_name }, reload);
     if (act === 'edit') enrollmentForm(e, reload);
     if (act === 'fee') feePlanForm(e, reload);
@@ -335,6 +345,73 @@ function extraChargeForm(e, s, after) {
     onMount: (d, close) => onSubmit(d.querySelector('#xc-form'), async v => {
       await api('POST', `/api/enrollments/${e.id}/extra-charges`, { ...v, amount: Number(v.amount) });
       close(); toast('Extra-class charge added'); after && after();
+    }),
+  });
+}
+
+// ---------- ST-07: pause, restart, terminate ----------
+function courseStepForm(step, e, s, after) {
+  const first = s.student_name.split(' ')[0]; const t = todayLocal();
+  const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const days = (e.slot_days || '').split(',').filter(Boolean).map(Number);
+  const cfg = {
+    pause: { title: `Pause ${first}'s course`, label: 'Pause course', danger: false, url: 'pause',
+      body: html`<div class="field"><label for="cs-d">Pause from *</label><input id="cs-d" name="from" type="date" value="${t}"></div>
+        <div class="field"><label for="cs-r">Reason *</label><input id="cs-r" name="reason" maxlength="500" placeholder="e.g. Family travelling"></div>` },
+    restart: { title: `Restart ${first}'s course`, label: 'Restart & schedule classes', danger: false, url: 'restart',
+      body: html`<p class="muted small">Paused since ${e.pause ? fmtDate(e.pause.paused_from) : '—'}${e.pause ? ' · ' + e.pause.reason : ''}</p>
+        <div class="field"><label for="cs-d">Restart on *</label><input id="cs-d" name="on" type="date" value="${t > (e.pause?.paused_from || '') ? t : e.pause.paused_from}"></div>
+        <fieldset><legend>Days</legend><div class="chips">${raw(DAYS.map((d, i) => `<label class="chip"><input type="checkbox" name="d${i}" ${days.includes(i) ? 'checked' : ''}><span>${d}</span></label>`).join(''))}</div></fieldset>
+        <div class="field"><label for="cs-t">Time (IST)</label><input id="cs-t" name="slot_time" type="time" value="${e.slot_time || ''}"></div>` },
+    terminate: { title: `Terminate ${first}'s course`, label: 'Terminate course', danger: true, url: 'terminate',
+      body: html`<div class="field"><label for="cs-d">Last day *</label><input id="cs-d" name="last_day" type="date" value="${t}"></div>
+        <div class="field"><label for="cs-r">Reason *</label><input id="cs-r" name="reason" maxlength="500" placeholder="e.g. Moved to another school"></div>` },
+  }[step];
+  drawer({
+    title: cfg.title,
+    body: html`<form id="cs-form" novalidate>${raw(cfg.body)}<div id="cs-prev" class="notice ${cfg.danger ? "warn" : "info"}" aria-live="polite"></div></form>`,
+    foot: `<button class="btn" type="button" data-close>Cancel</button><button class="btn ${cfg.danger ? 'danger' : 'primary'}" type="submit" form="cs-form">${cfg.label}</button>`,
+    onMount: (d, close) => {
+      const form = d.querySelector('#cs-form'); const prev = d.querySelector('#cs-prev');
+      const body = () => {
+        const v = Object.fromEntries(new FormData(form));
+        if (step === 'restart') {
+          const sd = DAYS.map((_, i) => i).filter(i => v['d' + i]); DAYS.forEach((_, i) => delete v['d' + i]);
+          return { on: v.on, slot_days: sd, slot_time: v.slot_time };
+        }
+        return v;
+      };
+      let seq = 0;
+      const preview = async () => {
+        const my = ++seq;
+        try {
+          const r = await api('POST', `/api/enrollments/${e.id}/${cfg.url}?preview=1`, body());
+          if (my !== seq) return;
+          prev.textContent = step === 'pause' ? `${r.classes_removed} scheduled class${r.classes_removed === 1 ? '' : 'es'} from this date will be removed (none are used up). Fees stay as they are.`
+            : step === 'restart' ? `${r.classes_left} class${r.classes_left === 1 ? '' : 'es'} left → new end date ${r.end_date ? fmtDate(r.end_date) : '—'}${r.previous_end_date ? ` (was ${fmtDate(r.previous_end_date)})` : ''}.`
+              : `${r.classes_removed} scheduled class${r.classes_removed === 1 ? '' : 'es'} after this day will be removed and the course closed (Terminated).`
+                + (r.pending.length ? ` Pending fees stay: ${r.pending.map(p => `${p.stage} ${inr(p.amount)}`).join(', ')}. Mark them Paid or Waive them on the fees list.` : '');
+        } catch (err) { if (my === seq) prev.textContent = err.message; }
+      };
+      form.addEventListener('change', preview); preview();
+      onSubmit(form, async () => {
+        const r = await api('POST', `/api/enrollments/${e.id}/${cfg.url}`, body());
+        close(); toast({ pause: 'Course paused', restart: 'Course restarted', terminate: 'Course terminated' }[step]);
+        after && after();
+        if (step === 'restart') scheduleForm({ ...r, student_name: s.student_name }, after);
+      });
+    },
+  });
+}
+
+function waiveForm(p, after) {
+  drawer({
+    title: `Waive ${p.stage} fee ${inr(p.amount)}`,
+    body: html`<form id="wv-form" novalidate><p class="muted">The course was terminated. A waived fee is no longer pending or outstanding. It stays in the history.</p>
+      <div class="field"><label for="wv-r">Reason *</label><input id="wv-r" name="reason" maxlength="500"></div></form>`,
+    foot: '<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="wv-form">Waive fee</button>',
+    onMount: (d, close) => onSubmit(d.querySelector('#wv-form'), async v => {
+      await api('POST', `/api/payments/${p.id}/waive`, v); close(); toast('Fee waived'); after && after();
     }),
   });
 }

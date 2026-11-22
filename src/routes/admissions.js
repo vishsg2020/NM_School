@@ -9,7 +9,7 @@ const {
 } = require('../util');
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const { PRETEST_MINUTES } = require('./candidates');
-const { endDateFor, refreshEndDate, missedSummary } = require('../school-rules');
+const { endDateFor, refreshEndDate, plannedEndDate, missedSummary } = require('../school-rules');
 
 // Student list sort options (ST-01). Newest admission first by default.
 const STUDENT_SORTS = {
@@ -64,8 +64,11 @@ function moneySummary(fee, payments, onDate = today()) {
   const overdue = payments.filter(p => p.status === 'Pending' && p.date < onDate).reduce((s, p) => s + p.amount, 0);
   // Extra-class charges are owed on top of the course fee.
   const extra = payments.filter(p => p.stage === 'Extra').reduce((s, p) => s + p.amount, 0);
-  const out = { total_fee: fee, total_paid: paid, outstanding: fee + extra - paid, pending_amount: pending, overdue_amount: overdue };
+  // A waived fee (terminated course) is no longer owed.
+  const waived = payments.filter(p => p.status === 'Waived').reduce((s, p) => s + p.amount, 0);
+  const out = { total_fee: fee, total_paid: paid, outstanding: fee + extra - paid - waived, pending_amount: pending, overdue_amount: overdue };
   if (extra) out.extra_charges = extra;
+  if (waived) out.waived = waived;
   return out;
 }
 
@@ -115,7 +118,7 @@ function teacherSafe(e) {
 
 module.exports = (app, { db }) => {
   const paymentsOf = (id, t = db) => t.all(`SELECT * FROM payments WHERE enrollment_id = ? ORDER BY CASE stage WHEN 'Advance' THEN 0 WHEN 'Final' THEN 1 ELSE 2 END, id`, [id]);
-  const enrollmentById = id => db.get(`${ENROLL_SELECT} WHERE e.id = ?`, [id]);
+  const enrollmentById = (id, t = db) => t.get(`${ENROLL_SELECT} WHERE e.id = ?`, [id]);
 
   // Students with a Confirmed assessment and no enrollment yet.
   app.get('/api/admissions/pending', requireRole('manager'), async (_req, res) => {
@@ -254,7 +257,7 @@ module.exports = (app, { db }) => {
       if (e.total_classes < before.completed_classes) throw bad(`Total classes cannot be less than the ${before.completed_classes} already completed`);
     }
     if (b.status !== undefined) {
-      e.status = oneOf(b.status, ['Active', 'Upcoming', 'Completed', 'Paused', 'Cancelled'], { required: true, name: 'Status' });
+      e.status = oneOf(b.status, ['Active', 'Upcoming', 'Completed', 'Paused', 'Cancelled', 'Terminated'], { required: true, name: 'Status' });
       if (e.status === 'Active' && before.status !== 'Active' &&
           (await db.get(`SELECT 1 AS x FROM enrollments WHERE student_id = ? AND status='Active' AND id <> ?`, [before.student_id, before.id])))
         throw conflict('This student already has another active enrollment');
@@ -405,6 +408,90 @@ module.exports = (app, { db }) => {
     res.json(await enrollmentById(e.id));
   });
 
+  // ---------- ST-07: pause, restart, terminate a course (Manager) ----------
+  // Scheduled classes that have not happened yet are removed from the pause / after the last day (none are used up).
+  const futureClasses = (t, id, fromDate, inclusive = true) => t.all(`SELECT id, class_code, scheduled_at FROM classes
+    WHERE enrollment_id = ? AND status = 'Scheduled' AND counted = 0 AND substr(scheduled_at,1,10) ${inclusive ? '>=' : '>'} ? ORDER BY scheduled_at`, [id, fromDate]);
+  const loadForUpdate = async (t, id) => {
+    const e = await t.get('SELECT * FROM enrollments WHERE id = ? FOR UPDATE', [id]);
+    if (!e) throw notFound('Enrollment');
+    return e;
+  };
+  const dateParam = (v, name) => { const d = str(v, { required: true, name, max: 10 }); if (!isValidDate(d)) throw bad(`${name} is not valid`, { field: name }); return d; };
+  const previewOnly = req => req.query.preview === '1';
+  class Preview extends Error { constructor(data) { super('preview'); this.data = data; } }
+  const run = async (req, res, fn) => {
+    try { res.json(await db.tx(t => fn(t, previewOnly(req)))); } catch (e) { if (e instanceof Preview) res.json({ preview: true, ...e.data }); else throw e; }
+  };
+
+  app.post('/api/enrollments/:id/pause', requireRole('manager'), (req, res) => run(req, res, async (t, preview) => {
+    const e = await loadForUpdate(t, idParam(req.params.id));
+    if (e.status !== 'Active') throw bad(`This course is ${e.status}; only an Active course can be paused`);
+    const from = dateParam(req.body.from, 'Pause from');
+    if (from < e.start_date) throw bad('The pause cannot start before the course starts', { field: 'Pause from' });
+    const remove = await futureClasses(t, e.id, from);
+    if (preview) throw new Preview({ classes_removed: remove.length, first: remove[0]?.scheduled_at || null });
+    const reason = str(req.body.reason, { required: true, name: 'Reason', max: 500 });
+    if (remove.length) await t.run('DELETE FROM classes WHERE id = ANY(?::int[])', [remove.map(c => c.id)]);
+    await t.run('INSERT INTO enrollment_pauses (enrollment_id, paused_from, reason, paused_by) VALUES (?, ?, ?, ?)', [e.id, from, reason, req.user.id]);
+    await t.run(`UPDATE enrollments SET status = 'Paused', updated_at = now_iso() WHERE id = ?`, [e.id]);
+    await refreshEndDate(t, e.id);
+    await audit(t, req.user, 'enrollment', e.id, 'paused', { status: e.status, end_date: e.end_date },
+      { status: 'Paused', paused_from: from, classes_removed: remove.map(c => c.class_code) }, reason);
+    return { ...(await enrollmentById(e.id, t)), classes_removed: remove.length };
+  }));
+
+  app.post('/api/enrollments/:id/restart', requireRole('manager'), (req, res) => run(req, res, async (t, preview) => {
+    const e = await loadForUpdate(t, idParam(req.params.id));
+    if (e.status !== 'Paused') throw bad(`This course is ${e.status}; only a Paused course can be restarted`);
+    const pause = await t.get('SELECT * FROM enrollment_pauses WHERE enrollment_id = ? AND restarted_on IS NULL', [e.id]);
+    const on = dateParam(req.body.on, 'Restart on');
+    if (pause && on < pause.paused_from) throw bad('The restart date is before the pause started', { field: 'Restart on' });
+    const slot = req.body.slot_days !== undefined || req.body.slot_time !== undefined ? parseSlot(req.body, { required: true }) : { slot_days: e.slot_days, slot_time: e.slot_time };
+    const next = { ...e, ...slot };
+    const end = await plannedEndDate(t, next, { restartOn: on });
+    const left = e.total_classes - e.completed_classes;
+    if (preview) throw new Preview({ classes_left: left, end_date: end, previous_end_date: e.end_date });
+    const other = await t.get(`SELECT id FROM enrollments WHERE student_id = ? AND status = 'Active' AND id <> ?`, [e.student_id, e.id]);
+    if (other) throw conflict('This student already has another active course. Finish or pause that one first.');
+    if (pause) await t.run('UPDATE enrollment_pauses SET restarted_on = ?, restarted_by = ? WHERE id = ?', [on, req.user.id, pause.id]);
+    await t.run(`UPDATE enrollments SET status = 'Active', slot_days = @slot_days, slot_time = @slot_time, updated_at = now_iso() WHERE id = @id`, { ...slot, id: e.id });
+    const newEnd = await refreshEndDate(t, e.id);
+    await audit(t, req.user, 'enrollment', e.id, 'restarted', { status: 'Paused', end_date: e.end_date, slot_days: e.slot_days, slot_time: e.slot_time },
+      { status: 'Active', restarted_on: on, end_date: newEnd, ...slot }, str(req.body.reason, { max: 500 }));
+    return enrollmentById(e.id, t);
+  }));
+
+  app.post('/api/enrollments/:id/terminate', requireRole('manager'), (req, res) => run(req, res, async (t, preview) => {
+    const e = await loadForUpdate(t, idParam(req.params.id));
+    if (!['Active', 'Paused', 'Upcoming'].includes(e.status)) throw bad(`This course is ${e.status}; only an Active, Paused or Upcoming course can be terminated`);
+    const last = dateParam(req.body.last_day, 'Last day');
+    const remove = await futureClasses(t, e.id, last, false);
+    const pending = await t.all(`SELECT id, stage, amount, date FROM payments WHERE enrollment_id = ? AND status = 'Pending' ORDER BY id`, [e.id]);
+    if (preview) throw new Preview({ classes_removed: remove.length, pending: pending.map(p => ({ stage: p.stage, amount: p.amount })) });
+    const reason = str(req.body.reason, { required: true, name: 'Reason', max: 500 });
+    if (remove.length) await t.run('DELETE FROM classes WHERE id = ANY(?::int[])', [remove.map(c => c.id)]);
+    await t.run('UPDATE enrollment_pauses SET restarted_on = ? WHERE enrollment_id = ? AND restarted_on IS NULL AND paused_from <= ?', [last, e.id, last]);
+    await t.run(`UPDATE enrollments SET status = 'Terminated', terminated_on = ?, termination_reason = ?, end_date = ?, updated_at = now_iso() WHERE id = ?`, [last, reason, last, e.id]);
+    await audit(t, req.user, 'enrollment', e.id, 'terminated', { status: e.status, end_date: e.end_date },
+      { status: 'Terminated', last_day: last, classes_removed: remove.map(c => c.class_code), pending_fees: pending.length }, reason);
+    return { ...(await enrollmentById(e.id, t)), classes_removed: remove.length };
+  }));
+
+  // Pending fee of a terminated course: the Manager can waive it (no longer pending or outstanding).
+  app.post('/api/payments/:id/waive', requireRole('manager'), async (req, res) => {
+    const before = await db.get('SELECT p.*, e.status AS enrollment_status FROM payments p JOIN enrollments e ON e.id = p.enrollment_id WHERE p.id = ?', [idParam(req.params.id)]);
+    if (!before) throw notFound('Payment');
+    if (before.enrollment_status !== 'Terminated') throw bad('Only fees of a terminated course can be waived');
+    if (before.status !== 'Pending') throw bad(`This payment is ${before.status}`);
+    const reason = str(req.body.reason, { required: true, name: 'Reason', max: 500 });
+    await db.tx(async t => {
+      await t.run(`UPDATE payments SET status = 'Waived', updated_at = now_iso() WHERE id = ?`, [before.id]);
+      await audit(t, req.user, 'payment', before.id, 'waived', { status: 'Pending' }, { status: 'Waived' }, reason);
+    });
+    res.json(await db.get('SELECT * FROM payments WHERE id = ?', [before.id]));
+  });
+
   // ---------- Missed classes: extra-class charges ----------
   app.post('/api/enrollments/:id/extra-charges', requireRole('manager'), async (req, res) => {
     const e = await db.get('SELECT * FROM enrollments WHERE id = ?', [idParam(req.params.id)]);
@@ -435,7 +522,7 @@ module.exports = (app, { db }) => {
   // ---------- Payments ----------
   app.get('/api/payments', requireRole('manager'), async (req, res) => {
     const q = req.query; const where = []; const p = { today: today() };
-    if (q.status === 'Paid' || q.status === 'Pending') { where.push('p.status = @status'); p.status = q.status; }
+    if (['Paid', 'Pending', 'Waived'].includes(q.status)) { where.push('p.status = @status'); p.status = q.status; }
     if (q.status === 'Overdue') where.push(`p.status = 'Pending' AND p.date < @today`);
     // To chase: overdue, or due within the next 7 days.
     if (q.status === 'chase') { where.push(`p.status = 'Pending' AND p.date <= @soon`); p.soon = addDays(p.today, 7); }
@@ -573,6 +660,8 @@ module.exports = (app, { db }) => {
     } else {
       for (const e of enrollments) { e.payments = await paymentsOf(e.id); e.money = moneySummary(e.total_fee, e.payments); }
     }
+    const pauses = enrollments.length ? await db.all('SELECT * FROM enrollment_pauses WHERE enrollment_id = ANY(?::int[]) ORDER BY id', [enrollments.map(e => e.id)]) : [];
+    for (const e of enrollments) { e.pauses = pauses.filter(p => p.enrollment_id === e.id).map(({ paused_by, restarted_by, ...p }) => p); e.pause = e.pauses.find(p => !p.restarted_on) || null; }
     const allClasses = enrollments.length ? await db.all(`SELECT id, class_code, enrollment_id, scheduled_at, status, absence_notice FROM classes WHERE enrollment_id = ANY(?::int[])`, [enrollments.map(e => e.id)]) : [];
     for (const e of enrollments) {
       const m = missedSummary(e.total_fee !== undefined ? e : { ...e, total_fee: 0 }, allClasses.filter(c => c.enrollment_id === e.id), (e.payments || []).filter(p => p.stage === 'Extra'));

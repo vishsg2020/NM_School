@@ -300,7 +300,7 @@ export async function renderPayments(page, { query }) {
     <div class="sub">Paid counts as collected. Pending is outstanding; it becomes overdue only after its due date.</div></div></div>
     <form class="filters" id="pf" role="search" aria-label="Filter payments">
       <div class="field grow"><label for="p-q">Search</label><input id="p-q" name="q" type="search" value="${f.q}" placeholder="Student, Lead ID, reference"></div>
-      <div class="field"><label for="p-st">Status</label><select id="p-st" name="status">${raw(options([['Paid', 'Paid'], ['Pending', 'Pending'], ['Overdue', 'Overdue'], ['chase', 'To chase (overdue + due in 7 days)']], f.status, 'All'))}</select></div>
+      <div class="field"><label for="p-st">Status</label><select id="p-st" name="status">${raw(options([['Paid', 'Paid'], ['Pending', 'Pending'], ['Overdue', 'Overdue'], ['Waived', 'Waived'], ['chase', 'To chase (overdue + due in 7 days)']], f.status, 'All'))}</select></div>
       <div class="field"><label for="p-stage">Stage</label><select id="p-stage" name="stage">${raw(options([['Advance', 'Advance'], ['Final', 'Final'], ['Extra', 'Extra classes']], f.stage, 'All'))}</select></div>
       <div class="field"><label for="p-from">Date from</label><input id="p-from" name="date_from" type="date" value="${f.date_from}"></div>
       <div class="field"><label for="p-to">Date to</label><input id="p-to" name="date_to" type="date" value="${f.date_to}"></div>

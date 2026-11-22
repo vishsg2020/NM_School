@@ -255,10 +255,11 @@ module.exports = (app, { db }) => {
         (SELECT COUNT(*) FROM lead_calls c WHERE c.rep_id = u.id AND substr(${istDay('c.called_at')},1,7) = @m) AS calls,
         (SELECT COUNT(*) FROM lead_calls c WHERE c.rep_id = u.id AND c.response = 'Pre Test Booked' AND substr(${istDay('c.called_at')},1,7) = @m) AS pretests_booked,
         (SELECT COUNT(*) FROM enrollments e WHERE e.sales_rep_id = u.id AND e.renewal_of IS NULL AND substr(e.admission_date,1,7) = @m) AS admissions,
+        (SELECT COALESCE(SUM(p.amount),0) FROM payments p JOIN enrollments e ON e.id = p.enrollment_id WHERE e.sales_rep_id = u.id AND p.status = 'Paid' AND substr(p.date,1,7) = @m) AS fees_collected,
         (SELECT COUNT(*) FROM (${LEAD_SELECT}) v WHERE v.assigned_rep_id = u.id AND ${TAB_WHERE.later}
            AND (v.callback_at IS NULL OR substr(v.callback_at,1,10) <= @t)) AS call_later_due,
         (SELECT COUNT(*) FROM (${LEAD_SELECT}) v WHERE v.assigned_rep_id = u.id AND ${TAB_WHERE.reconnect}) AS reconnect,
-        rt.target_count, rt.min_conversion, rt.notes AS target_notes
+        rt.target_count, rt.min_conversion, rt.fee_target, rt.notes AS target_notes
       FROM users u LEFT JOIN rep_targets rt ON rt.user_id = u.id AND rt.month = @m
       WHERE u.role IN ('sales','manager') AND (@only::int IS NULL OR u.id = @only)
       ORDER BY u.role DESC, u.name`, p);
@@ -271,8 +272,9 @@ module.exports = (app, { db }) => {
         const convOk = r.min_conversion == null || conversion == null || conversion >= Number(r.min_conversion);
         target_status = countOk && convOk ? 'On track' : !countOk && !convOk ? 'Needs attention' : !countOk ? 'Behind on count' : 'Low conversion';
       }
-      return { ...r, min_conversion: r.min_conversion == null ? null : Number(r.min_conversion), conversion, target_status };
-    }).filter(r => onlyUser || r.active || r.new_leads || r.calls || r.admissions || r.target_count != null);
+      const fee_pct = r.fee_target ? Math.round((r.fees_collected / r.fee_target) * 100) : null;
+      return { ...r, min_conversion: r.min_conversion == null ? null : Number(r.min_conversion), conversion, target_status, fee_pct };
+    }).filter(r => onlyUser || r.active || r.new_leads || r.calls || r.admissions || r.fees_collected || r.target_count != null);
   }
 
   app.get('/api/calls/summary', sales, async (req, res) => {
@@ -328,20 +330,21 @@ module.exports = (app, { db }) => {
     const minConv = b.min_conversion === '' || b.min_conversion === null || b.min_conversion === undefined ? null : Number(b.min_conversion);
     if (minConv !== null && (!Number.isFinite(minConv) || minConv < 0 || minConv > 100)) throw bad('Minimum conversion must be 0–100%', { field: 'Minimum conversion (%)' });
     const notes = str(b.notes, { name: 'Notes', max: 500 });
+    const feeTarget = b.fee_target === '' || b.fee_target === null || b.fee_target === undefined ? null : int(b.fee_target, { min: 0, max: 100_000_000, name: 'Fees collected target (₹)' });
     await db.tx(async t => {
       const before = await t.get('SELECT * FROM rep_targets WHERE month = ? AND user_id = ?', [month, userId]);
-      await t.run(`INSERT INTO rep_targets (month, user_id, target_count, min_conversion, notes, updated_by) VALUES (?, ?, ?, ?, ?, ?)
+      await t.run(`INSERT INTO rep_targets (month, user_id, target_count, min_conversion, fee_target, notes, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (month, user_id) DO UPDATE SET target_count = EXCLUDED.target_count, min_conversion = EXCLUDED.min_conversion,
-        notes = EXCLUDED.notes, updated_by = EXCLUDED.updated_by, updated_at = now_iso()`, [month, userId, target, minConv, notes, req.user.id]);
-      await audit(t, req.user, 'rep_target', userId, before ? 'target_changed' : 'target_set', before, { month, target_count: target, min_conversion: minConv, notes });
+        fee_target = EXCLUDED.fee_target, notes = EXCLUDED.notes, updated_by = EXCLUDED.updated_by, updated_at = now_iso()`, [month, userId, target, minConv, feeTarget, notes, req.user.id]);
+      await audit(t, req.user, 'rep_target', userId, before ? 'target_changed' : 'target_set', before, { month, target_count: target, min_conversion: minConv, fee_target: feeTarget, notes });
     });
     res.json({ month, reps: await repRows(month) });
   });
 
   app.post('/api/targets/copy', requireRole('manager'), async (req, res) => {
     const month = monthOf(req.body.month); const from = prevMonth(month);
-    const r = await db.run(`INSERT INTO rep_targets (month, user_id, target_count, min_conversion, notes, updated_by)
-      SELECT @m, user_id, target_count, min_conversion, notes, @by FROM rep_targets WHERE month = @from
+    const r = await db.run(`INSERT INTO rep_targets (month, user_id, target_count, min_conversion, fee_target, notes, updated_by)
+      SELECT @m, user_id, target_count, min_conversion, fee_target, notes, @by FROM rep_targets WHERE month = @from
       ON CONFLICT (month, user_id) DO NOTHING`, { m: month, from, by: req.user.id });
     res.json({ month, copied: r.rowCount, from, reps: await repRows(month) });
   });

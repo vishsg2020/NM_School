@@ -259,12 +259,14 @@ async function summary(body, query) {
         { label: 'Pre-tests', cls: 'num', cell: r => esc(r.pretests_booked) },
         { label: 'Admitted', cls: 'num', cell: r => `<a href="#/students?status=enrolled&admitted_from=${month}-01&admitted_to=${end}&sales_rep=${r.id}">${r.admissions}</a>` },
         { label: 'Conversion', cls: 'num', cell: r => esc(pct(r.conversion)) },
+        { label: 'Fees collected', cls: 'num', cell: r => `<a href="#/payments?status=Paid&date_from=${month}-01&date_to=${end}&sales_rep=${r.id}">${esc(inr(r.fees_collected))}</a>`
+          + (r.fee_target ? `<span class="sub">of ${esc(inr(r.fee_target))} · ${esc(r.fee_pct)}%</span>` : '') },
         { label: 'Target', cell: r => (r.target_count != null ? `${r.target_count} admissions${r.min_conversion != null ? ` · min ${r.min_conversion}%` : ''}${r.target_notes ? `<span class="sub">${esc(r.target_notes)}</span>` : ''}` : '<span class="muted">Not set</span>') },
         { label: 'Status', cell: r => (r.target_status ? `<span class="pill ${r.target_status === 'On track' ? 'green' : r.target_status === 'Needs attention' ? 'red' : 'amber'}">${esc(r.target_status)}</span>` : '—') },
         { label: 'To call', cell: r => `<a href="#/calls?tab=later&due=1&rep=${r.id}">${r.call_later_due} due</a><span class="sub">${r.reconnect} reconnect</span>` },
         { label: '', cls: 'cell-actions', cell: r => `<button class="btn small" type="button" data-target="${r.id}">Set target</button>` },
       ], s.reps, { empty: 'No sales reps yet' }))}
-      <p class="small muted">Admitted = new admissions credited to the rep (renewals not included), the same figure as Reports. Conversion = admitted ÷ new leads assigned to the rep in the month (n.a. when there are none).</p>
+      <p class="small muted">Admitted = new admissions credited to the rep (renewals not included), the same figure as Reports. Conversion = admitted ÷ new leads assigned to the rep in the month (n.a. when there are none). Fees collected = Paid fees received in the month for the rep's students.</p>
     </section>
     <div class="chart-grid">
       <section class="panel"><h2>New leads by category</h2>${raw(barList(s.byCategory.map(c => ({ label: c.label, value: c.n })), { money: false, title: 'New leads by category', narrow }))}</section>
@@ -286,6 +288,8 @@ async function summary(body, query) {
       body: html`<form id="tg-form" novalidate><div class="grid2">
           <div class="field"><label for="tg-c">Admissions target *</label><input id="tg-c" name="target_count" type="number" min="0" value="${r.target_count ?? ''}"></div>
           <div class="field"><label for="tg-m">Minimum conversion (%)</label><input id="tg-m" name="min_conversion" type="number" min="0" max="100" step="0.5" value="${r.min_conversion ?? ''}"></div></div>
+        <div class="field"><label for="tg-f">Fee collection target (₹)</label><input id="tg-f" name="fee_target" type="number" min="0" step="1" value="${r.fee_target ?? ''}">
+          <div class="hint">Paid fees received in the month from students this rep admitted. Shown on the Dashboard chart.</div></div>
         <div class="field"><label for="tg-n">Notes</label><input id="tg-n" name="notes" maxlength="500" value="${r.target_notes ?? ''}"></div></form>`,
       foot: '<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="tg-form">Save target</button>',
       onMount: (d, close) => onSubmit(d.querySelector('#tg-form'), async v => {

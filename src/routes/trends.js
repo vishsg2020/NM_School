@@ -94,8 +94,16 @@ module.exports = (app, { db }) => {
     const admRows = await db.all(`SELECT substr(e.admission_date,1,7) AS period, COUNT(*) AS admissions FROM enrollments e WHERE ${W.adm} GROUP BY 1`, p);
     const admissions = admStart && admStart <= end ? fill(buckets('month', admStart, end), admRows, r => ({ admissions: r.admissions || 0 })) : [];
 
-    const byRep = await db.all(`SELECT u.id, u.name AS label, SUM(p.amount) AS amount, COUNT(*) AS payments
+    let byRep = await db.all(`SELECT u.id, u.name AS label, SUM(p.amount) AS amount, COUNT(*) AS payments
       ${PAY} JOIN users u ON u.id = e.sales_rep_id WHERE ${W.paid} GROUP BY u.id, u.name ORDER BY amount DESC, u.name LIMIT 15`, p);
+    // Fee targets apply to a calendar month, so they are shown when the period lies within one month.
+    const targetMonth = from && to && from.slice(0, 7) === to.slice(0, 7) ? from.slice(0, 7) : null;
+    if (targetMonth) {
+      const targets = await db.all(`SELECT rt.user_id AS id, u.name AS label, rt.fee_target FROM rep_targets rt JOIN users u ON u.id = rt.user_id
+        WHERE rt.month = ? AND rt.fee_target IS NOT NULL AND (?::int IS NULL OR rt.user_id = ?)`, [targetMonth, rep, rep]);
+      byRep = byRep.map(r => ({ ...r, fee_target: targets.find(x => x.id === r.id)?.fee_target ?? null }));
+      for (const x of targets) if (!byRep.some(r => r.id === x.id)) byRep.push({ id: x.id, label: x.label, amount: 0, payments: 0, fee_target: x.fee_target });
+    }
     const byTeacher = await db.all(`SELECT tc.id, tc.name AS label, COUNT(DISTINCT ${SESSION_KEY}) AS sessions, COUNT(*) AS class_records
       ${CLS} JOIN teachers tc ON tc.id = cl.teacher_id WHERE ${W.cls} GROUP BY tc.id, tc.name ORDER BY sessions DESC, tc.name LIMIT 15`, p);
     const resRows = await db.all(`SELECT pr.admission_status AS label, COUNT(*) AS n
@@ -107,7 +115,7 @@ module.exports = (app, { db }) => {
     ];
     res.json({
       today: t, date_from: from, date_to: to, group, totals: { ...totals, pretest_results: byResult.reduce((s, r) => s + r.n, 0) },
-      fees, admissions, byRep, byTeacher, byResult, open, format_ignored_for_pretests: Boolean(format),
+      fees, admissions, byRep, target_month: targetMonth, byTeacher, byResult, open, format_ignored_for_pretests: Boolean(format),
     });
   });
 };

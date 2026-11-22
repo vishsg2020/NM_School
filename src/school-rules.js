@@ -17,10 +17,32 @@ function endDateFor(e, makeups = 0) {
 async function refreshEndDate(t, enrollmentId) {
   const e = await t.get('SELECT id, slot_days, start_date, total_classes, end_date FROM enrollments WHERE id = ?', [enrollmentId]);
   if (!e) return null;
-  const n = (await t.get(`SELECT COUNT(*) AS n FROM classes WHERE enrollment_id = ? AND status IN ('Student Absent','Teacher Absent')`, [e.id])).n;
-  const end = endDateFor(e, n);
+  const end = await plannedEndDate(t, e);
   if (end !== e.end_date) await t.run('UPDATE enrollments SET end_date = ?, updated_at = now_iso() WHERE id = ?', [end, e.id]);
   return end;
+}
+
+/**
+ * Planned end date, allowing for pauses (ST-07):
+ *  - still paused → no end date (it is worked out on restart);
+ *  - restarted → the classes not yet completed before the restart, plus make-ups for classes missed since, projected
+ *    on the weekly slot from the restart date;
+ *  - never paused → the package plus one make-up per missed class, from the start date.
+ */
+async function plannedEndDate(t, e, { restartOn = null } = {}) {
+  const pauses = await t.all('SELECT paused_from, restarted_on FROM enrollment_pauses WHERE enrollment_id = ? ORDER BY id', [e.id]);
+  const last = pauses.at(-1);
+  if (last && !last.restarted_on && !restartOn) return null;
+  const from = restartOn || (last && last.restarted_on);
+  if (!from) {
+    const n = (await t.get(`SELECT COUNT(*) AS n FROM classes WHERE enrollment_id = ? AND status IN ('Student Absent','Teacher Absent')`, [e.id])).n;
+    return endDateFor(e, n);
+  }
+  const r = await t.get(`SELECT
+      (SELECT COUNT(*) FROM classes WHERE enrollment_id = @id AND counted = 1 AND substr(scheduled_at,1,10) < @from) AS done_before,
+      (SELECT COUNT(*) FROM classes WHERE enrollment_id = @id AND status IN ('Student Absent','Teacher Absent') AND substr(scheduled_at,1,10) >= @from) AS missed_after`,
+  { id: e.id, from });
+  return endDateFor({ ...e, start_date: from, total_classes: Math.max(e.total_classes - r.done_before, 0) }, r.missed_after);
 }
 
 /** Per-class rate for extra-class charges: total fee ÷ classes, whole rupees. */
@@ -57,7 +79,7 @@ function missedSummary(e, classes, extras = []) {
   };
 }
 
-module.exports = { MAKEUP_STATUSES, FREE_MISSES, endDateFor, refreshEndDate, perClassRate, missedSummary };
+module.exports = { MAKEUP_STATUSES, FREE_MISSES, endDateFor, refreshEndDate, plannedEndDate, perClassRate, missedSummary };
 
 /**
  * When a course's last class is completed and a renewal is waiting ('Upcoming'), the finished course becomes

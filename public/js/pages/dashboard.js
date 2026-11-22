@@ -53,9 +53,10 @@ export async function render(page) {
           metric('Past classes not yet updated', m.classes_needing_update, '#/classes?status=needs_update', m.classes_needing_update ? 'attention' : ''),
         ])}
       </div>
+      <section class="panel royalty top-gap" id="royalty"></section>
       <div id="trends"></div>
       <section class="panel top-gap"><h2>Upcoming pre-tests</h2>${pretestTable(d.upcoming_pretests)}</section>`;
-    await renderTrends(page.querySelector('#trends'), today);
+    await Promise.all([renderRoyalty(page.querySelector('#royalty'), d.month), renderTrends(page.querySelector('#trends'), today)]);
     return;
   }
 
@@ -113,6 +114,28 @@ export async function render(page) {
       </section>
       <section class="panel"><h2>My pre-tests</h2>${pretestTable(d.upcoming_pretests, false)}</section>
     </div>`;
+}
+
+// ---------- Royalty (Manager only): a % of the fees received (Paid) in a month ----------
+async function renderRoyalty(box, month) {
+  const lastDay = m => { const [y, mm] = m.split('-').map(Number); return new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10); };
+  const show = async m => {
+    let r;
+    try { r = await get('/api/royalty' + qs({ month: m })); } catch (err) { box.innerHTML = stateBox('error', 'Could not load royalty', err.message); return; }
+    const paid = `#/payments?status=Paid&date_from=${m}-01&date_to=${lastDay(m)}`;
+    const kpi = (l, v, s2, href) => href ? `<a class="kpi" href="${esc(href)}"><span class="l">${esc(l)}</span><span class="v">${esc(v)}</span><span class="s">${esc(s2)}</span></a>`
+      : `<div class="kpi"><span class="l">${esc(l)}</span><span class="v">${esc(v)}</span><span class="s">${esc(s2)}</span></div>`;
+    box.innerHTML = html`<div class="trend-head"><h2>Royalty</h2>
+        <div class="field"><label for="roy-m" class="sr-only">Month</label><input id="roy-m" type="month" value="${m}"></div></div>
+      <p class="muted small">Worked out from the Paid fees received in ${fmtMonth(m)} (by the date received). Pending fees are not included.</p>
+      <div class="kpis">
+        ${raw(kpi('Fees received (Paid)', inr(r.fees_received), `${r.payments} payment${r.payments === 1 ? '' : 's'} · ${fmtMonth(m)}`, paid))}
+        ${raw(r.rate === null ? kpi('Royalty rate', 'Not set', 'Set the rate in Settings', '#/settings') : kpi('Royalty rate', `${r.rate}%`, `${r.payee || 'Payee not named'} · since ${fmtMonth(r.rate_from)}`, '#/settings'))}
+        ${raw(kpi('Royalty for the month', r.royalty === null ? '—' : inr(r.royalty), r.royalty === null ? 'No rate for this month' : `${inr(r.fees_received)} × ${r.rate}%, rounded`, ''))}
+      </div>`;
+    box.querySelector('#roy-m').addEventListener('change', ev => { if (/^\d{4}-\d{2}$/.test(ev.target.value)) show(ev.target.value); });
+  };
+  await show(month);
 }
 
 // ---------- Trends (Manager only; the API checks the role too) ----------
@@ -190,7 +213,10 @@ async function renderTrends(box, today) {
         <section class="panel"><h2>Admissions by month</h2>
           ${tt.admissions ? columnChart(t.admissions.map(admRow), { money: false, title: 'Admissions by month', narrow, half: true }) : '<p class="state small">No admissions in this period.</p>'}</section>
         <section class="panel"><h2>Fees collected by sales rep</h2>
-          ${barList(t.byRep.map(r => ({ label: r.label, value: r.amount, note: plural(r.payments, 'payment'), href: pay({ sales_rep: r.id }) })), { title: 'Fees collected by sales rep', narrow })}</section>
+          ${t.target_month ? `<p class="muted small">Dashed outline = the rep's fee target for ${esc(fmtMonth(t.target_month))} (set in Calls → Summary &amp; targets).</p>` : '<p class="muted small">Choose a single month (e.g. This month) to see each rep\'s fee target.</p>'}
+          ${barList(t.byRep.map(r => ({ label: r.label, value: r.amount, target: r.fee_target || 0,
+            note: r.fee_target ? `of ${inr(r.fee_target)} · ${Math.round(r.amount * 100 / r.fee_target)}%` : plural(r.payments, 'payment'),
+            href: pay({ sales_rep: r.id }) })), { title: 'Fees collected by sales rep', narrow })}</section>
         <section class="panel"><h2>Classes completed by teacher</h2><p class="muted small">Sessions, credited to the teacher who took the class.</p>
           ${barList(t.byTeacher.map(r => ({ label: r.label, value: r.sessions, note: r.class_records > r.sessions ? `${r.class_records} student records` : '', href: classes({ teacher: r.id }) })), { money: false, title: 'Classes completed by teacher', narrow })}</section>
         <section class="panel"><h2>Pre-tests by result</h2><p class="muted small">By the day the result was entered.${t.format_ignored_for_pretests ? ' The format filter does not apply to pre-tests.' : ''}</p>
