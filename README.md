@@ -7,7 +7,7 @@ A web app for running the online school: pre-test candidates, assessments, admis
 - **Netlify** serves the web pages and runs the API as one Netlify Function.
 - **Supabase (Free plan)** stores the data in Postgres.
 - Database changes (migrations) are applied automatically on every production deploy.
-- A weekly GitHub Action backs up the database, because Supabase Free has no automatic backups.
+- A daily GitHub Action backs up the database, because Supabase Free has no automatic backups.
 
 ---
 
@@ -57,13 +57,13 @@ You don't need to create tables. The first production deploy runs the migrations
 - **Personal ($9/month) is recommended.** If credits run out you can top up, instead of the site going offline.
 - The **Free** plan (300 credits a month) also covers this app's expected traffic if you deploy only a few times a month (each production deploy costs 15 credits). But Free is a hard limit: if it's used up, Netlify shows "Site not available" until the next month.
 
-### Optional: automatic weekly backup (GitHub Actions)
+### Automatic daily backup (GitHub Actions)
 
-`.github/workflows/backup.yml` exports every table to JSON every Sunday at 02:00 IST and keeps each copy for 90 days as a private workflow artifact.
+`.github/workflows/backup.yml` exports every table to JSON every day at about 01:47 IST and keeps each copy for 90 days as a private workflow artifact (about 90 copies).
 
 To turn it on:
 1. In the GitHub repository, open **Settings → Secrets and variables → Actions** and add a secret named `DATABASE_URL` with the same value as in Netlify.
-2. To verify it, run the workflow once from the **Actions** tab.
+2. To verify it, run the workflow once from the **Actions** tab. A green run shows an `nm-school-backup-N` file under Artifacts. If it fails with "Set DATABASE_URL", the secret is missing; if it fails with `ENETUNREACH`, use Supabase's **Session pooler** connection string (GitHub cannot reach the IPv6-only direct one).
 
 The weekly run also counts as activity, so the free Supabase project is never paused for a week of inactivity, for example over a holiday.
 
@@ -86,8 +86,8 @@ Browser ──► Netlify CDN: public/ (index.html, js/, styles.css, fonts/)
 | `src/` | The API: `db.js` (Postgres adapter and connection), `migrate.js`, `auth.js`, `audit.js`, `routes/*.js` |
 | `public/` | The web app (plain ES modules, self-hosted fonts, no build step) |
 | `server.js` | Local server for development (not used on Netlify) |
-| `scripts/` | `migrate.js`, `backup.js` (JSON export), `seed-demo.js` (sample data), `bootstrap.js` (first Manager) |
-| `.github/workflows/backup.yml` | Weekly backup |
+| `scripts/` | `migrate.js`, `backup.js` (JSON export), `restore.js` (puts a backup back), `seed-demo.js` (sample data), `bootstrap.js` (first Manager) |
+| `.github/workflows/backup.yml` | Daily backup |
 | `test/acceptance.test.js` | 14 API acceptance tests on a real local Postgres |
 
 **Security:**
@@ -265,10 +265,15 @@ times, so imported Call Later leads show as due now.
 
 ## Backups and restore
 
-- **Weekly:** the GitHub Action above. **On demand:** `DATABASE_URL="<supabase uri>" npm run backup` writes a consistent JSON export of every table to `./backups/` and keeps the newest 30.
+- **Daily:** the GitHub Action above. **On demand:** `DATABASE_URL="<supabase uri>" npm run backup` writes a consistent JSON export of every table to `./backups/` and keeps the newest 30.
+- Every table is included automatically (settings such as royalty rates, reminder wording, terms and pay rates too); only login sessions are left out.
 - Backups contain children's names and parents' phone numbers. Keep them private.
 - Supabase's paid Pro plan ($25/month) adds daily backups with point-in-time restore. That's worth it once the school relies on the system every day.
-- No restore script is included. Restoring from the JSON export is a manual job.
+- **Restore:** download the backup (Actions → the run → Artifacts; unzip it), then:
+  1. Check it: `DATABASE_URL="<target uri>" npm run restore -- nm-school-<date>.json` shows what is in the file and changes nothing.
+  2. Restore: add `--replace`. This **deletes all data in the target database** and loads the backup in one step; if anything fails, nothing changes. Everyone has to log in again.
+  - To test a backup safely, restore it into a new, empty Supabase project (or locally: `LOCAL_DB_DIR=./data/restore-test npm run restore -- file.json --replace`, then run the app with that folder).
+  - After a real restore, anything entered since the backup was taken must be entered again.
 
 ---
 
