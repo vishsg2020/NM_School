@@ -57,6 +57,17 @@
   to = "/monitor.html"
   status = 200
 
+# Parents' stories: public testimonials page, open to anyone with the link (no login, no API).
+[[redirects]]
+  from = "/stories"
+  to = "/stories.html"
+  status = 200
+
+[[redirects]]
+  from = "/stories/*"
+  to = "/stories.html"
+  status = 200
+
 # Single-page app: every other path loads the app shell.
 [[redirects]]
   from = "/*"
@@ -81,6 +92,10 @@
 # App code changes with each deploy; let browsers revalidate.
 [[headers]]
   for = "/js/*"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+[[headers]]
+  for = "/stories.css"
   [headers.values]
     Cache-Control = "public, max-age=0, must-revalidate"
 [[headers]]
