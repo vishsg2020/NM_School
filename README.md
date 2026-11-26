@@ -241,6 +241,19 @@ The Pre-Test Queue is now **Student Onboarding**. Every candidate follows one of
   teacher-hours checks; anything to look at opens the Schedule form. For a Direct admission only the first class is booked.
 - Aadhaar is no longer asked at admission (it can still be added on the student page).
 
+## Student flag, remove, monitor link and email (PT-03)
+
+- **⚑ Flag** (Manager, student page): a red flag with a note, shown on the student and in the Students list (filter
+  ⚑ Flagged). Every Admin gets a notification (and an email if switched on). **Clear flag** removes it.
+- **Remove student** (Manager): shows how many future classes will be cancelled, asks for a reason, then cancels classes
+  after today, closes any open course (Terminated), and hides the student (filter: Removed). Fees, classes taken and
+  history are kept. Admins are alerted; only an **Admin can restore**.
+- **Copy monitor link** (Manager): a no-login page (`/m/<link>`) with the student, each course with teacher, weekly slot,
+  how classes are held, progress, attendance, next and recent classes, and fee status. The Manager can **switch it off**
+  or **make a new link** (the old one stops working). Removing the student switches it off.
+- **Email** (optional): Settings → General → Email notifications. Uses Resend: set `RESEND_API_KEY` and `EMAIL_FROM` in
+  Netlify, redeploy, switch it on and press **Send a test email to me**. Off by default; in-app notifications always work.
+
 ## Royalty, fee targets, and pausing or ending a course (ST-07)
 
 **Royalty (Manager).** Settings → Royalty sets the rate (a % of fees) and who it is paid to, from a chosen month. Earlier

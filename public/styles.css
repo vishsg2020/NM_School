@@ -561,3 +561,12 @@ body[data-ro] .main [data-act]:not([data-act="share"]), body[data-ro] .drawer-fo
 .attention-box { margin-bottom: 16px; }
 .urg-text-red { color: #C0392B; font-weight: 600; } .urg-text-amber { color: #8A5A00; font-weight: 600; }
 .seg-wrap { display: flex; flex-wrap: wrap; }
+/* Monitor page (PT-03) */
+.mon-sec { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
+.mon-sec h2 { font-size: 18px; margin: 0 0 8px; } .mon-sec h3 { font-size: 15px; margin: 12px 0 4px; }
+.mon-st { font-size: 12px; background: var(--green-soft); color: var(--green); border-radius: 10px; padding: 2px 8px; vertical-align: middle; }
+.mon-facts { display: grid; grid-template-columns: 130px 1fr; gap: 4px 12px; margin: 0; font-size: 14px; } .mon-facts dt { color: var(--muted); } .mon-facts dd { margin: 0; }
+.mon-list { margin: 0; padding-left: 18px; font-size: 14px; } .mon-bad { color: #C0392B; }
+@media (max-width: 480px) { .mon-facts { grid-template-columns: 1fr; } .mon-facts dd { margin-bottom: 6px; } }
+.flag-banner { margin-bottom: 12px; }
+.linkish { background: none; border: 0; padding: 0; color: var(--green); text-decoration: underline; cursor: pointer; font: inherit; }

@@ -1576,3 +1576,56 @@ test('PT-03 Admission: direct admission, 10:1 batch, class platform, discount, s
   const demo = (await S.post('/api/candidates', { ...base, first_name: 'Nod', phone: '+91 90000 81003', onboarding: 'demo' })).data;
   assert.equal((await M.post('/api/admissions', adm({ candidate_id: demo.id }))).status, 400);
 });
+
+test('PT-03 Students: flag, remove (archive) and restore, monitor link, email settings', async () => {
+  const sid = (await db.get(`SELECT s.id FROM students s JOIN enrollments e ON e.student_id = s.id WHERE e.status = 'Active' ORDER BY s.id LIMIT 1`)).id;
+  const Mg = client(); await M.post('/api/users', { name: 'Mgr Three', email: 'mgr3@x.in', password: pw, role: 'manager' }); await Mg.login('mgr3@x.in');
+  // Flag: the Manager flags, the Admin is alerted; teachers never see it
+  assert.equal((await Mg.post(`/api/students/${sid}/flag`, {})).status, 400, 'a note is needed');
+  assert.equal((await S.post(`/api/students/${sid}/flag`, { note: 'x' })).status, 403);
+  let r = await Mg.post(`/api/students/${sid}/flag`, { note: 'Parent unhappy with timing' });
+  assert.equal(r.status, 200); assert.ok(r.data.flagged_at);
+  assert.ok(await db.get(`SELECT 1 AS x FROM notifications n JOIN users u ON u.id = n.user_id WHERE n.kind = 'student_flag' AND u.role = 'admin'`));
+  assert.ok((await M.get('/api/students?status=flagged')).data.some(x => x.id === sid));
+  const tv = await db.get('SELECT e.teacher_id FROM enrollments e WHERE e.student_id = ? LIMIT 1', [sid]);
+  if (tv.teacher_id === teacherA) assert.equal((await T1.get(`/api/students/${sid}`)).data.flag_note, undefined);
+  r = await Mg.del(`/api/students/${sid}/flag`, {});
+  assert.equal(r.data.flagged_at, null);
+
+  // Monitor link: no login; can be switched off or replaced
+  r = await Mg.post(`/api/students/${sid}/monitor-link`, {});
+  assert.equal(r.status, 201); const tok = r.data.token;
+  assert.equal((await Mg.post(`/api/students/${sid}/monitor-link`, {})).data.token, tok, 'same link again');
+  let pub = await anon.get(`/api/public/monitor/${tok}`);
+  assert.equal(pub.status, 200); assert.ok(pub.data.courses.length); assert.ok('teacher' in pub.data.courses[0] && 'payments' in pub.data.courses[0]);
+  const fresh = (await Mg.post(`/api/students/${sid}/monitor-link`, { renew: true })).data.token;
+  assert.notEqual(fresh, tok); assert.equal((await anon.get(`/api/public/monitor/${tok}`)).status, 404, 'old link stops working');
+  await Mg.post(`/api/students/${sid}/monitor-link`, { off: true });
+  assert.equal((await anon.get(`/api/public/monitor/${fresh}`)).status, 404, 'switched off');
+  assert.equal((await anon.raw(`/m/${fresh}`)).status, 200, 'the page itself loads (and says not found)');
+
+  // Remove: preview, future classes cancelled, courses closed, hidden from lists; only the Admin restores
+  const p = await Mg.post(`/api/students/${sid}/remove?preview=1`, {});
+  assert.equal(p.status, 200); assert.ok(p.data.classes_removed >= 0);
+  assert.equal((await Mg.post(`/api/students/${sid}/remove`, {})).status, 400, 'reason needed');
+  r = await Mg.post(`/api/students/${sid}/remove`, { reason: 'Family moved' });
+  assert.equal(r.status, 200); assert.ok(r.data.archived_at); assert.equal(r.data.classes_removed, p.data.classes_removed);
+  assert.equal((await db.get(`SELECT COUNT(*) n FROM enrollments WHERE student_id = ? AND status IN ('Active','Paused','Upcoming')`, [sid])).n, 0);
+  assert.equal((await db.get(`SELECT COUNT(*) n FROM classes cl JOIN enrollments e ON e.id = cl.enrollment_id WHERE e.student_id = ? AND cl.status = 'Scheduled' AND substr(cl.scheduled_at,1,10) > '2026-10-15'`, [sid])).n, 0);
+  assert.ok(!(await M.get('/api/students')).data.some(x => x.id === sid), 'hidden');
+  assert.ok((await M.get('/api/students?status=archived')).data.some(x => x.id === sid));
+  assert.ok(await db.get(`SELECT 1 AS x FROM notifications WHERE kind = 'student_removed'`));
+  assert.equal((await Mg.post(`/api/students/${sid}/restore`, {})).status, 403);
+  r = await M.post(`/api/students/${sid}/restore`, {});
+  assert.equal(r.status, 200); assert.equal(r.data.archived_at, null);
+
+  // Email settings (Admin): off by default; not configured in tests, so nothing is sent
+  let em = (await M.get('/api/settings/email')).data;
+  assert.equal(em.enabled, false); assert.equal(em.configured, false);
+  em = (await M.put('/api/settings/email', { enabled: true })).data;
+  assert.equal(em.enabled, true);
+  r = await M.post('/api/settings/email/test', {});
+  assert.equal(r.data.sent, false); assert.match(r.data.reason, /not set up/);
+  assert.equal((await Mg.get('/api/settings/email')).status, 403);
+  await M.put('/api/settings/email', { enabled: false });
+});

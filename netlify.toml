@@ -51,6 +51,12 @@
   to = "/student.html"
   status = 200
 
+# Monitor page: student, class and teacher details (no login, PT-03).
+[[redirects]]
+  from = "/m/*"
+  to = "/monitor.html"
+  status = 200
+
 # Single-page app: every other path loads the app shell.
 [[redirects]]
   from = "/*"

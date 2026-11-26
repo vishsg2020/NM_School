@@ -1,4 +1,4 @@
-import { api, get, esc, html, raw, pill, inr, fmtDate, fmtDT, fmtTime, table, can, setQuery, options, stateBox, todayLocal, drawer, onSubmit, toast, starsText, feedbackUrl, copyText, fmtStamp, linkedFilters, wireLinked, clearLinked, confirmBox, addDays } from '../core.js';
+import { isAdmin, api, get, esc, html, raw, pill, inr, fmtDate, fmtDT, fmtTime, table, can, setQuery, options, stateBox, todayLocal, drawer, onSubmit, toast, starsText, feedbackUrl, copyText, fmtStamp, linkedFilters, wireLinked, clearLinked, confirmBox, addDays } from '../core.js';
 import { paymentForm, feePlanForm, enrollmentForm, openAdmission } from './admissions.js';
 import { scheduleForm } from './classes.js';
 import { historyList, shrinkImage, guessType, toBase64 } from './pretests.js';
@@ -14,7 +14,7 @@ export async function renderList(page, { query }) {
     <div class="sub">${can('teacher') ? 'Students you teach.' : 'Every child with a Confirmed pre-test.'}</div></div></div>
     <form class="filters" id="sf" role="search" aria-label="Filter students">
       <div class="field grow"><label for="s-q">Search</label><input id="s-q" name="q" type="search" value="${f.q}" placeholder="Student, parent, Lead ID, Student ID"></div>
-      ${raw(can('manager') ? `<div class="field"><label for="s-st">Enrollment</label><select id="s-st" name="status">${options([['active', 'Active enrollment'], ['finishing', 'Finishing soon (3 or fewer classes left)'], ['renewed', 'Renewed'], ['enrolled', 'Admitted (any enrollment)'], ['awaiting', 'Awaiting admission setup']], f.status, 'All')}</select></div>` : '')}
+      ${raw(can('manager') ? `<div class="field"><label for="s-st">Enrollment</label><select id="s-st" name="status">${options([['active', 'Active enrollment'], ['finishing', 'Finishing soon (3 or fewer classes left)'], ['renewed', 'Renewed'], ['enrolled', 'Admitted (any enrollment)'], ['awaiting', 'Awaiting admission setup'], ['flagged', '⚑ Flagged'], ['archived', 'Removed (archived)']], f.status, 'All')}</select></div>` : '')}
       <div class="field"><label for="s-sort">Sort by</label><select id="s-sort" name="sort">${raw(options([['newest', 'Newest admission first'], ['oldest', 'Oldest first'], ['name', 'Name A–Z'], ['remaining', 'Fewest classes remaining'], ['end_date', 'End date (soonest)'], ['teacher', 'Teacher']], f.sort))}</select></div>
       <input type="hidden" name="admitted" value="${f.admitted}"><input type="hidden" name="material" value="${query.material || ''}">${raw(linked.hidden)}
       <button class="btn" type="button" id="s-clear">Clear filters</button>
@@ -55,7 +55,7 @@ export async function renderList(page, { query }) {
       if (my !== seq) return;
       page.querySelector('#s-count').textContent = `${rows.length} student${rows.length === 1 ? '' : 's'}`;
       list.innerHTML = table([
-        { label: 'Student', cell: r => `<a href="#/student/${r.id}">${esc(r.student_name)}</a><span class="sub">${esc(r.student_code)} · ${esc(r.lead_id)}${r.age ? ' · age ' + r.age : ''}</span>` },
+        { label: 'Student', cell: r => `<a href="#/student/${r.id}">${esc(r.student_name)}</a>${r.flagged_at ? ` <span class="pill red" title="${esc(r.flag_note)}">⚑</span>` : ''}${r.archived_at ? ' <span class="pill red">Removed</span>' : ''}<span class="sub">${esc(r.student_code)} · ${esc(r.lead_id)}${r.age ? ' · age ' + r.age : ''}</span>` },
         { label: 'Parent', cell: r => esc(r.parent_name || '—') + (r.phone ? `<span class="sub">${esc(r.phone)}</span>` : '') },
         { label: 'Course', cell: r => (r.course ? `${esc(r.course)}<span class="sub">${esc(r.class_mode)} · ${esc(r.teacher_name)}</span>` : pill('Awaiting setup', 'amber').__raw) },
         { label: 'Progress', cls: 'progress-cell', cell: r => (r.course ? `<progress max="${r.total_classes}" value="${r.completed_classes}" aria-label="Classes completed"></progress><span class="sub">${r.completed_classes} of ${r.total_classes} done · ${r.remaining_classes} left</span>` : '—') },
@@ -88,9 +88,16 @@ export async function renderProfile(page, { id }) {
   page.innerHTML = html`
     <div class="page-head"><div class="head-with-photo">
       ${raw(s.photo_file_id ? `<img class="head-photo" src="/api/files/${s.photo_file_id}" alt="">` : '')}
-      <div><h1>${s.student_name}</h1>
+      <div><h1>${s.student_name} ${raw(s.flagged_at ? pill('⚑ Flagged', 'red').__raw : '')} ${raw(s.archived_at ? pill('Removed', 'red').__raw : '')}</h1>
       <div class="sub">${s.student_code} · ${s.lead_id} · Sales rep ${s.sales_rep_name}</div></div></div>
-      <div class="actions"><a class="btn" href="#/classes?student=${s.id}">Class activity</a><a class="btn" href="#/candidate/${s.candidate_id}">Pre-test record</a></div></div>
+      <div class="actions"><a class="btn" href="#/classes?student=${s.id}">Class activity</a><a class="btn" href="#/candidate/${s.candidate_id}">Onboarding record</a>
+        ${raw(isMgr && !s.archived_at ? '<button class="btn" type="button" id="st-monitor">Copy monitor link</button>' : '')}
+        ${raw(isMgr && !s.archived_at ? `<button class="btn" type="button" id="st-flag">${s.flagged_at ? 'Clear flag' : '⚑ Flag'}</button>` : '')}
+        ${raw(isMgr && !s.archived_at ? '<button class="btn danger" type="button" id="st-remove">Remove student</button>' : '')}
+        ${raw(s.archived_at && isAdmin() ? '<button class="btn primary" type="button" id="st-restore">Restore student</button>' : '')}</div></div>
+    ${raw(s.flagged_at ? `<div class="notice error flag-banner" role="status">⚑ Flagged by ${esc(s.flagged_by_name || '—')}, ${esc(fmtStamp(s.flagged_at))}: “${esc(s.flag_note)}”. The Admin was alerted.</div>` : '')}
+    ${raw(s.archived_at ? `<div class="notice error flag-banner" role="status">Removed by ${esc(s.archived_by_name || '—')}, ${esc(fmtStamp(s.archived_at))}: ${esc(s.archive_reason)}. Future classes were cancelled; fees and history are kept.${isAdmin() ? '' : ' Only the Admin can restore.'}</div>` : '')}
+    ${raw(isMgr && s.has_monitor_link ? '<p class="small muted">A monitor link is on for this student. <button class="linkish" type="button" id="st-monitor-off">Switch it off</button> · <button class="linkish" type="button" id="st-monitor-new">Make a new link</button></p>' : '')}
     <div class="cols-3">
       <div class="stack" id="enrollments"></div>
       <div class="stack">
@@ -108,6 +115,7 @@ export async function renderProfile(page, { id }) {
       </div>
     </div>`;
   page.querySelector('#edit-ident')?.addEventListener('click', () => identityForm(s, reload));
+  wireStudentActions(page, s, reload);
   const wrap = page.querySelector('#enrollments');
   if (!s.enrollments.length) {
     wrap.innerHTML = `<section class="panel">${stateBox('empty', 'No enrollment yet', isMgr ? ' Set up the admission from the Admissions page.' : '')}${isMgr ? '<p><a class="btn primary" href="#/admissions">Go to Admissions</a></p>' : ''}</section>`;
@@ -485,5 +493,51 @@ function materialForm(e, after) {
     onMount: (d, close) => onSubmit(d.querySelector('#mt-form'), async v => {
       await api('PATCH', `/api/enrollments/${e.id}/material`, { status: 'Sent', reference: v.reference }); close(); toast('Marked as sent'); after && after();
     }),
+  });
+}
+
+// ---------- PT-03: flag, remove, monitor link ----------
+function wireStudentActions(page, s, reload) {
+  const $ = sel => page.querySelector(sel);
+  const monitorUrl = t => `${location.origin}/m/${t}`;
+  $('#st-monitor')?.addEventListener('click', async () => {
+    try { const r = await api('POST', `/api/students/${s.id}/monitor-link`, {}); copyText(monitorUrl(r.token), 'Monitor link copied'); if (!s.has_monitor_link) reload(); }
+    catch (e) { toast(e.message, 'error'); }
+  });
+  $('#st-monitor-off')?.addEventListener('click', async () => {
+    if (!(await confirmBox({ title: 'Switch the monitor link off?', message: 'Anyone with the old link will see "Page not found".', confirmLabel: 'Switch off', danger: true }))) return;
+    await api('POST', `/api/students/${s.id}/monitor-link`, { off: true }); toast('Monitor link switched off'); reload();
+  });
+  $('#st-monitor-new')?.addEventListener('click', async () => {
+    const r = await api('POST', `/api/students/${s.id}/monitor-link`, { renew: true }); copyText(monitorUrl(r.token), 'New monitor link copied (the old one stops working)'); reload();
+  });
+  $('#st-flag')?.addEventListener('click', () => {
+    if (s.flagged_at) {
+      confirmBox({ title: 'Clear the flag?', message: s.flag_note, confirmLabel: 'Clear flag' }).then(async ok => { if (ok) { await api('DELETE', `/api/students/${s.id}/flag`, {}); toast('Flag cleared'); reload(); } });
+      return;
+    }
+    drawer({
+      title: `⚑ Flag ${s.student_name}`,
+      body: html`<form id="fl-form" novalidate><p class="muted small">A red flag shows on the student and in the Students list (filter ⚑ Flagged). The Admin is alerted.</p>
+        <div class="field"><label for="fl-n">What is the concern? *</label><textarea id="fl-n" name="note" rows="3" maxlength="500" placeholder="e.g. Parent unhappy with timing, may leave"></textarea></div></form>`,
+      foot: '<button class="btn" type="button" data-close>Cancel</button><button class="btn danger" type="submit" form="fl-form">Flag student</button>',
+      onMount: (d, close) => onSubmit(d.querySelector('#fl-form'), async v => { await api('POST', `/api/students/${s.id}/flag`, v); close(); toast('Flagged; the Admin is alerted'); reload(); }),
+    });
+  });
+  $('#st-remove')?.addEventListener('click', async () => {
+    const p = await api('POST', `/api/students/${s.id}/remove?preview=1`, {});
+    drawer({
+      title: `Remove ${s.student_name}`,
+      body: html`<form id="rm-form" novalidate>
+        <div class="notice warn">${p.classes_removed} scheduled class${p.classes_removed === 1 ? '' : 'es'} after today will be cancelled and any open course closed (Terminated).
+          Fees and history are kept. The student is hidden from lists (filter: Removed) and the Admin is alerted; the Admin can restore.</div>
+        <div class="field"><label for="rm-r">Reason *</label><input id="rm-r" name="reason" maxlength="500" placeholder="e.g. Family moved, stopped classes"></div></form>`,
+      foot: '<button class="btn" type="button" data-close>Cancel</button><button class="btn danger" type="submit" form="rm-form">Remove student</button>',
+      onMount: (d, close) => onSubmit(d.querySelector('#rm-form'), async v => { await api('POST', `/api/students/${s.id}/remove`, v); close(); toast('Student removed; the Admin is alerted'); reload(); }),
+    });
+  });
+  $('#st-restore')?.addEventListener('click', async () => {
+    if (!(await confirmBox({ title: `Restore ${s.student_name}?`, message: 'The student shows in lists again. Closed courses stay closed; renew to start a new one.', confirmLabel: 'Restore' }))) return;
+    await api('POST', `/api/students/${s.id}/restore`, {}); toast('Student restored'); reload();
   });
 }

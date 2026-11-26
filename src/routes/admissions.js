@@ -749,6 +749,9 @@ module.exports = (app, { db , access }) => {
   app.get('/api/students', perm('students'), async (req, res) => {
     const q = req.query; const where = []; const p = {};
     if (req.user.role === 'teacher') { where.push('EXISTS (SELECT 1 FROM enrollments x WHERE x.student_id = s.id AND x.teacher_id = @me)'); p.me = req.user.teacher_id; }
+    // Removed (archived) students are hidden unless asked for (PT-03).
+    if (q.status === 'archived') where.push('s.archived_at IS NOT NULL'); else where.push('s.archived_at IS NULL');
+    if (q.status === 'flagged') where.push('s.flagged_at IS NOT NULL');
     if (q.q) { where.push('(c.student_name ILIKE @q OR c.parent_name ILIKE @q OR c.lead_id ILIKE @q OR s.student_code ILIKE @q)'); p.q = `%${q.q}%`; }
     if (q.status === 'awaiting') where.push('NOT EXISTS (SELECT 1 FROM enrollments x WHERE x.student_id = s.id)');
     if (q.status === 'enrolled') where.push('EXISTS (SELECT 1 FROM enrollments x WHERE x.student_id = s.id)');
@@ -769,7 +772,7 @@ module.exports = (app, { db , access }) => {
     if (MODES.includes(q.format)) { ex.push('x.class_mode = @xf'); p.xf = q.format; }
     if (ex.length) where.push(`EXISTS (SELECT 1 FROM enrollments x WHERE x.student_id = s.id AND ${ex.join(' AND ')})`);
     const rows = await db.all(`
-      SELECT s.id, s.student_code, s.created_at, c.id AS candidate_id, c.lead_id, c.student_name, c.parent_name, c.age, c.location,
+      SELECT s.id, s.student_code, s.created_at, s.flagged_at, s.flag_note, s.archived_at, c.id AS candidate_id, c.lead_id, c.student_name, c.parent_name, c.age, c.location,
              ${req.user.role === 'manager' ? 'c.phone,' : ''} r.name AS sales_rep_name,
              e.id AS enrollment_id, e.course, e.class_mode, e.status AS enrollment_status, t.name AS teacher_name,
              e.total_classes, e.completed_classes, (e.total_classes - e.completed_classes) AS remaining_classes,
@@ -783,14 +786,17 @@ module.exports = (app, { db , access }) => {
   });
 
   app.get('/api/students/:id', perm('students'), async (req, res) => {
-    const s = await db.get(`SELECT c.*, c.id AS candidate_id, s.id AS id, s.student_code, s.aadhaar_last4, s.created_at AS student_created_at, r.name AS sales_rep_name
-      FROM students s JOIN candidates c ON c.id = s.candidate_id JOIN users r ON r.id = c.sales_rep_id WHERE s.id = ?`, [idParam(req.params.id)]);
+    const s = await db.get(`SELECT c.*, c.id AS candidate_id, s.id AS id, s.student_code, s.aadhaar_last4, s.created_at AS student_created_at, r.name AS sales_rep_name,
+        s.flagged_at, s.flag_note, fu.name AS flagged_by_name, s.archived_at, s.archive_reason, au.name AS archived_by_name, (s.monitor_token IS NOT NULL) AS has_monitor_link
+      FROM students s JOIN candidates c ON c.id = s.candidate_id JOIN users r ON r.id = c.sales_rep_id
+      LEFT JOIN users fu ON fu.id = s.flagged_by LEFT JOIN users au ON au.id = s.archived_by WHERE s.id = ?`, [idParam(req.params.id)]);
     if (!s) throw notFound('Student');
     let enrollments = await db.all(`${ENROLL_SELECT} WHERE e.student_id = ? ORDER BY e.id DESC`, [s.id]);
     if (req.user.role === 'teacher') {
       enrollments = enrollments.filter(e => e.teacher_id === req.user.teacher_id);
       if (!enrollments.length) throw notFound('Student');
       enrollments = enrollments.map(teacherSafe);
+      for (const k of ['flagged_at', 'flag_note', 'flagged_by_name', 'archive_reason', 'archived_by_name', 'has_monitor_link', 'address']) delete s[k];
       delete s.phone; delete s.phone_norm; delete s.student_phone; delete s.aadhaar_last4;
     } else {
       for (const e of enrollments) { e.payments = await paymentsOf(e.id); e.money = moneySummary(e.total_fee, e.payments); }

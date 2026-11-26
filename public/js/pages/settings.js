@@ -19,7 +19,7 @@ export async function render(page, ctx) {
 }
 
 async function renderGeneral(page, { query }) {
-  const [g, fb, terms, rem, pay, co, roy] = await Promise.all([get('/api/settings/google'), get('/api/settings/feedback'), get('/api/settings/terms'), get('/api/settings/reminders'), get('/api/settings/pay-rates'), get('/api/call-options'), get('/api/settings/royalty')]);
+  const [g, fb, terms, rem, pay, co, roy, em] = await Promise.all([get('/api/settings/google'), get('/api/settings/feedback'), get('/api/settings/terms'), get('/api/settings/reminders'), get('/api/settings/pay-rates'), get('/api/call-options'), get('/api/settings/royalty'), get('/api/settings/email')]);
   const rate = (k, label) => html`<div class="field"><label for="pr-${k}">${label} (₹)</label><input id="pr-${k}" name="${k}" type="number" min="0" value="${pay.rates[k]}"></div>`;
   const account = g.account_email || g.suggested_account;
   const status = g.connected
@@ -40,6 +40,13 @@ async function renderGeneral(page, { query }) {
         ${raw(g.client_id && g.has_client_secret ? `<button class="btn primary" type="button" id="connect">${g.connected ? 'Reconnect Google account' : 'Connect Google account'}</button>` : '')}
         ${raw(g.connected ? '<button class="btn danger" type="button" id="disconnect">Disconnect</button>' : '')}
       </div>
+    </section>
+
+    <section class="panel"><h2>Email notifications</h2>
+      <form id="em-form" novalidate><label class="check"><input type="checkbox" name="enabled" ${em.enabled ? 'checked' : ''}> Send emails as well as in-app notifications</label></form>
+      <p class="small muted">Used for urgent onboarding alerts (to Admin and Manager), flagged or removed students (to Admin), and study material to send (to the Manager). In-app notifications always work.</p>
+      ${raw(em.configured ? `<p class="small">Sending from <b>${esc(em.from)}</b>.</p>` : '<div class="notice warn">Not set up yet. Create a free account at resend.com, verify your domain, then add <b>RESEND_API_KEY</b> and <b>EMAIL_FROM</b> (e.g. <code>Nalla Malayalam &lt;alerts@yourdomain&gt;</code>) in Netlify → Environment variables, and redeploy.</div>')}
+      <div class="row"><button class="btn small" type="button" id="em-test" ${em.configured ? '' : 'disabled'}>Send a test email to me</button></div>
     </section>
 
     <section class="panel"><h2>Royalty</h2>
@@ -142,6 +149,14 @@ async function renderGeneral(page, { query }) {
   page.querySelector('#rem-default').addEventListener('click', () => { page.querySelector('#rem-t').value = rem.default_template; });
   onSubmit(page.querySelector('#co-form'), async v => { await api('PUT', '/api/settings/call-options', v); toast('Call options saved'); });
   onSubmit(page.querySelector('#pay-rates'), async v => { await api('PUT', '/api/settings/pay-rates', v); toast('Pay rates saved'); });
+  page.querySelector('#em-form [name=enabled]').addEventListener('change', async ev => {
+    try { await api('PUT', '/api/settings/email', { enabled: ev.target.checked }); toast(ev.target.checked ? 'Email switched on' : 'Email switched off'); }
+    catch (e) { toast(e.message, 'error'); ev.target.checked = !ev.target.checked; }
+  });
+  page.querySelector('#em-test').addEventListener('click', async () => {
+    const r = await api('POST', '/api/settings/email/test', {});
+    toast(r.sent ? 'Test email sent: check your inbox' : r.reason, r.sent ? undefined : 'error');
+  });
   onSubmit(page.querySelector('#roy-form'), async v => { await api('PUT', '/api/settings/royalty', v); toast('Royalty rate saved'); reload(); });
   onSubmit(page.querySelector('#fb-form'), async v => { await api('PUT', '/api/settings/feedback', v); toast('Feedback setting saved'); });
   onSubmit(page.querySelector('#g-form'), async v => {
