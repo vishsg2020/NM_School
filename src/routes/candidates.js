@@ -74,6 +74,10 @@ function readOnboarding(b, c) {
     if (time && !days.length) throw bad('Choose the preferred days', { field: 'Preferred days' });
     c.pref_time = time || null; c.pref_days = time && days.length ? days.join(',') : null;
   }
+  if (b.email !== undefined) {
+    c.email = str(b.email, { max: 120, name: 'Email' }) || null;
+    if (c.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email)) throw bad('Email address is not valid', { field: 'Email (optional)' });
+  }
   if (b.wanted_mode !== undefined) c.wanted_mode = b.wanted_mode ? oneOf(b.wanted_mode, ['1:1', '3:1', '10:1'], { name: 'Class type wanted' }) : null;
   if (b.family_tz !== undefined) {
     c.family_tz = b.family_tz && b.family_tz !== 'Asia/Kolkata' ? str(b.family_tz, { max: 60, name: 'Family time zone' }) : null;
@@ -96,7 +100,7 @@ function processStatus(c, before) {
 
 // Teachers only see what they need to run the pre-test.
 function redactForTeacher(c) {
-  const { phone, phone_norm, student_phone, idempotency_key, ...rest } = c;
+  const { phone, phone_norm, student_phone, idempotency_key, email, ...rest } = c;
   return rest;
 }
 
@@ -295,7 +299,7 @@ module.exports = (app, { db , access }) => {
       pretest_teacher_id: null,
       notes: str(b.notes, { name: 'Notes', max: 2000 }),
       onboarding: 'demo', target_at: null, address: null, whatsapp_link: null,
-      pref_days: null, pref_time: null, wanted_mode: null, family_tz: null,
+      pref_days: null, pref_time: null, wanted_mode: null, family_tz: null, email: null,
     };
     readPerson(b, c, { creating: true });
     readOnboarding(b, c);
@@ -336,10 +340,10 @@ module.exports = (app, { db , access }) => {
         const r = await t.get(`INSERT INTO candidates (lead_id, student_name, first_name, last_name, gender, parent_name,
           parent_relationship, phone, phone_norm, student_phone, location, age,
           sales_rep_id, pretest_at, time_confirmation, pretest_teacher_id, status, notes, idempotency_key, created_by,
-          onboarding, target_at, address, whatsapp_link, pref_days, pref_time, wanted_mode, family_tz)
+          onboarding, target_at, address, whatsapp_link, pref_days, pref_time, wanted_mode, family_tz, email)
           VALUES (@lead_id, @student_name, @first_name, @last_name, @gender, @parent_name,
           @parent_relationship, @phone, @phone_norm, @student_phone, @location, @age, @sales_rep_id, @pretest_at,
-          @time_confirmation, @pretest_teacher_id, @status, @notes, @key, @by, @onboarding, @target_at, @address, @whatsapp_link, @pref_days, @pref_time, @wanted_mode, @family_tz) RETURNING id`, { ...c, key, by: req.user.id });
+          @time_confirmation, @pretest_teacher_id, @status, @notes, @key, @by, @onboarding, @target_at, @address, @whatsapp_link, @pref_days, @pref_time, @wanted_mode, @family_tz, @email) RETURNING id`, { ...c, key, by: req.user.id });
         await audit(t, req.user, 'candidate', r.id, 'created', null, c);
         // Started from a call lead ("Demo requested" / "Direct admission"): link the lead so its call history stays with the candidate.
         if (b.call_lead_id) {
@@ -413,7 +417,7 @@ module.exports = (app, { db , access }) => {
         student_phone=@student_phone, location=@location, age=@age, sales_rep_id=@sales_rep_id, pretest_at=@pretest_at, time_confirmation=@time_confirmation,
         pretest_teacher_id=@pretest_teacher_id, status=@status, notes=@notes, onboarding=@onboarding, target_at=@target_at,
         address=@address, whatsapp_link=@whatsapp_link, arranged_at=@arranged_at, arranged_by=@arranged_by, alerted_at=@alerted_at,
-        reminded_at=@reminded_at, pref_days=@pref_days, pref_time=@pref_time, wanted_mode=@wanted_mode, family_tz=@family_tz,
+        reminded_at=@reminded_at, pref_days=@pref_days, pref_time=@pref_time, wanted_mode=@wanted_mode, family_tz=@family_tz, email=@email,
         updated_at=now_iso() WHERE id=@id`, c);
       await audit(t, req.user, 'candidate', before.id, 'updated', before, c, str(b.reason, { max: 500 }));
     });

@@ -48,8 +48,9 @@ module.exports = (app, { db , access }) => {
     const p = await payment(req.params.id);
     if (p.status !== 'Pending') throw bad('This payment is already Paid');
     await db.tx(async t => {
-      await t.run(`INSERT INTO payment_followups (payment_id, kind, created_by) VALUES (?, 'reminder', ?)`, [p.id, req.user.id]);
-      await audit(t, req.user, 'payment', p.id, 'reminder_sent', null, { channel: 'WhatsApp' });
+      const rule = ['before', 'due', 'after', 'repeat'].includes(req.body?.rule) ? req.body.rule : null;
+      await t.run(`INSERT INTO payment_followups (payment_id, kind, channel, rule, created_by) VALUES (?, 'reminder', 'whatsapp', ?, ?)`, [p.id, rule, req.user.id]);
+      await audit(t, req.user, 'payment', p.id, 'reminder_sent', null, { channel: 'WhatsApp', rule });
     });
     res.status(201).json(await summary(p.id));
   });

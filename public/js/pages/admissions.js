@@ -1,12 +1,12 @@
 import {
   api, get, esc, html, raw, pill, inr, fmtDate, fmtStamp, table, drawer, onSubmit, options, teacherOptions,
-  setQuery, toast, uid, todayLocal, stateBox, addDays, linkedFilters, wireLinked, clearLinked,
+  setQuery, toast, uid, todayLocal, stateBox, addDays, linkedFilters, wireLinked, clearLinked, copyText,
 } from '../core.js';
 import { historyList, shrinkImage, guessType, toBase64 } from './pretests.js';
 import { suggestTeachers } from '../suggest.js';
 import { familyLabel } from '../tz.js';
 
-const METHODS = ['UPI', 'Bank Transfer', 'Cash', 'Card', 'Other'];
+const METHODS = ['UPI', 'Bank Transfer', 'Cash', 'Card', 'Razorpay', 'Other'];
 const COURSES = ['Starter', 'Reader', 'Writer', 'Malayalam Master'];
 // From the Nalla Malayalam course fee structure (per class).
 const RATES = [
@@ -381,6 +381,7 @@ export async function renderPayments(page, { query }) {
       <button type="button" class="rchip" data-range="all">All time</button>
       <button type="button" class="rchip" data-range="chase">To chase (overdue + due in 7 days)</button>
     </div>
+    <section class="panel rem-today hidden" id="p-rem" aria-live="polite"></section>
     <div class="kpis" id="p-kpis" aria-live="polite"></div>
     <p class="result-count" id="p-tot" aria-live="polite"></p>
     <div id="p-list">${raw(stateBox('loading'))}</div>`;
@@ -388,9 +389,12 @@ export async function renderPayments(page, { query }) {
   let rows = [];
   let seq = 0;
   let remind = null; // reminder message settings, loaded once
+  let rt = null; // today's scheduled reminders + whether payment links can be made
   async function load() {
     const d = Object.fromEntries(new FormData(form)); setQuery(d);
     if (!remind) remind = await get('/api/settings/reminders').catch(() => null);
+    rt = await get('/api/reminders/today').catch(() => null);
+    drawReminders();
     const my = ++seq;
     try {
       const r = await get('/api/payments' + '?' + new URLSearchParams(Object.entries(d).filter(([, v]) => v)));
@@ -414,7 +418,8 @@ export async function renderPayments(page, { query }) {
         { label: 'Method / ref', cell: x => esc([x.method, x.reference].filter(Boolean).join(' · ') || '—') },
         { label: 'Contact', cell: x => `${esc(x.parent_name || '')}<span class="sub">${esc(x.phone)}</span>` },
         { label: 'Follow-up', cell: x => followCell(x) },
-        { label: 'Actions', cls: 'cell-actions', cell: x => (x.status === 'Pending' ? `<a class="btn small primary" target="_blank" rel="noopener" data-remind="${x.id}" href="${esc(whatsappUrl(x, remind, r.today))}">WhatsApp reminder</a> <button class="btn small" type="button" data-note="${x.id}">Note</button> ` : '')
+        { label: 'Actions', cls: 'cell-actions', cell: x => (x.status === 'Pending' ? `${rt && rt.can_link ? `<button class="btn small primary" type="button" data-link="${x.id}">Payment link${rt.live ? '' : ' (test)'}</button> ` : ''}${rt && rt.live ? `<button class="btn small" type="button" data-remind-live="${x.id}">WhatsApp reminder</button>` : `<a class="btn small ${rt && rt.can_link ? '' : 'primary'}" target="_blank" rel="noopener" data-remind="${x.id}" href="${esc(whatsappUrl(x, remind, r.today))}">WhatsApp reminder</a>`} <button class="btn small" type="button" data-note="${x.id}">Note</button> ` : '')
+          + (x.status === 'Paid' && x.receipt_no ? `<a class="btn small" href="/api/payments/${x.id}/receipt" target="_blank" rel="noopener" title="${esc(x.receipt_no)}">Receipt</a> ` : '')
           + `<button class="btn small" type="button" data-pay="${x.id}">Update</button> <button class="btn small" type="button" data-hist="${x.id}">History</button>` },
       ], rows, { empty: 'No payments match these filters' });
     } catch (e) { if (my === seq) list.innerHTML = stateBox('error', 'Could not load payments', e.message); }
@@ -434,7 +439,26 @@ export async function renderPayments(page, { query }) {
   });
   wireLinked(page, load);
   page.querySelector('#p-clear').addEventListener('click', () => { clearLinked(page); form.reset(); form.querySelectorAll('input,select').forEach(x => { x.value = ''; }); load(); });
+  function drawReminders() {
+    const box = page.querySelector('#p-rem');
+    const rows2 = rt && rt.schedule && rt.schedule.enabled ? rt.rows : [];
+    box.classList.toggle('hidden', !rows2.length);
+    if (!rows2.length) { box.innerHTML = ''; return; }
+    const left = rows2.filter(x => !x.done && !x.over_limit).length;
+    box.innerHTML = `<div class="row"><h2>Reminders due today (${left})</h2><span class="spacer"></span><a class="small" href="#/settings?tab=payments">Schedule</a></div>
+      <div class="table-wrap"><table class="responsive"><thead><tr><th>Student</th><th>Fee</th><th>Why today</th><th></th></tr></thead><tbody>
+      ${rows2.map(x => `<tr><td data-label="Student"><a href="#/student/${x.student_id}">${esc(x.student_name)}</a>${x.email ? '<span class="sub">has email</span>' : ''}</td>
+        <td data-label="Fee">${esc(x.stage)} ${esc(inr(x.amount))}<span class="sub">due ${esc(fmtDate(x.date))}</span></td>
+        <td data-label="Why today">${esc(x.why)}${x.over_limit ? `<span class="sub">${x.reminders} reminders already: call the family</span>` : ''}</td>
+        <td class="cell-actions">${x.done ? `<span class="pill green">Sent${x.sent_today && x.sent_today.includes('email') ? ' (email)' : ''}</span>` : x.over_limit ? '' : `<button class="btn small primary" type="button" data-remind-live="${x.id}" data-rule="${x.rule}">Send on WhatsApp</button>`}</td></tr>`).join('')}
+      </tbody></table></div>`;
+  }
+  page.querySelector('#p-rem').addEventListener('click', e => { const b = e.target.closest('[data-remind-live]'); if (b) sendReminder(b.dataset.remindLive, b.dataset.rule, load); });
   list.addEventListener('click', async e => {
+    const lk = e.target.closest('[data-link]');
+    if (lk) { paymentLinkForm(rows.find(x => String(x.id) === lk.dataset.link), load); return; }
+    const rl = e.target.closest('[data-remind-live]');
+    if (rl) { sendReminder(rl.dataset.remindLive, null, load); return; }
     const rm = e.target.closest('[data-remind]');
     if (rm) { // WhatsApp opens from the link itself; record that a reminder was sent.
       if (!remind?.payment_details) toast('Tip: add your UPI / bank details in Settings so they appear in the reminder');
@@ -451,6 +475,50 @@ export async function renderPayments(page, { query }) {
     }
   });
   await load();
+}
+
+// ---------- Online payments (round 3) ----------
+/** Opens WhatsApp with the server-built reminder (template + payment link when live) and records it. */
+export async function sendReminder(paymentId, rule, after) {
+  const w = window.open('', '_blank'); // opened now so the browser doesn't block it
+  try {
+    const m = await api('POST', `/api/payments/${paymentId}/reminder-message`, {});
+    const url = `https://wa.me/${waNumber(m.phone)}?text=${encodeURIComponent(m.text)}`;
+    if (w) w.location = url; else location.href = url;
+    await api('POST', `/api/payments/${paymentId}/reminders`, { rule });
+    after && after();
+  } catch (e) { if (w) w.close(); toast(e.message, 'error'); }
+}
+
+/** Payment link for a pending fee: amount (fee + GST when added on top), valid-until date, message to copy. */
+export function paymentLinkForm(x, after) {
+  drawer({
+    title: `Payment link · ${x.student_name}`,
+    body: html`<form id="pl-form" novalidate>
+      <p class="muted">${x.stage} fee ${inr(x.amount)} · due ${fmtDate(x.date)}</p>
+      <div class="grid2">
+        <div class="field"><label for="pl-amt">Amount (₹)</label><input id="pl-amt" name="amount" type="number" min="1" step="1" placeholder="Fee (+ GST)"><div class="hint">Leave empty for the fee (plus GST if it is added on top).</div></div>
+        <div class="field"><label for="pl-until">Link valid until</label><input id="pl-until" name="expires_on" type="date" min="${todayLocal()}" value="${addDays(todayLocal(), 7)}"></div>
+      </div>
+      <div id="pl-out"></div>
+    </form>`,
+    foot: '<button class="btn" type="button" data-close>Close</button><button class="btn primary" type="submit" form="pl-form">Make link</button>',
+    onMount: (d) => {
+      const form = d.querySelector('#pl-form');
+      const make = async v => {
+        const r = await api('POST', `/api/payments/${x.id}/link`, { amount: v.amount || null, expires_on: v.expires_on || null });
+        const msg = r.message || `Pay securely online (UPI, cards, net banking): ${r.url}`;
+        d.querySelector('#pl-out').innerHTML = `${r.mode === 'test' ? '<div class="notice warn">Test link (Razorpay test keys): pay it with a test card, no money moves.</div>' : ''}
+          <p><b>${esc(inr(r.amount))}</b> · valid until ${esc(fmtDate(r.expires_at))}${r.reused ? ' · same link as before' : ''}</p>
+          <div class="meet-course" style="white-space:pre-line">${esc(msg)}</div>
+          <div class="row top-gap"><button class="btn primary" type="button" id="pl-copy">Copy message for WhatsApp</button><button class="btn" type="button" id="pl-copy-l">Copy link</button></div>`;
+        d.querySelector('#pl-copy').addEventListener('click', () => copyText(msg, 'Message copied'));
+        d.querySelector('#pl-copy-l').addEventListener('click', () => copyText(r.url, 'Link copied'));
+        after && after();
+      };
+      onSubmit(form, make);
+    },
+  });
 }
 
 // ---------- Fee follow-up ----------

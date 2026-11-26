@@ -27,7 +27,7 @@ const NAV = [
   { group: 'Students', items: [
     { path: 'admissions', label: 'Admissions', area: 'admissions', badge: 'awaiting_setup' },
     { path: 'students', label: 'Students', area: 'students' },
-    { path: 'payments', label: 'Payments', area: 'payments' },
+    { path: 'payments', label: 'Payments', area: 'payments', badge: 'reminders_today' },
   ] },
   { group: 'Classes', items: [
     { path: 'calendar', label: 'Calendar', area: 'classes' },
@@ -137,7 +137,7 @@ export async function refreshBadges() {
   if (!canView('admissions') || !canView('dashboard')) return;
   try {
     const d = await get('/api/dashboard');
-    for (const [key, words] of [['awaiting_setup', 'awaiting setup'], ['onboarding_attention', 'need attention']]) {
+    for (const [key, words] of [['awaiting_setup', 'awaiting setup'], ['onboarding_attention', 'need attention'], ['reminders_today', 'fee reminders to send today']]) {
       const n = d.metrics[key] || 0;
       document.querySelectorAll(`[data-badge="${key}"]`).forEach(b => { b.textContent = n; b.classList.toggle('hidden', !n); b.setAttribute('aria-label', `${n} ${words}`); });
     }

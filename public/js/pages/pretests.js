@@ -249,6 +249,7 @@ export function candidateForm(c, after, { prefill = null, callLead = null } = {}
         <div class="field"><label for="c-rep">Assigned Sales Representative *</label>
           <select id="c-rep" name="sales_rep_id" required>${raw(options(state.reps.filter(r => r.active || r.id === repDefault).map(r => [r.id, r.name]), repDefault, 'Select'))}</select></div>
       </div>
+      <div class="field"><label for="c-email">Family email <span class="muted small">(optional: fee reminders and receipts by email)</span></label><input id="c-email" name="email" type="email" maxlength="120" autocomplete="off" value="${src?.email}"></div>
       <div class="field"><label for="c-addr">Address <span class="muted small">(optional)</span></label><textarea id="c-addr" name="address" rows="2" maxlength="300" placeholder="House, street, city, PIN / postcode, country">${src?.address}</textarea></div>
       <fieldset><legend>Student onboarding process</legend>
         <div class="seg seg-wrap" role="radiogroup" aria-label="Student onboarding process">
@@ -379,7 +380,7 @@ export function candidateForm(c, after, { prefill = null, callLead = null } = {}
           first_name: v.first_name, last_name: v.last_name, age: v.age, gender: v.gender, location: v.location, phone: v.phone,
           parent_name: minor ? v.parent_name : '', parent_relationship: minor ? v.parent_relationship : '', student_phone: minor ? v.student_phone : '',
           sales_rep_id: v.sales_rep_id, notes: v.notes, confirm_duplicate: confirmDup, address: v.address, onboarding: proc(),
-          family_tz: v.family_tz, wanted_mode: v.wanted_mode || null, pref_time: v.pref_time || '',
+          family_tz: v.family_tz, wanted_mode: v.wanted_mode || null, pref_time: v.pref_time || '', email: v.email || '',
           pref_days: WEEKDAYS.map((_, i) => (v['pd' + i] ? i : -1)).filter(i => i >= 0).join(','),
         };
         if (v.pref_time && !body.pref_days) throw new Error('Choose the days for the class time wanted');
@@ -468,6 +469,7 @@ export async function renderCandidate(page, { id }) {
         ${raw(c.student_phone ? `<dt>Student phone</dt><dd><a href="tel:${esc(c.student_phone)}">${esc(c.student_phone)}</a></dd>` : '')}
         <dt>Location</dt><dd>${c.location || '—'}</dd>
         <dt>Address</dt><dd>${c.address || '—'}</dd>
+        ${raw(c.email ? `<dt>Email</dt><dd><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></dd>` : '')}
         <dt>Sales rep</dt><dd>${c.sales_rep_name}</dd>
         <dt>Family time zone</dt><dd>${c.family_tz ? shortName(c.family_tz) : 'India'}</dd>
         <dt>Demo</dt><dd>${c.onboarding !== 'demo' ? '—' : c.pretest_at ? fmtDT(c.pretest_at) + ' IST' + familyAfter(c.pretest_at, c.family_tz) : 'Not set'}</dd>

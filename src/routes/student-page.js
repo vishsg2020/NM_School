@@ -75,6 +75,10 @@ module.exports.publicRoutes = (app, { db }) => {
       missed: classes.filter(c => c.status === 'Student Absent').length,
       classes: classes.map(c => ({ at: c.scheduled_at, minutes: c.duration_min, kind: kind(c.status), substitute: c.teacher !== e.teacher_name ? c.teacher : undefined, moved: c.moved_for || undefined,
         local: c.status === 'Scheduled' ? tz.familyLabel(c.scheduled_at, e.family_tz) || undefined : undefined })),
+      // Fees: Pay now (once online payments are live) and receipts.
+      payments: (await db.all(`SELECT id, stage, amount, status, date, receipt_token FROM payments WHERE enrollment_id = ? AND status <> 'Waived' ORDER BY CASE stage WHEN 'Advance' THEN 0 WHEN 'Final' THEN 1 ELSE 2 END, id`, [e.id]))
+        .map(p => ({ id: p.id, stage: p.stage, amount: p.amount, status: p.status, date: p.date, receipt: p.status === 'Paid' && p.receipt_token ? `/api/public/receipt/${p.receipt_token}.pdf` : null })),
+      pay_online: (await require('../billing').liveState(db)).live,
       terms: (await termsText(db)).split('\n').map(x => x.trim()).filter(Boolean),
     });
   });

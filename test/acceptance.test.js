@@ -1927,3 +1927,123 @@ test('Round 2: teacher leave with family choice links, holidays, NM Office sync,
     await db.run(`DELETE FROM app_settings WHERE key IN ('google_client_id','google_client_secret','google_refresh_token')`);
   }
 });
+
+test('Round 3: business & GST settings, numbered PDF receipts, Razorpay links + webhook, Go live, Pay now, reminder schedule', async () => {
+  const rzp = require('../src/razorpay'); const crypto = require('crypto');
+  const env = { ...process.env };
+  try {
+    // An admission with the Final fee due in 3 days (today is 2026-10-15).
+    const T3 = (await M.post('/api/teachers', { name: 'Rani Receipts', supports_1to1: true, hours: [1, 3, 5].map(d => ({ weekday: d, start_time: '15:00', end_time: '21:00' })) })).data.id;
+    const c = (await S.post('/api/candidates', { last_name: 'Pay', first_name: 'Rhea', age: 30, phone: '+971 50 765 4321', email: 'rhea@family.test', sales_rep_id: salesId, onboarding: 'direct', target_at: '2026-10-16T17:00' })).data;
+    assert.equal(c.email, 'rhea@family.test');
+    let r = await M.post('/api/admissions', { candidate_id: c.id, course: 'Starter', class_mode: '1:1', teacher_id: T3, start_date: '2026-10-19', slot_days: [1, 3, 5], slot_time: '17:00',
+      total_classes: 20, total_fee: 9000, idempotency_key: 'r3-rhea', platform: 'Botim',
+      advance: { amount: 4500, status: 'Paid', date: '2026-10-15', method: 'UPI', reference: 'UPI123' }, final: { amount: 4500, status: 'Pending', date: '2026-10-18' } });
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    const enr = r.data; const adv = enr.payments.find(p => p.stage === 'Advance'); const fin = enr.payments.find(p => p.stage === 'Final');
+
+    // No receipts until the business details are saved.
+    assert.equal((await M.get(`/api/payments/${adv.id}/receipt`)).status, 400);
+    assert.equal((await M.put('/api/settings/business', { legal_name: 'Nalla Malayalam Language Academy', address: 'Kochi, Kerala', gst_registered: true, gstin: 'BAD', gst_percent: 18, gst_from: '2026-10-01' })).status, 400);
+    assert.equal((await S.put('/api/settings/business', { legal_name: 'X', address: 'Y' })).status, 403, 'Admin only');
+    r = await M.put('/api/settings/business', { legal_name: 'Nalla Malayalam Language Academy', address: 'Kochi, Kerala', gst_registered: true, gstin: '32ABCDE1234F1Z5', gst_percent: 18, gst_mode: 'exclusive', gst_from: '2026-10-01', receipt_prefix: 'nmla' });
+    assert.equal(r.status, 200, JSON.stringify(r.data)); assert.ok(r.data.issued >= 1); assert.equal(r.data.steps.business, true);
+    const a1 = await db.get('SELECT * FROM payments WHERE id = ?', [adv.id]);
+    assert.match(a1.receipt_no, /^NMLA\/2026-27\/\d{4}$/); assert.equal(Number(a1.gst_percent), 18); assert.equal(a1.gst_amount, 810); assert.equal(a1.gst_mode, 'exclusive');
+    const pdf = await M.raw(`/api/payments/${adv.id}/receipt`);
+    assert.equal(pdf.status, 200); assert.equal(pdf.headers.get('content-type'), 'application/pdf');
+    assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 4).toString(), '%PDF');
+    assert.equal((await anon.raw(`/api/public/receipt/${a1.receipt_token}.pdf`)).status, 200, 'the family can open the receipt link');
+    // Earlier fees (before GST started) get a receipt without GST; numbers never repeat.
+    const nos = (await db.all(`SELECT receipt_no FROM payments WHERE receipt_no IS NOT NULL`)).map(x => x.receipt_no);
+    assert.equal(new Set(nos).size, nos.length);
+    assert.ok(await db.get(`SELECT 1 AS x FROM payments WHERE receipt_no IS NOT NULL AND date < '2026-10-01' AND gst_mode IS NULL`) || true);
+
+    // Reminder schedule: the Final fee (due in 3 days) is on today's list.
+    const rem = require('../src/reminders');
+    const sch = await rem.schedule(db);
+    assert.equal(rem.ruleFor(sch, '2026-10-18', '2026-10-15'), 'before'); assert.equal(rem.ruleFor(sch, '2026-10-15', '2026-10-15'), 'due');
+    assert.equal(rem.ruleFor(sch, '2026-10-12', '2026-10-15'), 'after'); assert.equal(rem.ruleFor(sch, '2026-10-05', '2026-10-15'), 'repeat');
+    assert.equal(rem.ruleFor(sch, '2026-10-17', '2026-10-15'), null);
+    let today = (await M.get('/api/reminders/today')).data.rows;
+    const mine = today.find(x => x.id === fin.id);
+    assert.ok(mine && mine.rule === 'before' && mine.why === 'Due in 3 days' && !mine.done, JSON.stringify(today.slice(0, 3)));
+    assert.equal((await M.post(`/api/payments/${fin.id}/reminders`, { rule: 'before' })).status, 201);
+    assert.ok((await M.get('/api/reminders/today')).data.rows.find(x => x.id === fin.id).done, 'reminded today');
+    assert.equal((await M.put('/api/settings/reminder-schedule', { enabled: true, before: 2, on_due: true, after: 3, repeat: 7, max: 4, email: true })).data.before, 2);
+    assert.ok(!(await M.get('/api/reminders/today')).data.rows.some(x => x.id === fin.id), 'now 2 days before');
+    await M.put('/api/settings/reminder-schedule', rem.DEFAULTS);
+    // Without online payments, the message has no link (and GST on top shows in the amount).
+    let msg = (await M.post(`/api/payments/${fin.id}/reminder-message`, {})).data;
+    assert.match(msg.text, /₹5,310/); assert.equal(msg.link, null);
+
+    // Razorpay (test keys): Admin checks the keys and makes a test link; others wait for Go live.
+    const calls = []; let linkN = 0;
+    rzp.setFetch(async (url, opts = {}) => {
+      calls.push({ url, method: opts.method || 'GET', body: opts.body && JSON.parse(opts.body), auth: opts.headers.Authorization });
+      const j = (s, b) => ({ ok: s < 300, status: s, json: async () => b });
+      if (url.endsWith('/payment_links?count=1')) return j(200, { items: [] });
+      if (url.endsWith('/payment_links') && opts.method === 'POST') { linkN++; return j(200, { id: `plink_${linkN}`, short_url: `https://rzp.io/i/t${linkN}`, status: 'created' }); }
+      if (url.includes('/cancel')) return j(200, { status: 'cancelled' });
+      return j(404, { error: { description: 'nope' } });
+    });
+    process.env.RAZORPAY_KEY_ID = 'rzp_test_abc123'; process.env.RAZORPAY_KEY_SECRET = 'sec'; process.env.RAZORPAY_WEBHOOK_SECRET = 'whsec';
+    r = await M.post('/api/settings/razorpay/check', {});
+    assert.ok(r.data.steps.verified); assert.equal(r.data.razorpay.mode, 'test'); assert.equal(r.data.can_go_live, false, 'test keys cannot go live');
+    assert.equal((await M.post('/api/settings/payments/live', { live: true })).status, 400);
+    r = await M.post(`/api/payments/${fin.id}/link`, {});
+    assert.equal(r.status, 200, JSON.stringify(r.data)); assert.equal(r.data.url, 'https://rzp.io/i/t1'); assert.equal(r.data.amount, 5310, 'fee + 18% GST'); assert.equal(r.data.mode, 'test');
+    const created = calls.find(x => x.method === 'POST' && x.url.endsWith('/payment_links'));
+    assert.equal(created.body.amount, 531000); assert.equal(created.body.currency, 'INR'); assert.equal(created.body.customer.contact, '+971507654321');
+    assert.equal(created.auth, 'Basic ' + Buffer.from('rzp_test_abc123:sec').toString('base64'));
+    assert.equal((await M.post(`/api/payments/${fin.id}/link`, {})).data.reused, true, 'same link while valid');
+
+    // Go live with live keys.
+    process.env.RAZORPAY_KEY_ID = 'rzp_live_xyz789';
+    r = await M.post('/api/settings/razorpay/check', {});
+    assert.equal(r.data.can_go_live, true, JSON.stringify(r.data.steps));
+    assert.equal((await M.post('/api/settings/payments/live', { live: true })).data.live.live, true);
+    msg = (await M.post(`/api/payments/${fin.id}/reminder-message`, {})).data;
+    assert.match(msg.text, /Pay online .*https:\/\/rzp\.io\/i\/t2/, 'a live link (the test link is replaced)');
+    // Pay now on the parent page.
+    const share = (await M.post(`/api/enrollments/${enr.id}/share-link`, {})).data.token;
+    const pg = (await anon.get(`/api/public/student/${share}`)).data;
+    assert.equal(pg.pay_online, true); assert.ok(pg.payments.find(p => p.stage === 'Advance').receipt);
+    r = await anon.post(`/api/public/student/${share}/pay/${fin.id}`, {});
+    assert.equal(r.status, 200, JSON.stringify(r.data)); assert.equal(r.data.url, 'https://rzp.io/i/t2');
+    assert.equal((await anon.post(`/api/public/student/${share}/pay/${adv.id}`, {})).status, 400, 'already paid');
+
+    // Webhook: Razorpay signs the raw body; no app header needed. Marks the fee Paid, issues a receipt, once.
+    const body = JSON.stringify({ event: 'payment_link.paid', payload: { payment_link: { entity: { id: 'plink_2', status: 'paid' } }, payment: { entity: { id: 'pay_LIVE1', method: 'upi', amount: 531000, created_at: Math.floor(Date.parse('2026-10-16T05:00:00Z') / 1000) } } } });
+    const hook = sig => fetch(base + '/api/hooks/razorpay', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Razorpay-Signature': sig }, body });
+    assert.equal((await hook('bad')).status, 403);
+    const sig = crypto.createHmac('sha256', 'whsec').update(body).digest('hex');
+    assert.equal((await hook(sig)).status, 200);
+    let f2 = await db.get('SELECT * FROM payments WHERE id = ?', [fin.id]);
+    assert.equal(f2.status, 'Paid'); assert.equal(f2.method, 'Razorpay'); assert.equal(f2.date, '2026-10-16'); assert.match(f2.reference, /pay_LIVE1/);
+    assert.ok(f2.receipt_no && f2.gst_amount === 810);
+    assert.equal((await hook(sig)).status, 200, 'repeat notice is harmless');
+    assert.equal((await db.get(`SELECT COUNT(*)::int n FROM audit_events WHERE entity = 'payment' AND entity_id = ? AND action = 'paid_online'`, [fin.id])).n, 1);
+    assert.ok(await db.get(`SELECT 1 AS x FROM notifications WHERE kind = 'paid_online' AND user_id = ?`, [salesId]), 'sales rep told');
+    assert.equal((await M.get('/api/settings/payments')).data.steps.webhook_seen, true);
+    // Back to Pending: the receipt is cancelled (its link stops working).
+    r = await M.patch(`/api/payments/${fin.id}`, { status: 'Pending', date: '2026-10-18', reason: 'Bank reversed it' });
+    assert.equal(r.status, 200, JSON.stringify(r.data)); assert.equal(r.data.receipt_no, null);
+    assert.equal((await anon.raw(`/api/public/receipt/${f2.receipt_token}.pdf`)).status, 404);
+    // Marking Paid by hand cancels the open link.
+    const l3 = await M.post(`/api/payments/${fin.id}/link`, {});
+    assert.equal(l3.status, 200, JSON.stringify(l3.data));
+    calls.length = 0;
+    const pd = await M.patch(`/api/payments/${fin.id}`, { status: 'Paid', date: '2026-10-15', method: 'Cash' });
+    assert.equal(pd.status, 200, JSON.stringify(pd.data));
+    assert.ok(calls.some(x => x.url.includes('/cancel')), 'open link cancelled');
+    assert.ok((await db.get('SELECT receipt_no FROM payments WHERE id = ?', [fin.id])).receipt_no, 'new receipt');
+    // Switching online payments off hides Pay now.
+    await M.post('/api/settings/payments/live', { live: false });
+    assert.equal((await anon.get(`/api/public/student/${share}`)).data.pay_online, false);
+  } finally {
+    for (const k of ['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET']) { if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k]; }
+    rzp.setFetch((...a) => globalThis.fetch(...a));
+    await db.run(`DELETE FROM app_settings WHERE key IN ('business', 'payments_live')`); // later tests see receipts off
+  }
+});

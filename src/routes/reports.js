@@ -58,7 +58,9 @@ module.exports = (app, { db , access }) => {
       const upcoming_pretests = (await db.all(`SELECT c.id, c.lead_id, c.student_name, c.pretest_at, c.status, c.time_confirmation, t.name teacher_name
         FROM candidates c LEFT JOIN teachers t ON t.id = c.pretest_teacher_id
         WHERE c.status IN ('Scheduled','Follow-up') AND c.pretest_at >= @t ORDER BY c.pretest_at LIMIT 8`, { t }));
-      return res.json({ role, today: t, month, metrics: m, upcoming_pretests });
+      // Fee reminders the schedule says to send today and not sent yet (Payments badge).
+      m.reminders_today = (await require('../reminders').dueToday(db).catch(() => ({ rows: [] }))).rows.filter(r => !r.done && !r.over_limit).length;
+            return res.json({ role, today: t, month, metrics: m, upcoming_pretests });
     }
 
     if (role === 'sales') {

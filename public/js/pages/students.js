@@ -1,5 +1,5 @@
 import { isAdmin, api, get, esc, html, raw, pill, inr, fmtDate, fmtDT, fmtTime, table, can, setQuery, options, stateBox, todayLocal, drawer, onSubmit, toast, starsText, feedbackUrl, copyText, fmtStamp, linkedFilters, wireLinked, clearLinked, confirmBox, addDays } from '../core.js';
-import { paymentForm, feePlanForm, enrollmentForm, openAdmission } from './admissions.js';
+import { paymentForm, feePlanForm, enrollmentForm, openAdmission, paymentLinkForm } from './admissions.js';
 import { scheduleForm } from './classes.js';
 import { historyList, shrinkImage, guessType, toBase64 } from './pretests.js';
 import { familyLabel } from '../tz.js';
@@ -160,7 +160,9 @@ export async function renderProfile(page, { id }) {
           { label: 'Status', cell: p => (p.status === 'Pending' && p.date < today ? pill('Overdue') : pill(p.status)).__raw },
           { label: 'Date', cell: p => `${esc(fmtDate(p.date))}<span class="sub">${p.status === 'Paid' ? 'received' : 'due'}</span>` },
           { label: 'Method', cell: p => esc([p.method, p.reference].filter(Boolean).join(' · ') || '—') },
-          { label: '', cls: 'cell-actions', cell: p => `<button class="btn small" type="button" data-pay="${p.id}">Update</button>`
+          { label: '', cls: 'cell-actions', cell: p => (p.status === 'Pending' && s.pay_links ? `<button class="btn small primary" type="button" data-plink="${p.id}" data-enr="${e.id}">Payment link</button> ` : '')
+            + (p.status === 'Paid' && p.receipt_no ? `<a class="btn small" href="/api/payments/${p.id}/receipt" target="_blank" rel="noopener" title="${esc(p.receipt_no)}">Receipt</a> ` : '')
+            + `<button class="btn small" type="button" data-pay="${p.id}">Update</button>`
             + (e.status === 'Terminated' && p.status === 'Pending' ? ` <button class="btn small" type="button" data-waive="${p.id}">Waive</button>` : '') },
         ], e.payments))}
         ${raw(e.money.waived ? `<p class="small muted">Waived: ${esc(inr(e.money.waived))} (no longer owed).</p>` : '')}
@@ -192,6 +194,8 @@ export async function renderProfile(page, { id }) {
     const panel = ev.target.closest('[data-enr]'); if (!panel) return;
     const e = s.enrollments.find(x => String(x.id) === panel.dataset.enr);
     const act = ev.target.closest('[data-act]')?.dataset.act;
+    const pl = ev.target.closest('[data-plink]');
+    if (pl) { const en = s.enrollments.find(x => String(x.id) === pl.dataset.enr); const p = en.payments.find(x => String(x.id) === pl.dataset.plink); paymentLinkForm({ ...p, student_name: s.student_name }, null); return; }
     const pay = ev.target.closest('[data-pay]');
     const waive = ev.target.closest('[data-waive]');
     if (waive) waiveForm(e.payments.find(p => String(p.id) === waive.dataset.waive), reload);

@@ -27,6 +27,7 @@ function createApp(db) {
   app.use('/api/calls/import', express.json({ limit: '6mb' })); // sheet .xlsx as base64
   // NM Office change notices are signed over the raw body.
   app.use('/api/hooks/nm-office', express.json({ limit: '50kb', verify: (req, _res, buf) => { req.rawBody = buf; } }));
+  app.use('/api/hooks/razorpay', express.json({ limit: '200kb', verify: (req, _res, buf) => { req.rawBody = buf; } }));
   app.use(express.json({ limit: '200kb' }));
   app.use(cookieParser());
 
@@ -36,7 +37,7 @@ function createApp(db) {
   // CSRF defence: state-changing API calls must be JSON and carry a custom header,
   // which browsers will not send cross-site without a CORS preflight (none is allowed).
   app.use('/api', (req, _res, next) => {
-    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && req.path !== '/hooks/razorpay') { // Razorpay signs its webhook instead
       if (req.get('X-Requested-With') !== 'nm-app') return next(new HttpError(403, 'Missing request header'));
     }
     next();
@@ -57,6 +58,7 @@ function createApp(db) {
   require('./routes/student-page').publicRoutes(app, ctx);
   require('./routes/student-actions').publicRoutes(app, ctx);
   require('./routes/leave').publicRoutes(app, ctx);
+  require('./routes/billing').publicRoutes(app, ctx);
   app.use('/api', requireAuth);
   require('./routes/users')(app, ctx);
   require('./routes/teachers')(app, ctx);
@@ -77,6 +79,7 @@ function createApp(db) {
   require('./routes/email-settings')(app, ctx);
   require('./routes/slots')(app, ctx);
   require('./routes/leave')(app, ctx);
+  require('./routes/billing')(app, ctx);
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
   app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html', maxAge: '1h' }));

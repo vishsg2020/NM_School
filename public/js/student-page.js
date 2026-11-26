@@ -58,6 +58,11 @@ function calendar(ym, classes) {
       ${s.meet_link && !s.terminated_on ? `<a class="sp-join" href="${esc(s.meet_link)}" target="_blank" rel="noopener">Join class on Google Meet</a><p class="small muted">Same link every class. Join a few minutes early.</p>` : ''}
       ${(() => { const m = s.classes.filter(c => c.moved && c.at.slice(0, 10) >= todayIST()); return m.length ? `<p class="small">${m.map(c => `${esc(dateText(c.at.slice(0, 10)))}: ${c.moved === 'holiday' ? 'holiday, class moved to the end of the course' : c.moved === 'leave' ? 'teacher on leave, class moved to the end of the course' : 'holiday, no class'}`).join('<br>')}</p>` : ''; })()}
       ${s.missed ? `<p class="sp-missed">Missed classes so far: <b>${s.missed}</b></p>` : ''}
+      ${(s.payments || []).length ? `<section class="sp-fees"><h2>Fees</h2>${s.payments.map(p => `<div class="sp-fee"><span><b>${esc(p.stage === 'Extra' ? 'Extra class' : p.stage)} ₹${Number(p.amount).toLocaleString('en-IN')}</b>
+          ${p.status === 'Paid' ? ` · paid ${esc(dateText(p.date))}` : ` · due ${esc(dateText(p.date))}`}</span>
+          ${p.status === 'Paid' ? (p.receipt ? `<a href="${esc(p.receipt)}" target="_blank" rel="noopener">Receipt</a>` : '<span class="small">Paid ✓</span>')
+            : s.pay_online ? `<button class="sp-pay" type="button" data-pay="${p.id}">Pay now</button>` : '<span class="small">Pending</span>'}</div>`).join('')}
+        ${s.pay_online && s.payments.some(p => p.status === 'Pending') ? '<p class="small muted">UPI, cards and net banking through Razorpay. International cards accepted.</p>' : ''}</section>` : ''}
       <div class="sp-mhead"><button type="button" id="prev" aria-label="Previous month">‹</button><b>${MONTHS[Number(ym.slice(5)) - 1]} ${ym.slice(0, 4)}</b><button type="button" id="next" aria-label="Next month">›</button></div>
       ${calendar(ym, s.classes)}
       <div class="sp-legend"><span><i class="done"></i>Done</span><span><i class="upcoming"></i>Upcoming</span><span><i class="missed"></i>Missed</span><span><i class="cancelled"></i>Cancelled</span></div>
@@ -66,6 +71,15 @@ function calendar(ym, classes) {
       <p class="fb-foot">Times are India time (IST)${s.slot_local ? ', with your local time in brackets' : ''}. Questions? Reply on WhatsApp.</p>`;
     box.querySelector('#prev').addEventListener('click', () => { ym = addMonth(ym, -1); draw(); });
     box.querySelector('#next').addEventListener('click', () => { ym = addMonth(ym, 1); draw(); });
+    box.querySelectorAll('[data-pay]').forEach(b => b.addEventListener('click', async () => {
+      b.disabled = true; b.textContent = 'Opening Razorpay…';
+      try {
+        const r = await fetch(`/api/public/student/${encodeURIComponent(token)}/pay/${b.dataset.pay}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'nm-app' }, body: '{}' });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || 'Please try again');
+        location.href = j.url;
+      } catch (e) { b.disabled = false; b.textContent = 'Pay now'; b.insertAdjacentHTML('afterend', `<p class="err-text small">${esc(e.message)}</p>`); }
+    }));
   };
   draw();
 })();

@@ -57,7 +57,7 @@ async function parseIdentity(db, b, studentId) {
   return out;
 }
 
-const METHODS = ['UPI', 'Bank Transfer', 'Cash', 'Card', 'Other'];
+const METHODS = ['UPI', 'Bank Transfer', 'Cash', 'Card', 'Razorpay', 'Other'];
 const PLATFORMS = ['Google Meet', 'WhatsApp call', 'Botim', 'Other'];
 
 /**
@@ -632,6 +632,7 @@ module.exports = (app, { db , access }) => {
       await t.run(`UPDATE payments SET status = 'Waived', updated_at = now_iso() WHERE id = ?`, [before.id]);
       await audit(t, req.user, 'payment', before.id, 'waived', { status: 'Pending' }, { status: 'Waived' }, reason);
     });
+    await require('../paylinks').closeLinks(db, idParam(req.params.id));
     res.json(await db.get('SELECT * FROM payments WHERE id = ?', [before.id]));
   });
 
@@ -664,6 +665,7 @@ module.exports = (app, { db , access }) => {
 
   // ---------- Payments ----------
   app.get('/api/payments', perm('payments'), async (req, res) => {
+    await require('../billing').issueReceipts(db).catch(() => {}); // receipts for fees paid since the last look
     const q = req.query; const where = []; const p = { today: today() };
     if (['Paid', 'Pending', 'Waived'].includes(q.status)) { where.push('p.status = @status'); p.status = q.status; }
     if (q.status === 'Overdue') where.push(`p.status = 'Pending' AND p.date < @today`);
@@ -729,8 +731,12 @@ module.exports = (app, { db , access }) => {
     if (before.status === 'Paid' && p.status === 'Pending' && !reason) throw bad('Give a reason when reverting a Paid payment to Pending', { field: 'Reason' });
     await db.tx(async tx => {
       await tx.run(`UPDATE payments SET amount=@amount, status=@status, date=@date, method=@method, reference=@reference, updated_at=now_iso() WHERE id=@id`, p);
+      // A Paid fee put back to Pending: its receipt is cancelled (the number is not reused; the history keeps it).
+      if (before.status === 'Paid' && p.status === 'Pending' && before.receipt_no)
+        await tx.run('UPDATE payments SET receipt_no = NULL, receipt_token = NULL, receipt_at = NULL, gst_percent = NULL, gst_amount = NULL, gst_mode = NULL WHERE id = ?', [p.id]);
       await audit(tx, req.user, 'payment', p.id, before.status !== p.status ? `status_${p.status.toLowerCase()}` : 'updated', before, p, reason);
     });
+    if (p.status !== 'Pending') { await require('../paylinks').closeLinks(db, p.id); await require('../billing').issueReceipts(db, { paymentId: p.id }); }
     res.json(await db.get('SELECT * FROM payments WHERE id = ?', [p.id]));
   });
 
@@ -825,7 +831,13 @@ module.exports = (app, { db , access }) => {
     const files = await db.all(`SELECT id, kind FROM pretest_files WHERE candidate_id = ? AND kind IN ('student_photo','id_proof') ORDER BY id DESC`, [s.candidate_id]);
     s.photo_file_id = files.find(f => f.kind === 'student_photo')?.id ?? null;
     s.id_proof_file_id = req.user.role === 'manager' ? (files.find(f => f.kind === 'id_proof')?.id ?? null) : null;
-    res.json({ ...s, result, enrollments, classes });
+    await require('../billing').issueReceipts(db, {}).catch(() => {});
+    const rzp = require('../razorpay'); const live = (await require('../billing').liveState(db)).live;
+    const pay_links = req.user.role === 'manager' && rzp.configured() && (live || req.user.access_role === 'admin');
+    if (req.user.role === 'manager') { // receipt numbers may have just been issued
+      for (const e of enrollments) if (e.payments) for (const p of e.payments) if (p.status === 'Paid' && !p.receipt_no) p.receipt_no = (await db.get('SELECT receipt_no FROM payments WHERE id = ?', [p.id]) || {}).receipt_no;
+    }
+    res.json({ ...s, result, enrollments, classes, pay_links, pay_live: live });
   });
 
   // Manager edits the student's ID / Aadhaar later (photos use the file upload).

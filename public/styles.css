@@ -663,3 +663,19 @@ td .sub { display: block; color: var(--muted); font-size: 12.5px; }
 .meet-course a { font-weight: 600; word-break: break-all; }
 .sp-join { display: block; text-align: center; background: var(--green); color: #fff; border-radius: 10px; padding: 12px; font-weight: 600; text-decoration: none; margin: 10px 0 4px; }
 .mlegend i.holk { background: #FBF0D9; border: 1px solid #D89B2B; }
+
+/* ---------- Payments & receipts (round 3) ---------- */
+.setup-steps { list-style: none; padding: 0; margin: 0; counter-reset: st; }
+.setup-steps li { display: grid; grid-template-columns: 28px 1fr; gap: 10px; padding: 12px 0; border-top: 1px solid #EEF1EF; font-size: 14px; counter-increment: st; }
+.setup-steps li:first-child { border-top: 0; }
+.setup-steps li > div::before { content: counter(st) ". "; font-weight: 600; }
+.setup-steps code { background: var(--grey-soft); border-radius: 4px; padding: 1px 5px; font-size: 12.5px; word-break: break-all; }
+.st-ok, .st-todo { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; }
+.st-ok { background: var(--green-soft); color: var(--green); } .st-todo { background: var(--grey-soft); color: var(--muted); }
+.rem-today { margin-bottom: 16px; }
+.rem-today table { width: 100%; }
+.sp-fees { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--surface); margin: 12px 0; font-size: 14px; }
+.sp-fees h2 { font-size: 16px; margin: 0 0 6px; }
+.sp-fee { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px dashed var(--line); flex-wrap: wrap; }
+.sp-fee:first-of-type { border-top: 0; }
+.sp-pay { display: block; width: 100%; text-align: center; background: var(--green); color: #fff; border: 0; border-radius: 10px; padding: 11px; font: 600 15px var(--sans); margin-top: 6px; cursor: pointer; }

@@ -176,7 +176,8 @@ list already filtered ("Also filtered by … · Clear").
 
 ## Fee reminders, renewals, teacher pay and missed classes
 
-- **Fee reminders (Payments → "To chase").** Overdue payments and those due in the next 7 days. "WhatsApp reminder" opens
+- **Fee reminders (Payments → "To chase").** Overdue payments and those due in the next 7 days. See also *Payments &
+  receipts* below for the reminder schedule. "WhatsApp reminder" opens
   WhatsApp with the message typed in (you press Send) and records who sent it and when; "Note" keeps a note and a
   promised / next follow-up date. Both appear in the payment's History. The message and your UPI / bank details are set
   in Settings → Fee reminders. The dashboard shows "Fees to chase".
@@ -348,6 +349,34 @@ Without `NM_OFFICE_URL`, School works exactly as above.
 - A new NM Office holiday waits for the Manager: **Close classes** (move / no make-up) or **Classes run as usual**.
 - While connected, Add leave and Add holiday are hidden here (add them in NM Office).
 
+## Payments & receipts: GST, Razorpay, reminder schedule (round 3)
+
+**Settings → Payments & receipts** (Admin).
+
+- **Business details** (name, address, phone, email, website, receipt prefix) are printed on every receipt. Receipts
+  start once these are saved: every Paid fee gets a number like `NMLA/2026-27/0001` (per financial year, April–March,
+  never reused) and a PDF. **Receipt** opens it from Payments, the student profile and the parent's student page.
+  A Paid fee put back to Pending has its receipt cancelled (the number is not reused; History keeps it).
+- **GST** (when registered): GSTIN, GST %, the date GST starts, and whether GST is **added on top** of the fee
+  (₹4,500 + 18% = ₹5,310) or **included** in it. Receipts then say "Tax invoice / receipt" with the taxable value, GST
+  and the SAC code. The GST of a receipt is fixed when it is issued; changing the rate later doesn't alter it.
+  Fees and reports stay the course fee (without GST added on top). Razorpay's own fee is paid by the academy.
+- **Online payments (Razorpay).** The tab lists the setup steps with live checks:
+  1. Business details. 2. API keys in Netlify (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, scope Functions; test keys for
+  the stage deploy, live keys for production), then redeploy. 3. **Check connection**. 4. Webhook in Razorpay →
+  Webhooks: URL `<site>/api/hooks/razorpay`, events `payment_link.paid`, `payment_link.expired`,
+  `payment_link.cancelled`, and the same secret in Netlify as `RAZORPAY_WEBHOOK_SECRET`. 5. Live keys (after Razorpay's
+  KYC), plus International payments for families abroad. 6. **Go live**.
+  Before Go live only the Admin can make (test) links. After it: **Payment link** on pending fees (Payments, student
+  profile) gives a link and WhatsApp message; **Pay now** shows on the parent page; reminders carry the link.
+  When the family pays, Razorpay's signed notice marks the fee **Paid** (method Razorpay, with its payment ID), issues
+  the receipt and tells the Manager and the sales rep. A fee marked Paid or Waived by hand cancels its open link.
+  Keys are only in Netlify, never in the database. **Turn online payments off** reverses Go live.
+- **Fee reminder schedule**: 3 days before the due date, on the due date, 3 days after, then every 7 days, up to 4
+  reminders (all changeable). **Payments → Reminders due today** lists them (badge on Payments): **Send on WhatsApp**
+  opens WhatsApp with the message (and payment link) typed in. Families with an email (optional field on the
+  candidate) are emailed automatically from 9 AM by the scheduled function (needs email set up in Settings).
+
 ## Calls (tele team)
 
 **Pre-tests → Calls** replaces the Sales Management Google Sheet. Sales Team members see their own leads and unassigned
@@ -496,7 +525,7 @@ These are the defaults (the access before roles could be changed, plus the two n
 
 ## 8. What was tested before handover
 
-- **Acceptance tests:** all 33 pass on PostgreSQL 17 (local PGlite), including the concurrent class-completion test.
+- **Acceptance tests:** all 34 pass on PostgreSQL 17 (local PGlite), including the concurrent class-completion test.
 - **Migration runner:** applies `0001` and `0002` once, and a second run changes nothing.
 - **Data API lock-down:** row-level security is on for all 14 tables. A Supabase-style API role sees 0 rows, while the app's own connection sees all of them.
 - **Netlify's bundler:** it packaged the function (1.4 MB) with the optional certificate file. The packaged function ran from an unrelated folder using only `DATABASE_URL`: first Manager created, Secure cookie, Dashboard, Reports, Teachers, Pre-Test Queue, and adding a candidate.
