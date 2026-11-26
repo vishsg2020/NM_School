@@ -4,8 +4,10 @@ import {
   linkedFilters, wireLinked, clearLinked,
 } from '../core.js';
 import { openAdmission } from './admissions.js';
+import { PROCESS, processPill, dueText, attentionCard, wireSteps, whatsappPanel, wireWhatsapp, doneLine, leftText, stepButtons } from '../onboarding.js';
 
-const STATUSES = ['Scheduled', 'Time Required', 'Needs Review', 'Completed', 'Cancelled', 'Follow-up'];
+const STATUSES = ['Scheduled', 'Time Required', 'Needs Review', 'Completed', 'Cancelled', 'Follow-up', 'Direct Admission', 'Group Demo'];
+const SORTS = [['soonest', 'Date: soonest first'], ['newest', 'Newest added'], ['name', 'Name A–Z'], ['status', 'Status']];
 const SALES_STATUSES = ['Scheduled', 'Time Required', 'Follow-up', 'Cancelled'];
 const CONFIRM = ['Not Confirmed', 'Confirmed', 'Reschedule Requested'];
 const COURSES = [
@@ -14,20 +16,23 @@ const COURSES = [
   ['Writer', 'Writer: reads reasonably, cannot write'],
   ['Malayalam Master', 'Malayalam Master: reads and writes, needs vocabulary/comprehension'],
 ];
-const FILTER_KEYS = ['q', 'date', 'teacher', 'status', 'confirmation', 'sales_rep', 'result', 'review', 'followup'];
+const FILTER_KEYS = ['q', 'onboarding', 'sort', 'date', 'teacher', 'status', 'confirmation', 'sales_rep', 'result', 'review', 'followup'];
 
 export async function renderQueue(page, { query }) {
   const f = Object.fromEntries(FILTER_KEYS.map(k => [k, query[k] || '']));
   const isTeacher = can('teacher');
   const linked = linkedFilters(query, ['result', 'result_from', 'result_to']);
   page.innerHTML = html`
-    <div class="page-head"><div><h1>Pre-Test Queue</h1>
-      <div class="sub">${isTeacher ? 'Pre-tests assigned to you.' : 'Every candidate from first contact to assessment.'}</div></div>
+    <div class="page-head"><div><h1>Student Onboarding</h1>
+      <div class="sub">${isTeacher ? 'Demos assigned to you.' : 'Every candidate from first contact to admission: demo, direct admission or group demo.'}</div></div>
       <div class="actions">${raw(can('manager', 'sales') ? '<button class="btn primary" id="add-cand" type="button">Add candidate</button>' : '')}</div>
     </div>
-    <form class="filters" id="filters" role="search" aria-label="Filter pre-tests">
-      <div class="field grow"><label for="f-q">Search</label><input id="f-q" name="q" type="search" placeholder="Name, Lead ID${raw(isTeacher ? '' : ', phone')}" value="${f.q}"></div>
-      <div class="field"><label for="f-date">Test date</label><input id="f-date" name="date" type="date" value="${f.date === 'none' ? '' : f.date}"></div>
+    ${raw(can('manager') ? '<section class="panel attention-box" id="attention" aria-live="polite"></section>' : '')}
+    <form class="filters" id="filters" role="search" aria-label="Filter the onboarding list">
+      <div class="field grow"><label for="f-q">Search</label><input id="f-q" name="q" type="search" placeholder="Name, Lead ID${raw(isTeacher ? '' : ', phone digits')}" value="${f.q}"></div>
+      ${raw(isTeacher ? '' : `<div class="field"><label for="f-ob">Process</label><select id="f-ob" name="onboarding">${options(Object.entries(PROCESS), f.onboarding, 'All')}</select></div>`)}
+      <div class="field"><label for="f-sort">Sort by</label><select id="f-sort" name="sort">${raw(options(SORTS, f.sort || 'soonest'))}</select></div>
+      <div class="field"><label for="f-date">Demo date</label><input id="f-date" name="date" type="date" value="${f.date === 'none' ? '' : f.date}"></div>
       ${raw(isTeacher ? '' : `<div class="field"><label for="f-teacher">Teacher</label><select id="f-teacher" name="teacher">${opt('', 'All teachers', f.teacher)}${opt('unassigned', 'Unassigned', f.teacher)}${teacherOptions(f.teacher, { activeOnly: false, blank: null })}</select></div>`)}
       <div class="field"><label for="f-status">Status</label><select id="f-status" name="status">${raw(options(STATUSES, f.status, 'All statuses'))}</select></div>
       <div class="field"><label for="f-conf">Time confirmation</label><select id="f-conf" name="confirmation">${raw(options(CONFIRM, f.confirmation, 'Any'))}</select></div>
@@ -57,17 +62,20 @@ export async function renderQueue(page, { query }) {
       lastRows = rows;
       const active = Object.entries(d).filter(([, v]) => v).length;
       page.querySelector('#count').textContent = `${rows.length} candidate${rows.length === 1 ? '' : 's'}${active ? ' match the filters' : ''}`;
-      if (isTeacher) { list.innerHTML = renderTable(rows, active); return; }
-      // Scheduled pre-tests that still need a teacher come first, in their own table.
-      const needs = rows.filter(r => r.status === 'Scheduled' && !r.pretest_teacher_id);
-      // The rest: upcoming soonest first, then those with no time yet, then past ones (latest first).
-      const now = `${todayLocal()}T00:00`;
-      const rank = r => (!r.pretest_at ? 1 : r.pretest_at >= now ? 0 : 2);
-      const rest = rows.filter(r => !needs.includes(r)).sort((a, b) => rank(a) - rank(b)
-        || (rank(a) === 0 ? a.pretest_at.localeCompare(b.pretest_at) : rank(a) === 2 ? b.pretest_at.localeCompare(a.pretest_at) : b.id - a.id));
-      list.innerHTML = `<section class="q-section urgent"><h2>Scheduled · teacher not assigned <span class="qcount ${needs.length ? 'red' : ''}">${needs.length}</span></h2>
-          ${needs.length ? renderTable(needs, active, { assign: true }) : '<p class="small ok-line">✓ Every scheduled pre-test has a teacher.</p>'}</section>
-        <section class="q-section"><h2>All other pre-tests <span class="qcount">${rest.length}</span></h2>${renderTable(rest, active)}</section>`;
+      const counted = Object.entries(d).filter(([k, v]) => v && k !== 'sort').length;
+      if (isTeacher) { list.innerHTML = renderTable(rows, counted); return; }
+      // Scheduled demos that still need a teacher come first, in their own table.
+      const needs = rows.filter(r => r.onboarding === 'demo' && r.status === 'Scheduled' && !r.pretest_teacher_id);
+      let rest = rows.filter(r => !needs.includes(r));
+      if (!d.sort || d.sort === 'soonest') {
+        // Upcoming soonest first, then those with no date yet, then past ones (latest first).
+        const now = `${todayLocal()}T00:00`; const at = r => r.pretest_at || r.target_at;
+        const rank = r => (!at(r) ? 1 : at(r) >= now ? 0 : 2);
+        rest = rest.sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? at(a).localeCompare(at(b)) : rank(a) === 2 ? at(b).localeCompare(at(a)) : b.id - a.id));
+      }
+      list.innerHTML = `${needs.length ? `<section class="q-section urgent"><h2>Demo scheduled · teacher not assigned <span class="qcount red">${needs.length}</span></h2>
+          ${renderTable(needs, counted, { assign: true })}</section>` : ''}
+        <section class="q-section"><h2>${needs.length ? 'Everyone else' : 'All candidates'} <span class="qcount">${rest.length}</span></h2>${renderTable(rest, counted)}</section>`;
     } catch (e) {
       if (my === seq) list.innerHTML = stateBox('error', 'Could not load the queue', e.message);
     } finally { list.removeAttribute('aria-busy'); }
@@ -82,7 +90,20 @@ export async function renderQueue(page, { query }) {
     f.date = ''; page.querySelector('.notice.info')?.remove();
     load();
   });
-  page.querySelector('#add-cand')?.addEventListener('click', () => candidateForm(null, load));
+  page.querySelector('#add-cand')?.addEventListener('click', () => candidateForm(null, () => { load(); loadAttention(); }));
+  // Manager: Direct admission and Demo requested that still need action, most urgent first.
+  const att = page.querySelector('#attention');
+  async function loadAttention() {
+    if (!att) return;
+    try {
+      const rows = await get('/api/candidates?attention=1');
+      att.innerHTML = `<h2>Needs attention <span class="qcount ${rows.some(r => r.urgency?.level === 'red') ? 'red' : ''}">${rows.length}</span></h2>
+        <p class="small muted">Direct admission and Demo requested until the demo or first class is arranged. Green → amber within 24 h or after an hour with no action; red after 2 h with no action or under 2 h to go (Admin and Manager are alerted).</p>
+        ${rows.length ? rows.map(attentionCard).join('') : '<p class="small ok-line">✓ Nothing needs action right now.</p>'}`;
+    } catch (e) { att.innerHTML = stateBox('error', 'Could not load', e.message); }
+  }
+  if (att) { wireSteps(att, () => { loadAttention(); load(); }); loadAttention(); }
+  wireSteps(list, () => { loadAttention(); load(); });
   list.addEventListener('click', async e => {
     const cp = e.target.closest('[data-copy-row]');
     if (cp) { const row = lastRows.find(x => String(x.id) === cp.dataset.copyRow); if (row) copyText(row.meet_link, 'Meeting link copied'); return; }
@@ -98,24 +119,26 @@ function renderTable(rows, filtered, { assign = false } = {}) {
   return table([
     { label: 'Lead ID', cell: r => `<span class="nowrap">${esc(r.lead_id)}</span>` },
     { label: 'Student', cell: r => `<a href="#/candidate/${r.id}">${esc(r.student_name)}</a><span class="sub">${esc([r.parent_name, r.age ? `age ${r.age}` : '', r.location].filter(Boolean).join(' · '))}</span>` },
-    { label: 'Pre-test', cell: r => (r.pretest_at ? `<span class="nowrap">${esc(fmtDT(r.pretest_at))}</span>` : '<span class="muted">No time set</span>') + `<span class="sub">${pill(r.time_confirmation).__raw}</span>` },
-    { label: 'Teacher', cell: r => (r.teacher_name ? esc(r.teacher_name) + (r.teacher_active ? '' : ' <span class="muted">(inactive)</span>') : pill('Unassigned', 'amber').__raw) },
+    ...(isTeacher ? [] : [{ label: 'Process', cell: r => processPill(r) }]),
+    { label: 'Date', cell: r => `<span class="nowrap">${esc(dueText(r))}</span>` + (r.onboarding === 'demo' ? `<span class="sub">${pill(r.time_confirmation).__raw}</span>` : '')
+      + (r.urgency && r.urgency.level !== 'green' ? `<span class="sub urg-text-${r.urgency.level}">${esc(leftText(r.urgency.minutes_left) || r.urgency.reason)}</span>` : '') },
+    { label: 'Teacher', cell: r => (r.onboarding !== 'demo' ? '<span class="muted">—</span>' : r.teacher_name ? esc(r.teacher_name) + (r.teacher_active ? '' : ' <span class="muted">(inactive)</span>') : pill('Unassigned', 'amber').__raw) },
     { label: 'Status', cell: r => pill(r.status).__raw + (r.admission_status ? `<span class="sub">Result: ${esc(r.admission_status)}</span>` : '')
       + (r.status === 'Follow-up' && r.followup_date ? `<span class="sub ${r.followup_date <= todayLocal() ? 'due' : ''}">Follow up ${esc(fmtFollowup(r))}</span>` : '') },
-    ...(isTeacher ? [] : [{ label: 'Sales rep', cell: r => esc(r.sales_rep_name) }]),
+    ...(isTeacher ? [] : [{ label: 'Sales rep', cell: r => esc(r.sales_rep_name) }, { label: 'WhatsApp group', cell: r => (r.whatsapp_group_at ? '✓ created' : '<span class="muted">—</span>') }]),
     { label: 'Actions', cls: 'cell-actions', cell: r => (r.meet_link ? `<button class="btn small" type="button" data-copy-row="${r.id}" title="Copy Google Meet link">Copy link</button> ` : '') + (isTeacher
       ? `<a class="btn small ${r.result_id ? '' : 'primary'}" href="#/candidate/${r.id}">${r.result_id ? 'View result' : 'Record result'}</a>`
       : `<button class="btn small ${assign && can('manager') ? 'primary' : ''}" type="button" data-edit="${r.id}">${assign && can('manager') ? 'Assign teacher' : 'Edit'}</button> <a class="btn small" href="#/candidate/${r.id}">Open</a>`) },
   ], rows, filtered
     ? { empty: 'No candidates match these filters', emptyHint: ' Try clearing a filter.' }
-    : { empty: isTeacher ? 'No pre-tests assigned to you yet' : 'No candidates yet', emptyHint: isTeacher ? '' : ' Add the first candidate to start the queue.' });
+    : { empty: isTeacher ? 'No demos assigned to you yet' : 'No candidates yet', emptyHint: isTeacher ? '' : ' Add the first candidate to start the list.' });
 }
 
 const PRETEST_MINUTES = 30;
 
 /** Text staff paste into WhatsApp or email. */
 export function meetMessage(c) {
-  return `Nalla Malayalam – Malayalam pre-test\nStudent: ${c.student_name}\nWhen: ${fmtDT(c.pretest_at)} IST (${PRETEST_MINUTES} minutes)\nJoin on Google Meet: ${c.meet_link}`;
+  return `Nalla Malayalam Language Academy – Malayalam demo class\nStudent: ${c.student_name}\nWhen: ${fmtDT(c.pretest_at)} IST (${PRETEST_MINUTES} minutes)\nJoin on Google Meet: ${c.meet_link}`;
 }
 function meetButtons(c) {
   return `<button class="btn small" type="button" data-copy-link="${esc(c.meet_link)}">Copy meeting link</button>
@@ -160,11 +183,14 @@ export function candidateForm(c, after, { prefill = null, callLead = null } = {}
   const repDefault = src?.sales_rep_id ?? (can('sales') ? state.me.id : '');
   const minor0 = src?.age != null && src.age < ADULT_AGE;
   const teacherLocked = !!src?.result_id;
-  const teacherField = isMgr ? `<div class="field"><label for="c-teacher">Pre-test teacher</label><select id="c-teacher" name="pretest_teacher_id" ${teacherLocked ? 'disabled' : ''}>${teacherOptions(src?.pretest_teacher_id ?? '', { blank: 'Not assigned yet' })}</select>${teacherLocked ? '<div class="hint">Locked: the assessment is recorded.</div>' : ''}</div>` : '';
+  const teacherField = isMgr ? `<div class="field"><label for="c-teacher">Demo teacher</label><select id="c-teacher" name="pretest_teacher_id" ${teacherLocked ? 'disabled' : ''}>${teacherOptions(src?.pretest_teacher_id ?? '', { blank: 'Not assigned yet' })}</select>${teacherLocked ? '<div class="hint">Locked: the assessment is recorded.</div>' : ''}</div>` : '';
 
   // Timing: a new candidate picks Confirmed / Not confirmed; editing keeps the full set of fields.
+  const proc0 = src?.onboarding || 'demo';
+  const tDate = (src?.onboarding === 'direct' && src.target_at) ? src.target_at.slice(0, 10) : '';
+  const tTime = (src?.onboarding === 'direct' && src.target_at) ? src.target_at.slice(11, 16) : '';
   const timing = editing ? html`
-      <fieldset><legend>Pre-test timing</legend>
+      <fieldset data-proc="demo"><legend>Demo date and time</legend>
         <div class="grid3">
           <div class="field"><label for="c-date">Date</label><input id="c-date" name="date" type="date" value="${date}"></div>
           <div class="field"><label for="c-time">Time (IST)</label><input id="c-time" name="time" type="time" value="${time}"></div>
@@ -176,8 +202,8 @@ export function candidateForm(c, after, { prefill = null, callLead = null } = {}
         </div>
         <div id="clash-box"></div>
       </fieldset>` : html`
-      <fieldset><legend>Pre-test timing</legend>
-        <div class="seg" role="radiogroup" aria-label="Pre-test time">
+      <fieldset data-proc="demo"><legend>Demo date and time</legend>
+        <div class="seg" role="radiogroup" aria-label="Demo time">
           <label><input type="radio" name="timing" value="confirmed" checked><span>Time confirmed</span></label>
           <label><input type="radio" name="timing" value="pending"><span>Not confirmed yet</span></label>
         </div>
@@ -186,13 +212,13 @@ export function candidateForm(c, after, { prefill = null, callLead = null } = {}
           <div class="field" data-when="confirmed"><label for="c-time">Time (IST) *</label><input id="c-time" name="time" type="time"></div>
           ${raw(teacherField)}
         </div>
-        <p class="small muted hidden" data-when="pending">Status will be <b>Time Required</b>. Add the date and time later with Edit.</p>
-        ${raw(isMgr ? '' : '<p class="small muted">The Manager assigns the pre-test teacher.</p>')}
+        <p class="small muted hidden" data-when="pending">Status will be <b>Time Required</b>. Add the demo date and time later with Edit.</p>
+        ${raw(isMgr ? '' : '<p class="small muted">The Manager assigns the demo teacher.</p>')}
         <div id="clash-box"></div>
       </fieldset>`;
 
   drawer({
-    title: editing ? `Edit ${c.student_name}` : 'Add pre-test candidate',
+    title: editing ? `Edit ${c.student_name}` : 'Add candidate',
     body: html`<form id="cand-form" novalidate>
       <fieldset><legend>Student</legend>
         <div class="grid2">
@@ -221,11 +247,29 @@ export function candidateForm(c, after, { prefill = null, callLead = null } = {}
         <div class="field"><label for="c-rep">Assigned Sales Representative *</label>
           <select id="c-rep" name="sales_rep_id" required>${raw(options(state.reps.filter(r => r.active || r.id === repDefault).map(r => [r.id, r.name]), repDefault, 'Select'))}</select></div>
       </div>
+      <div class="field"><label for="c-addr">Address <span class="muted small">(optional)</span></label><textarea id="c-addr" name="address" rows="2" maxlength="300" placeholder="House, street, city, PIN / postcode, country">${src?.address}</textarea></div>
+      <fieldset><legend>Student onboarding process</legend>
+        <div class="seg seg-wrap" role="radiogroup" aria-label="Student onboarding process">
+          ${raw([['direct', 'Direct admission'], ['demo', 'Demo requested'], ['group', 'Group demo suggested']].map(([k, l]) => `<label><input type="radio" name="onboarding" value="${k}" ${k === proc0 ? 'checked' : ''} ${editing && c.result_id && k !== proc0 ? 'disabled' : ''}><span>${l}</span></label>`).join(''))}
+        </div>
+        <div class="grid3" data-proc="direct">
+          <div class="field"><label for="c-adate">Admission date *</label><input id="c-adate" name="adm_date" type="date" value="${tDate}"></div>
+          <div class="field"><label for="c-atime">Time (IST) *</label><input id="c-atime" name="adm_time" type="time" value="${tTime}"></div>
+        </div>
+        <p class="small muted" data-proc="direct">No demo. The first class is an <b>evaluation</b>, so the teacher can plan the real number of classes. The Manager is alerted to arrange it.</p>
+        <div class="grid3" data-proc="group">
+          <div class="field"><label for="c-inform">Inform family by *</label><input id="c-inform" name="inform_by" type="date" value="${src?.onboarding === 'group' ? src.target_at : ''}"></div>
+        </div>
+        <p class="small muted" data-proc="group">Not urgent. The sales rep gets a reminder on this date.</p>
+        ${raw(editing ? `<label class="check" data-proc-not-demo><input type="checkbox" name="cancelled" ${c.status === 'Cancelled' ? 'checked' : ''}> Cancelled (not joining)</label>` : '')}
+        <p class="small muted" data-proc="demo">The Manager is alerted to arrange the demo with a teacher.</p>
+      </fieldset>
       ${raw(timing)}
+      ${raw(editing ? `<div class="field"><label for="c-wa">WhatsApp group invite link <span class="muted small">(optional)</span></label><input id="c-wa" name="whatsapp_link" type="url" maxlength="300" value="${esc(c.whatsapp_link || '')}" placeholder="https://chat.whatsapp.com/…"></div>` : '')}
       <div class="field"><label for="c-notes">Notes</label><textarea id="c-notes" name="notes" maxlength="2000">${src?.notes}</textarea></div>
       <div id="dup-box"></div>
     </form>`,
-    foot: `<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="cand-form">${editing ? 'Save changes' : 'Add pre-test candidate'}</button>`,
+    foot: `<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="cand-form">${editing ? 'Save changes' : 'Add candidate'}</button>`,
     onMount: (d, close) => {
       const form = d.querySelector('#cand-form');
       const $ = sel => form.querySelector(sel);
@@ -242,15 +286,22 @@ export function candidateForm(c, after, { prefill = null, callLead = null } = {}
       $('#c-age').addEventListener('input', syncAge);
       syncAge();
 
-      const timingMode = () => (editing ? 'edit' : form.querySelector('[name=timing]:checked').value);
+      const proc = () => form.querySelector('[name=onboarding]:checked')?.value || 'demo';
+      const syncProc = () => {
+        form.querySelectorAll('[data-proc]').forEach(el => show(el, el.dataset.proc === proc()));
+        form.querySelectorAll('[data-proc-not-demo]').forEach(el => show(el, proc() !== 'demo'));
+        if (proc() === 'demo') syncTiming();
+      };
+      form.querySelectorAll('[name=onboarding]').forEach(x => x.addEventListener('change', () => { syncProc(); checkClash(); }));
+      const timingMode = () => (proc() !== 'demo' ? 'none' : editing ? 'edit' : form.querySelector('[name=timing]:checked').value);
       const syncTiming = () => {
-        if (editing) return;
+        if (editing || proc() !== 'demo') return;
         const confirmed = timingMode() === 'confirmed';
         form.querySelectorAll('[data-when="confirmed"]').forEach(el => show(el, confirmed));
         form.querySelectorAll('[data-when="pending"]').forEach(el => el.classList.toggle('hidden', confirmed));
       };
       form.querySelectorAll('[name=timing]').forEach(r => r.addEventListener('change', () => { syncTiming(); checkClash(); }));
-      syncTiming();
+      syncProc();
 
       // Manager: warn (never block) when the chosen teacher is already busy at that time.
       let clashSeq = 0;
@@ -283,17 +334,23 @@ export function candidateForm(c, after, { prefill = null, callLead = null } = {}
         else need(v.phone, 'Phone');
         const mode = timingMode();
         if (mode === 'confirmed') { need(v.date, 'Date'); need(v.time, 'Time (IST)'); }
-        if (mode === 'edit' && ((v.date && !v.time) || (!v.date && v.time))) throw new Error('Enter both the pre-test date and time, or leave both empty');
+        if (proc() === 'direct') { need(v.adm_date, 'Admission date *'); need(v.adm_time, 'Time (IST) *'); }
+        if (proc() === 'group') need(v.inform_by, 'Inform family by *');
+        if (mode === 'edit' && ((v.date && !v.time) || (!v.date && v.time))) throw new Error('Enter both the demo date and time, or leave both empty');
         const body = {
           first_name: v.first_name, last_name: v.last_name, age: v.age, gender: v.gender, location: v.location, phone: v.phone,
           parent_name: minor ? v.parent_name : '', parent_relationship: minor ? v.parent_relationship : '', student_phone: minor ? v.student_phone : '',
-          sales_rep_id: v.sales_rep_id, notes: v.notes, confirm_duplicate: confirmDup,
+          sales_rep_id: v.sales_rep_id, notes: v.notes, confirm_duplicate: confirmDup, address: v.address, onboarding: proc(),
         };
+        if (proc() === 'direct') body.target_at = `${v.adm_date}T${v.adm_time}`;
+        if (proc() === 'group') body.target_at = v.inform_by;
+        if (editing) body.whatsapp_link = v.whatsapp_link || '';
+        if (editing && proc() !== 'demo') body.status = v.cancelled ? 'Cancelled' : proc() === 'direct' ? 'Direct Admission' : 'Group Demo';
         if (mode === 'edit') {
           Object.assign(body, { pretest_at: v.date ? `${v.date}T${v.time}` : '', time_confirmation: v.time_confirmation, status: v.status });
         } else if (mode === 'confirmed') {
           Object.assign(body, { pretest_at: `${v.date}T${v.time}`, time_confirmation: 'Confirmed' });
-        } else {
+        } else if (mode === 'pending') {
           Object.assign(body, { pretest_at: '', time_confirmation: 'Not Confirmed' });
         }
         if (isMgr && v.pretest_teacher_id !== undefined) body.pretest_teacher_id = v.pretest_teacher_id || null;
@@ -329,7 +386,7 @@ function meetPanel(c) {
   if (c.status === 'Cancelled') return '';
   const canMake = can('manager', 'sales') && c.pretest_at;
   return `<section class="panel"><h2>Google Meet</h2>
-    <p class="muted small">${c.pretest_at ? 'No meeting link yet.' : 'A meeting link is created when the pre-test time is confirmed.'}</p>
+    <p class="muted small">${c.pretest_at ? 'No meeting link yet.' : 'A meeting link is created when the demo time is confirmed.'}</p>
     ${canMake ? '<button class="btn small" type="button" id="make-meet">Create meeting link</button>' : ''}</section>`;
 }
 
@@ -349,7 +406,15 @@ export async function renderCandidate(page, { id }) {
       </div></div>
     <div class="cols-3">
       <div class="stack">
-        ${raw(meetPanel(c))}
+        <section class="panel" id="ob-panel"><h2>Onboarding</h2>
+          <p>${raw(processPill(c))} · <b>${dueText(c)}</b></p>
+          ${raw(c.urgency ? `<div class="urg urg-${c.urgency.level}"><b>${esc(leftText(c.urgency.minutes_left) || 'Needs action')}</b>${c.urgency.level !== 'green' ? ' · ' + esc(c.urgency.reason) : ''}${c.alerted_at ? ' · Admin and Manager were alerted' : ''}</div>` : '')}
+          ${raw(doneLine(c) ? `<p class="small">${doneLine(c)}</p>` : '')}
+          <div class="row">${raw(c.onboarding === 'group' ? '' : stepButtons(c, { open: false }))}</div>
+          ${raw(c.onboarding === 'direct' ? '<p class="small muted">Direct admission: no demo. Set up the admission; the first class is an evaluation.</p>' : '')}
+        </section>
+        ${raw(whatsappPanel(c))}
+        ${raw(c.onboarding === 'demo' ? meetPanel(c) : '')}
         <section class="panel" id="result-panel"></section>
         ${raw(c.history ? `<section class="panel"><h2>Change history</h2>${historyList(c.history)}</section>` : '')}
       </div>
@@ -360,15 +425,16 @@ export async function renderCandidate(page, { id }) {
         ${raw(c.phone ? `<dt>${c.age != null && c.age < ADULT_AGE ? 'Parent phone' : 'Phone'}</dt><dd><a href="tel:${esc(c.phone)}">${esc(c.phone)}</a></dd>` : '')}
         ${raw(c.student_phone ? `<dt>Student phone</dt><dd><a href="tel:${esc(c.student_phone)}">${esc(c.student_phone)}</a></dd>` : '')}
         <dt>Location</dt><dd>${c.location || '—'}</dd>
+        <dt>Address</dt><dd>${c.address || '—'}</dd>
         <dt>Sales rep</dt><dd>${c.sales_rep_name}</dd>
-        <dt>Pre-test</dt><dd>${c.pretest_at ? fmtDT(c.pretest_at) : 'Not set'}</dd>
+        <dt>Demo</dt><dd>${c.onboarding !== 'demo' ? '—' : c.pretest_at ? fmtDT(c.pretest_at) : 'Not set'}</dd>
         <dt>Time</dt><dd>${raw(pill(c.time_confirmation).__raw)}</dd>
         <dt>Teacher</dt><dd>${c.teacher_name || 'Not assigned'}</dd>
         <dt>Notes</dt><dd>${c.notes || '—'}</dd>
       </dl></section>
     </div>`;
   const reload = () => renderCandidate(page, { id });
-  wireMeetButtons(page, c);
+  wireMeetButtons(page, c); wireWhatsapp(page, c); wireSteps(page, reload);
   page.querySelector('#make-meet')?.addEventListener('click', async ev => {
     ev.target.disabled = true; ev.target.textContent = 'Creating…';
     try { await api('POST', `/api/candidates/${c.id}/meet`); toast('Meeting link created'); reload(); }
@@ -379,13 +445,14 @@ export async function renderCandidate(page, { id }) {
 
   const panel = page.querySelector('#result-panel');
   const showForm = () => resultForm(panel, c, reload);
+  if (!r && c.onboarding !== 'demo') { panel.remove(); return; }
   if (!r) {
-    if (!c.pretest_teacher_id) panel.innerHTML = '<h2>Pre-test result</h2><div class="notice info">Assign a pre-test teacher before the assessment can be recorded.</div>';
+    if (!c.pretest_teacher_id) panel.innerHTML = '<h2>Demo result</h2><div class="notice info">Assign a demo teacher before the assessment can be recorded.</div>';
     else if (canEditResult) showForm();
-    else panel.innerHTML = `<h2>Pre-test result</h2>${stateBox('empty', 'Not recorded yet', ` ${c.teacher_name} will record the assessment after the pre-test.`)}`;
+    else panel.innerHTML = `<h2>Demo result</h2>${stateBox('empty', 'Not recorded yet', ` ${c.teacher_name} will record the assessment after the demo.`)}`;
     return;
   }
-  panel.innerHTML = html`<div class="row"><h2>Pre-test result</h2><span class="spacer"></span>
+  panel.innerHTML = html`<div class="row"><h2>Demo result</h2><span class="spacer"></span>
       ${raw(r.reviewed_at ? pill('Reviewed', 'green').__raw : pill('Awaiting review', 'amber').__raw)}</div>
     <dl class="facts">
       <dt>Recommended course</dt><dd><strong>${r.recommended_course}</strong></dd>
@@ -462,7 +529,7 @@ async function resultForm(panel, c, after) {
   const r = c.result || {};
   const saved = c.file_count ? await get(`/api/candidates/${c.id}/files`) : [];
   let pending = []; // files picked but not uploaded yet
-  panel.innerHTML = html`<h2>${c.result ? 'Edit pre-test result' : 'Record pre-test result'}</h2>
+  panel.innerHTML = html`<h2>${c.result ? 'Edit demo result' : 'Record demo result'}</h2>
     <p class="muted small">Lead ${c.lead_id} · Sales rep ${c.sales_rep_name} · Pre-test teacher ${c.teacher_name}</p>
     <form id="res-form" novalidate>
       <fieldset><legend>Recommended course *</legend>

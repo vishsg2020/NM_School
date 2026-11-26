@@ -28,6 +28,10 @@
   # Optional: Supabase's root certificate for verified TLS (see README). Ignored if the file is absent.
   included_files = ["db/ca.crt"]
 
+# Onboarding alerts (PT-03): every 15 minutes, also when nobody has the app open.
+[functions."onboarding-alerts"]
+  schedule = "*/15 * * * *"
+
 # API → function. Express keeps seeing /api/... paths.
 [[redirects]]
   from = "/api/*"

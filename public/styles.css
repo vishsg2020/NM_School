@@ -550,3 +550,14 @@ body[data-ro] .main [data-act]:not([data-act="share"]), body[data-ro] .drawer-fo
 .access-grid .locked { font-weight: 600; color: var(--green); }
 .access-wrap { overflow-x: auto; }
 .access-grid th .sub { display: block; font-weight: 400; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+/* PT-03 Student Onboarding */
+.tagp { display: inline-block; font-size: 12px; border-radius: 10px; padding: 2px 8px; background: #EEF1EF; white-space: nowrap; }
+.tagp-demo { background: #E7F1FB; color: #24507A; } .tagp-direct { background: #F3E8FF; color: #5B2A86; } .tagp-group { background: #FFF3D6; color: #7A5300; }
+.urg { border-left: 5px solid; border-radius: 8px; padding: 10px 12px; margin: 8px 0; background: var(--card, #fff); box-shadow: 0 0 0 1px var(--line); }
+.urg-green { border-left-color: #3E9B3A; } .urg-amber { border-left-color: #E0A21B; background: #FFF9EC; } .urg-red { border-left-color: #C0392B; background: #FDF1EF; }
+.urg-top { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.urg-red .urg-left { color: #C0392B; font-weight: 600; } .urg-amber .urg-left { color: #8A5A00; font-weight: 600; }
+.urg-acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.attention-box { margin-bottom: 16px; }
+.urg-text-red { color: #C0392B; font-weight: 600; } .urg-text-amber { color: #8A5A00; font-weight: 600; }
+.seg-wrap { display: flex; flex-wrap: wrap; }

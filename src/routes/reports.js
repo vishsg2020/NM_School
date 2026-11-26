@@ -32,6 +32,7 @@ module.exports = (app, { db , access }) => {
         renewals_month: `SELECT COUNT(*) n FROM enrollments WHERE renewal_of IS NOT NULL AND substr(admission_date,1,7) = @month`,
         finishing_soon: `SELECT COUNT(*) n FROM enrollments x WHERE x.status = 'Active' AND x.total_classes - x.completed_classes <= 3
           AND NOT EXISTS (SELECT 1 FROM enrollments y WHERE y.renewal_of = x.id)`,
+        onboarding_attention: `SELECT COUNT(*) n FROM candidates c LEFT JOIN students s ON s.candidate_id = c.id WHERE c.onboarding IN ('demo','direct') AND c.arranged_at IS NULL AND s.id IS NULL AND c.status NOT IN ('Cancelled','Completed','Needs Review')`,
         awaiting_setup: `SELECT COUNT(*) n FROM students s JOIN pretest_results pr ON pr.candidate_id = s.candidate_id
           AND pr.admission_status='Confirmed' WHERE NOT EXISTS (SELECT 1 FROM enrollments e WHERE e.student_id = s.id)`,
         scheduled_pretests: `SELECT COUNT(*) n FROM candidates WHERE status = 'Scheduled'`,

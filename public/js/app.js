@@ -17,8 +17,8 @@ const app = document.getElementById('app');
 // Each menu item belongs to an access area (Settings → Roles & access); admin: true = Admin only.
 const NAV = [
   { group: null, items: [{ path: 'dashboard', label: 'Dashboard', area: 'dashboard' }] },
-  { group: 'Pre-tests', items: [
-    { path: 'pretests', label: 'Pre-Test Queue', area: 'pretests' },
+  { group: 'Onboarding', items: [
+    { path: 'pretests', label: 'Student Onboarding', area: 'pretests', badge: 'onboarding_attention' },
     { path: 'calls', label: 'Calls', area: 'calls' },
   ] },
   { group: 'Students', items: [
@@ -64,7 +64,7 @@ const ROUTES = {
 };
 
 function renderLogin(message) {
-  document.title = 'Sign in · Nalla Malayalam';
+  document.title = 'Sign in · Nalla Malayalam Language Academy';
   app.innerHTML = html`<div class="login-wrap">
     <div class="login-art">
       <img class="login-logo" src="img/logo-white.png" alt="" width="640" height="784">
@@ -106,7 +106,7 @@ function renderShell() {
       <nav class="side" id="side" aria-label="Main">
         <a class="brand" href="#/dashboard" aria-label="Nalla Malayalam, go to dashboard">
           <img class="brand-logo" src="img/logo-green.png" alt="" width="480" height="588">
-          <span class="brand-sub">School operations</span></a>
+          <span class="brand-sub">Nalla Malayalam Language Academy</span></a>
         <div class="side-bell"><button type="button" class="bell" data-bell aria-label="Notifications"><span aria-hidden="true">🔔</span><span class="bell-label">Notifications</span><span class="bell-n hidden" data-bell-count></span></button></div>
         <ul class="nav">${nav}</ul>
         <div class="side-foot">
@@ -131,8 +131,10 @@ export async function refreshBadges() {
   if (!canView('admissions') || !canView('dashboard')) return;
   try {
     const d = await get('/api/dashboard');
-    const n = d.metrics.awaiting_setup;
-    document.querySelectorAll('[data-badge="awaiting_setup"]').forEach(b => { b.textContent = n; b.classList.toggle('hidden', !n); b.setAttribute('aria-label', `${n} awaiting setup`); });
+    for (const [key, words] of [['awaiting_setup', 'awaiting setup'], ['onboarding_attention', 'need attention']]) {
+      const n = d.metrics[key] || 0;
+      document.querySelectorAll(`[data-badge="${key}"]`).forEach(b => { b.textContent = n; b.classList.toggle('hidden', !n); b.setAttribute('aria-label', `${n} ${words}`); });
+    }
   } catch { /* badge is optional */ }
 }
 

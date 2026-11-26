@@ -8,9 +8,9 @@ import { candidateForm, historyList, toBase64 } from './pretests.js';
 import { waNumber } from './admissions.js';
 import { barList } from '../charts.js';
 
-const TABS = [['later', 'Call later'], ['reconnect', 'Reconnect'], ['interested', 'Interested'], ['pretest', 'Pre-test booked'], ['all', 'All leads']];
+const TABS = [['later', 'Call later'], ['reconnect', 'Reconnect'], ['interested', 'Interested'], ['pretest', 'Demo / admission'], ['all', 'All leads']];
 const KEYS = ['q', 'category', 'response', 'rep', 'from', 'to', 'status', 'due', 'created_month'];
-const RESP_TONE = { 'Call Later': 'amber', 'Not Available': 'amber', 'Pre Test Booked': 'green', 'Not Interested': 'red', Interested: 'blue', 'Interested – Price Issue': 'blue', 'Sent More Info': 'blue' };
+const RESP_TONE = { 'Call Later': 'amber', 'Not Available': 'amber', 'Demo requested': 'green', 'Direct admission': 'green', 'Group demo suggested': 'amber', 'Not Interested': 'red', Interested: 'blue', 'Interested – Price Issue': 'blue', 'Sent More Info': 'blue' };
 let optionsCache = null;
 const loadOptions = async () => (optionsCache = await get('/api/call-options')); // fresh each time (Settings can change them)
 const respPill = r => (r ? `<span class="pill ${RESP_TONE[r] || ''}">${esc(r)}</span>` : '<span class="muted">No calls yet</span>');
@@ -103,15 +103,14 @@ export async function callForm(lead, after) {
   const key = uid(); const isMgr = can('manager');
   let current = lead;
   drawer({
-    title: lead ? `Log a call: ${lead.name || lead.lead_code}` : 'Log a call',
+    title: lead ? `Log a call: ${lead.name || lead.lead_code}` : 'Log a call · Initial counselling',
     body: html`<form id="call-form" novalidate>
       ${raw(lead ? html`<p class="muted small">${lead.lead_code} · ${lead.phone} · ${lead.calls} earlier call${lead.calls === 1 ? '' : 's'}${raw(lead.last_response ? ` · last: ${esc(lead.last_response)}` : '')}</p>`
         : html`<div class="field"><label for="cl-phone">Phone number *</label><input id="cl-phone" name="phone" type="tel" maxlength="30" autocomplete="off" placeholder="+91 98470 00000"></div>
         <div id="cl-found" aria-live="polite"></div>`)}
-      <div class="grid3">
+      <div class="grid2">
         <div class="field"><label for="cl-name">Name</label><input id="cl-name" name="name" maxlength="100" value="${lead?.name}"></div>
         <div class="field"><label for="cl-loc">Location</label><input id="cl-loc" name="location" maxlength="100" value="${lead?.location}"></div>
-        <div class="field"><label for="cl-cat">Category *</label><select id="cl-cat" name="category">${raw(options(opts.categories, lead?.category || '', 'Select'))}</select></div>
       </div>
       <div class="grid3">
         <div class="field"><label for="cl-age">Student age</label><input id="cl-age" name="age" type="number" min="1" max="120" value="${lead?.age}"></div>
@@ -122,7 +121,7 @@ export async function callForm(lead, after) {
       <fieldset><legend>Response *</legend><div class="resp-chips">${raw(opts.responses.map((r, i) =>
         `<label class="chip"><input type="radio" name="response" value="${esc(r)}" id="cl-r${i}"><span>${esc(r)}</span></label>`).join(''))}</div></fieldset>
       <div class="grid2 hidden" id="cl-later">
-        <div class="field"><label for="cl-cbd">Call back on *</label><input id="cl-cbd" name="callback_date" type="date" value="${addDays(todayLocal(), 1)}"></div>
+        <div class="field"><label for="cl-cbd" id="cl-cbd-l">Call back on *</label><input id="cl-cbd" name="callback_date" type="date" value="${addDays(todayLocal(), 1)}"></div>
         <div class="field"><label for="cl-cbt">Time (IST)</label><input id="cl-cbt" name="callback_time" type="time"></div>
       </div>
       <p class="small muted hidden" id="cl-hint"></p>
@@ -134,13 +133,17 @@ export async function callForm(lead, after) {
       const hints = {
         'Not Available': 'Goes to Reconnect, to try again.',
         'Not Interested': 'Closes the lead (Closed Lost). A later call reopens it.',
-        'Pre Test Booked': 'After saving, the Add pre-test candidate form opens with these details.',
+        'Demo requested': 'After saving, Add candidate opens with these details (Demo requested).',
+        'Direct admission': 'After saving, Add candidate opens with these details (Direct admission).',
+        'Group demo suggested': 'The lead goes on the call list for the inform-by date.',
       };
       const syncResp = () => {
         const r = form.querySelector('[name=response]:checked')?.value;
-        $('#cl-later').classList.toggle('hidden', r !== 'Call Later');
+        $('#cl-later').classList.toggle('hidden', r !== 'Call Later' && r !== 'Group demo suggested');
+        $('#cl-cbd-l').textContent = r === 'Group demo suggested' ? 'Inform family by *' : 'Call back on *';
+        $('#cl-cbt').closest('.field').classList.toggle('hidden', r === 'Group demo suggested');
         $('#cl-hint').textContent = hints[r] || ''; $('#cl-hint').classList.toggle('hidden', !hints[r]);
-        d.querySelector('#cl-save').textContent = r === 'Pre Test Booked' && !current?.candidate_id ? 'Save call & add pre-test candidate' : 'Save call';
+        d.querySelector('#cl-save').textContent = opts.to_candidate[r] && !current?.candidate_id ? 'Save call & add candidate' : 'Save call';
       };
       form.querySelectorAll('[name=response]').forEach(x => x.addEventListener('change', syncResp));
       // Known number? Show the lead and fill in empty fields.
@@ -157,7 +160,7 @@ export async function callForm(lead, after) {
             const l = r.lead;
             box.innerHTML = `<div class="found"><b>Known number · ${esc(l.lead_code)}${l.name ? ' · ' + esc(l.name) : ''}</b><br>${l.calls} earlier call${l.calls === 1 ? '' : 's'}${l.last_response ? ` · last: ${esc(l.last_response)} on ${esc(when(l.last_called_at, l.last_source))}` : ''} · ${l.rep_name ? 'assigned to ' + esc(l.rep_name) : 'unassigned'} · <a href="#/lead/${l.id}">View history</a></div>`;
             for (const [k, sel] of [['name', '#cl-name'], ['location', '#cl-loc'], ['age', '#cl-age']]) if (!$(sel).value && l[k] != null) $(sel).value = l[k];
-            if (!$('#cl-cat').value) $('#cl-cat').value = l.category; if (!$('#cl-gender').value && l.gender) $('#cl-gender').value = l.gender;
+            if (!$('#cl-gender').value && l.gender) $('#cl-gender').value = l.gender;
             d.querySelector('#cl-rep-f')?.classList.add('hidden');
           } else {
             box.innerHTML = r.other_rep ? `<div class="notice warn">This number is a lead of <b>${esc(r.other_rep)}</b>. Ask the Manager to reassign it.</div>` : '<p class="small muted">New number: a lead is created when you save.</p>';
@@ -168,16 +171,15 @@ export async function callForm(lead, after) {
       });
       onSubmit(form, async v => {
         if (!v.response) throw new Error('Choose the response');
-        if (!lead && !current && !v.category) throw Object.assign(new Error('Choose a category'), { data: { field: 'Category *' } });
         const body = { ...v, idempotency_key: key };
         if (current) { body.lead_id = current.id; delete body.phone; }
         if (!body.age) delete body.age;
         const saved = await api('POST', '/api/calls', body);
         close(); toast('Call saved');
-        if (v.response === 'Pre Test Booked' && !saved.candidate_id) {
+        if (opts.to_candidate[v.response] && !saved.candidate_id) {
           const [first, ...rest] = (saved.name || '').split(' ');
-          candidateForm(null, () => { toast('Pre-test candidate added and linked to the lead'); after && after(); }, {
-            prefill: { first_name: first, last_name: rest.join(' '), phone: saved.phone, age: saved.age, location: saved.location,
+          candidateForm(null, () => { toast('Candidate added and linked to the lead'); after && after(); }, {
+            prefill: { onboarding: opts.to_candidate[v.response], first_name: first, last_name: rest.join(' '), phone: saved.phone, age: saved.age, location: saved.location,
               gender: ['Male', 'Female'].includes(saved.gender) ? saved.gender : '', sales_rep_id: saved.assigned_rep_id, notes: v.notes },
             callLead: saved.id,
           });
@@ -198,7 +200,7 @@ export async function renderLead(page, { id }) {
       <div class="sub">${l.phone} · ${l.category}${raw(l.location ? ' · ' + esc(l.location) : '')}${raw(l.age ? ' · age ' + l.age : '')} · ${l.rep_name || 'Unassigned'} · ${raw(statusPill(l.status))}</div></div>
     <div class="actions"><button class="btn primary" type="button" id="ld-call">Log call</button>
       <a class="btn" target="_blank" rel="noopener" href="${waLink(l)}">WhatsApp</a>
-      ${raw(l.candidate_id ? `<a class="btn" href="#/candidate/${l.candidate_id}">Pre-test ${esc(l.candidate_code)}</a>` : '<button class="btn" type="button" id="ld-cand">Add pre-test candidate</button>')}
+      ${raw(l.candidate_id ? `<a class="btn" href="#/candidate/${l.candidate_id}">Candidate ${esc(l.candidate_code)}</a>` : '<button class="btn" type="button" id="ld-cand">Add candidate</button>')}
       ${raw(l.student_id ? `<a class="btn" href="#/student/${l.student_id}">Student</a>` : '')}
       <button class="btn" type="button" id="ld-edit">${isMgr ? 'Edit / reassign' : 'Edit details'}</button></div></div>
     <section class="panel"><h2>Call history <span class="qcount">${l.calls.length}</span></h2>
@@ -248,7 +250,7 @@ async function summary(body, query) {
     <div class="kpis top-gap">
       <a class="kpi" href="#/calls?tab=all&created_month=${month}"><span class="l">New leads</span><span class="v">${t.new_leads}</span><span class="s">${s.byCategory.slice(0, 2).map(c => `${c.label} ${c.n}`).join(' · ')}</span></a>
       <div class="kpi"><span class="l">Calls logged</span><span class="v">${t.calls}</span><span class="s">by ${t.callers} ${t.callers === 1 ? 'person' : 'people'}</span></div>
-      <a class="kpi" href="#/calls?tab=pretest"><span class="l">Pre-tests booked</span><span class="v">${t.pretests_booked}</span><span class="s">from calls this month</span></a>
+      <a class="kpi" href="#/calls?tab=pretest"><span class="l">Demos and direct admissions</span><span class="v">${t.pretests_booked}</span><span class="s">from calls this month</span></a>
       <a class="kpi" href="#/students?status=enrolled&admitted_from=${month}-01&admitted_to=${end}"><span class="l">Admitted</span><span class="v">${t.admissions}</span><span class="s">conversion ${pct(t.conversion)}</span></a>
     </div>
     <section class="panel"><div class="row"><h2>Sales reps · ${fmtMonth(month)}</h2><span class="spacer"></span><button class="btn small" type="button" id="cs-copy">Copy last month's targets</button></div>
@@ -256,7 +258,7 @@ async function summary(body, query) {
         { label: 'Sales rep', cell: r => esc(r.name) + (r.active ? '' : '<span class="sub">inactive</span>') },
         { label: 'New leads', cls: 'num', cell: r => `<a href="#/calls?tab=all&created_month=${month}&rep=${r.id}">${r.new_leads}</a>` },
         { label: 'Calls', cls: 'num', cell: r => esc(r.calls) },
-        { label: 'Pre-tests', cls: 'num', cell: r => esc(r.pretests_booked) },
+        { label: 'Demos / admissions', cls: 'num', cell: r => esc(r.pretests_booked) },
         { label: 'Admitted', cls: 'num', cell: r => `<a href="#/students?status=enrolled&admitted_from=${month}-01&admitted_to=${end}&sales_rep=${r.id}">${r.admissions}</a>` },
         { label: 'Conversion', cls: 'num', cell: r => esc(pct(r.conversion)) },
         { label: 'Fees collected', cls: 'num', cell: r => `<a href="#/payments?status=Paid&date_from=${month}-01&date_to=${end}&sales_rep=${r.id}">${esc(inr(r.fees_collected))}</a>`

@@ -64,7 +64,7 @@ async function renderGeneral(page, { query }) {
     </section>
 
     <section class="panel"><h2>Call options (tele team)</h2>
-      <p class="small muted">The choices in “Log a call”, one per line. Not Available, Call Later, Pre Test Booked and Not Interested are always kept because they drive the call queues.</p>
+      <p class="small muted">The choices in “Log a call”, one per line. Not Available, Call Later, Demo requested, Direct admission, Group demo suggested and Not Interested are always kept because they drive the call queues.</p>
       <form id="co-form" novalidate><div class="grid2">
         <div class="field"><label for="co-c">Categories</label><textarea id="co-c" name="categories" rows="6">${co.categories.join('\n')}</textarea></div>
         <div class="field"><label for="co-r">Responses</label><textarea id="co-r" name="responses" rows="9">${co.responses.join('\n')}</textarea></div>

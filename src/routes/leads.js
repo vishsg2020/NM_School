@@ -11,9 +11,13 @@ const {
 // Options from the sheet's Config tab. The four responses with special handling are always kept.
 const DEFAULT_OPTIONS = {
   categories: ['NM', 'KVS', 'Online Course', 'Other'],
-  responses: ['Connected', 'Not Available', 'Call Later', 'Interested', 'Interested – Price Issue', 'Pre Test Booked', 'Sent More Info', 'Not Interested'],
+  responses: ['Connected', 'Not Available', 'Call Later', 'Interested', 'Interested – Price Issue', 'Sent More Info', 'Not Interested',
+    'Demo requested', 'Direct admission', 'Group demo suggested'],
 };
-const SPECIAL = ['Not Available', 'Call Later', 'Pre Test Booked', 'Not Interested'];
+// PT-03: "Demo requested" and "Direct admission" open Add candidate; "Group demo suggested" needs an inform-by date.
+const SPECIAL = ['Not Available', 'Call Later', 'Demo requested', 'Direct admission', 'Group demo suggested', 'Not Interested'];
+const TO_CANDIDATE = { 'Demo requested': 'demo', 'Direct admission': 'direct' };
+const DEFAULT_CATEGORY = 'Online Course'; // the category is no longer asked: every lead is the online course
 const INTERESTED = ['Interested', 'Interested – Price Issue', 'Sent More Info'];
 const ACTIONS = ['Called', 'No Action'];
 const GENDERS = ['Male', 'Female', 'Other'];
@@ -23,9 +27,11 @@ async function callOptions(db) {
   const r = await db.get(`SELECT value FROM app_settings WHERE key = 'call_options'`);
   let saved = {}; try { saved = r && r.value ? JSON.parse(r.value) : {}; } catch { saved = {}; }
   const categories = Array.isArray(saved.categories) && saved.categories.length ? saved.categories : DEFAULT_OPTIONS.categories;
-  const responses = Array.isArray(saved.responses) && saved.responses.length ? saved.responses : DEFAULT_OPTIONS.responses;
+  const responses = (Array.isArray(saved.responses) && saved.responses.length ? saved.responses : DEFAULT_OPTIONS.responses)
+    .map(r => (r === 'Pre Test Booked' ? 'Demo requested' : r)).filter((r, i, a) => a.indexOf(r) === i);
+  if (!categories.includes(DEFAULT_CATEGORY)) categories.push(DEFAULT_CATEGORY);
   for (const s of SPECIAL) if (!responses.includes(s)) responses.push(s);
-  return { categories, responses, actions: ACTIONS, genders: GENDERS, special: SPECIAL };
+  return { categories, responses, actions: ACTIONS, genders: GENDERS, special: SPECIAL, to_candidate: TO_CANDIDATE };
 }
 
 // Derived per lead: latest call, number of calls and status (Closed Won when the linked student is admitted).
@@ -44,10 +50,10 @@ const LEAD_SELECT = `
 const WRAP = sql => `SELECT * FROM (${sql}) v`;
 const OPEN = `v.status = 'Open'`;
 const TAB_WHERE = {
-  later: `${OPEN} AND v.last_response = 'Call Later'`,
+  later: `${OPEN} AND v.last_response IN ('Call Later', 'Group demo suggested')`,
   reconnect: `${OPEN} AND v.last_response = 'Not Available'`,
   interested: `${OPEN} AND v.last_response IN ('Interested', 'Interested – Price Issue', 'Sent More Info')`,
-  pretest: `(v.last_response = 'Pre Test Booked' OR v.candidate_id IS NOT NULL)`,
+  pretest: `(v.last_response IN ('Demo requested', 'Direct admission', 'Group demo suggested') OR v.candidate_id IS NOT NULL)`,
   all: 'TRUE',
 };
 const TAB_ORDER = {
@@ -151,9 +157,10 @@ module.exports = (app, { db , access }) => {
       notes: str(b.notes, { name: 'Notes', max: 2000 }),
       callback_at: null,
     };
-    if (call.response === 'Call Later') {
-      const d = str(b.callback_date, { required: true, name: 'Call back on', max: 10 });
-      if (!isValidDate(d)) throw bad('Call-back date is not valid', { field: 'Call back on' });
+    if (call.response === 'Call Later' || call.response === 'Group demo suggested') {
+      const label = call.response === 'Call Later' ? 'Call back on' : 'Inform family by';
+      const d = str(b.callback_date, { required: true, name: label, max: 10 });
+      if (!isValidDate(d)) throw bad(`${label}: the date is not valid`, { field: label });
       const tm = str(b.callback_time, { name: 'Time', max: 5 });
       if (tm && !isValidTime(tm)) throw bad('Call-back time is not valid', { field: 'Time (IST)' });
       call.callback_at = tm ? `${d}T${tm}` : d;
@@ -179,7 +186,7 @@ module.exports = (app, { db , access }) => {
         throw conflict(`This number is already a lead of ${rep ? rep.name : 'another rep'}. Ask the Manager to reassign it.`, { field: 'Phone number' });
       }
       if (!lead) {
-        if (!details.category) throw bad('Choose a category', { field: 'Category' });
+        if (!details.category) details.category = DEFAULT_CATEGORY;
         let rep = isMgr(req.user) ? (b.assigned_rep_id ? int(b.assigned_rep_id, { min: 1, name: 'Assigned rep' }) : null) : req.user.id;
         if (rep) await validRep(rep);
         lead = { phone, phone_norm: normPhone(phone), assigned_rep_id: rep, ...details, isNew: true };
@@ -252,7 +259,7 @@ module.exports = (app, { db , access }) => {
     const rows = await db.all(`SELECT u.id, u.name, u.role, u.active,
         (SELECT COUNT(*) FROM leads l WHERE l.assigned_rep_id = u.id AND substr(${istDay('l.created_at')},1,7) = @m) AS new_leads,
         (SELECT COUNT(*) FROM lead_calls c WHERE c.rep_id = u.id AND substr(${istDay('c.called_at')},1,7) = @m) AS calls,
-        (SELECT COUNT(*) FROM lead_calls c WHERE c.rep_id = u.id AND c.response = 'Pre Test Booked' AND substr(${istDay('c.called_at')},1,7) = @m) AS pretests_booked,
+        (SELECT COUNT(*) FROM lead_calls c WHERE c.rep_id = u.id AND c.response IN ('Demo requested', 'Direct admission') AND substr(${istDay('c.called_at')},1,7) = @m) AS pretests_booked,
         (SELECT COUNT(*) FROM enrollments e WHERE e.sales_rep_id = u.id AND e.renewal_of IS NULL AND substr(e.admission_date,1,7) = @m) AS admissions,
         (SELECT COALESCE(SUM(p.amount),0) FROM payments p JOIN enrollments e ON e.id = p.enrollment_id WHERE e.sales_rep_id = u.id AND p.status = 'Paid' AND substr(p.date,1,7) = @m) AS fees_collected,
         (SELECT COUNT(*) FROM (${LEAD_SELECT}) v WHERE v.assigned_rep_id = u.id AND ${TAB_WHERE.later}
@@ -285,7 +292,7 @@ module.exports = (app, { db , access }) => {
         (SELECT COUNT(*) FROM leads l WHERE substr(${istDay('l.created_at')},1,7) = @m) AS new_leads,
         (SELECT COUNT(*) FROM lead_calls c WHERE substr(${istDay('c.called_at')},1,7) = @m) AS calls,
         (SELECT COUNT(DISTINCT c.rep_id) FROM lead_calls c WHERE substr(${istDay('c.called_at')},1,7) = @m) AS callers,
-        (SELECT COUNT(*) FROM lead_calls c WHERE c.response = 'Pre Test Booked' AND substr(${istDay('c.called_at')},1,7) = @m) AS pretests_booked,
+        (SELECT COUNT(*) FROM lead_calls c WHERE c.response IN ('Demo requested', 'Direct admission') AND substr(${istDay('c.called_at')},1,7) = @m) AS pretests_booked,
         (SELECT COUNT(*) FROM enrollments e WHERE e.renewal_of IS NULL AND substr(e.admission_date,1,7) = @m) AS admissions`, p);
     totals.conversion = totals.new_leads ? Math.round((totals.admissions / totals.new_leads) * 1000) / 10 : null;
     const byCategory = await db.all(`SELECT l.category AS label, COUNT(*) AS n FROM leads l WHERE substr(${istDay('l.created_at')},1,7) = @m GROUP BY 1 ORDER BY n DESC`, p);

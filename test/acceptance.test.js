@@ -1132,7 +1132,7 @@ test('Calls: tele team logs calls, queues, pre-test hand-off, visibility, summar
   // New number, Call Later needs a date
   let r = await S.post('/api/calls', { phone: '+91 98470 11111', name: 'Anitha', category: 'Online Course', response: 'Call Later' });
   assert.equal(r.status, 400); assert.match(r.data.error, /Call back/);
-  assert.equal((await S.post('/api/calls', { phone: '+91 98470 11111', response: 'Connected' })).status, 400); // category for a new lead
+  assert.equal((await S.post('/api/calls', { phone: '12', response: 'Connected' })).status, 400); // not a phone number
   const key = 'call-' + Date.now();
   r = await S.post('/api/calls', { phone: '+91 98470 11111', name: 'Anitha', location: 'Dubai', age: 8, gender: 'Female', category: 'Online Course',
     response: 'Call Later', callback_date: '2026-10-14', callback_time: '18:30', notes: 'Busy, call evening', idempotency_key: key });
@@ -1170,7 +1170,7 @@ test('Calls: tele team logs calls, queues, pre-test hand-off, visibility, summar
   assert.equal(r.status, 201); assert.equal(r.data.assigned_rep_id, null);
   const un = r.data;
   assert.ok((await S2.get('/api/leads?tab=all')).data.rows.some(x => x.id === un.id), 'unassigned leads are visible to all reps');
-  r = await S2.post('/api/calls', { lead_id: un.id, response: 'Pre Test Booked', notes: 'Saturday 4 PM' });
+  r = await S2.post('/api/calls', { lead_id: un.id, response: 'Demo requested', notes: 'Saturday 4 PM' });
   assert.equal(r.data.assigned_rep_id, (await M.get('/api/users')).data.find(u => u.email === 'megha@x.in').id);
   assert.equal((await S.get(`/api/leads/${un.id}`)).status, 404, 'now Megha’s lead');
   // Reassign: Manager only
@@ -1229,7 +1229,7 @@ test('Calls: tele team logs calls, queues, pre-test hand-off, visibility, summar
   // Options in Settings: the four special responses are always kept
   r = await M.put('/api/settings/call-options', { categories: 'NM\nKVS\nOnline Course\nOther\nSchool visit', responses: 'Connected\nInterested' });
   assert.equal(r.status, 200); assert.ok(r.data.categories.includes('School visit'));
-  for (const sp of ['Not Available', 'Call Later', 'Pre Test Booked', 'Not Interested']) assert.ok(r.data.responses.includes(sp));
+  for (const sp of ['Not Available', 'Call Later', 'Demo requested', 'Direct admission', 'Group demo suggested', 'Not Interested']) assert.ok(r.data.responses.includes(sp));
   assert.equal((await S.put('/api/settings/call-options', { categories: 'x', responses: 'y' })).status, 403);
   // A rep added by the import (inactive, no real email) can be given a login by the Manager
   const meghaId = (await M.get('/api/users')).data.find(u => u.email === 'megha@x.in').id;
@@ -1437,4 +1437,93 @@ test('Roles & access: Admin, Manager, Report Viewer and the access grid', async 
   r = await M.post('/api/users', { name: 'Second Admin', email: 'a2@x.in', password: pw, role: 'admin' });
   assert.equal((await M.patch(`/api/users/${r.data.id}`, { role: 'manager' })).status, 200);
   assert.equal((await M.patch(`/api/users/${mgrId}`, { active: false })).status, 200);
+});
+
+test('PT-03 Student Onboarding: processes, Needs attention, colours, alerts, steps, calls', async () => {
+  const at = iso => { process.env.NOW_OVERRIDE = iso; };
+  try {
+    at('2026-10-15T04:30:00Z'); // 10:00 IST
+    const base = { last_name: 'Onb', age: 30, phone: '+91 90000 7', sales_rep_id: salesId };
+    // Direct admission needs an admission date and time; Group demo an inform-by date
+    let r = await S.post('/api/candidates', { ...base, first_name: 'Dee', phone: base.phone + '0001', onboarding: 'direct' });
+    assert.equal(r.status, 400);
+    r = await S.post('/api/candidates', { ...base, first_name: 'Dee', phone: base.phone + '0001', onboarding: 'direct', target_at: '2026-10-15T18:00', address: 'Flat 4B, Dubai' });
+    assert.equal(r.status, 201, JSON.stringify(r.data)); const direct = r.data;
+    assert.equal(direct.status, 'Direct Admission'); assert.equal(direct.address, 'Flat 4B, Dubai'); assert.equal(direct.pretest_at, null);
+    // (the test clock is pinned; the record's creation time follows it)
+    const pin = async id => db.run(`UPDATE candidates SET created_at = '2026-10-15T04:30:00.000Z' WHERE id = ?`, [id]);
+    await pin(direct.id);
+    assert.equal((await S.get(`/api/candidates/${direct.id}`)).data.urgency.level, 'amber'); // 8 h to go: within 24 h
+    r = await S.post('/api/candidates', { ...base, first_name: 'Gee', phone: base.phone + '0002', onboarding: 'group' });
+    assert.equal(r.status, 400);
+    r = await S.post('/api/candidates', { ...base, first_name: 'Gee', phone: base.phone + '0002', onboarding: 'group', target_at: '2026-10-17' });
+    assert.equal(r.status, 201); const group = r.data;
+    assert.equal(group.status, 'Group Demo'); assert.equal(group.urgency, null, 'group demo is not urgent');
+    r = await S.post('/api/candidates', { ...base, first_name: 'Demo', phone: base.phone + '0003', onboarding: 'demo', pretest_at: '2026-10-20T10:00', time_confirmation: 'Confirmed' });
+    assert.equal(r.status, 201); const demo = r.data;
+    await pin(demo.id); await pin(group.id);
+    assert.equal(demo.status, 'Scheduled'); assert.equal((await S.get(`/api/candidates/${demo.id}`)).data.urgency.level, 'green');
+    assert.equal(demo.whatsapp_group_name, `NM · ${demo.lead_id} · Demo Onb`);
+
+    // Needs attention (Manager): direct + demo, not group
+    let list = (await M.get('/api/candidates?attention=1')).data;
+    assert.deepEqual(list.map(c => c.id).filter(id => [direct.id, group.id, demo.id].includes(id)).sort(), [direct.id, demo.id].sort());
+    // Process filter and phone-digit search
+    assert.ok((await S.get('/api/candidates?onboarding=group')).data.every(c => c.onboarding === 'group'));
+    assert.ok((await S.get('/api/candidates?q=900007000')).data.some(c => c.id === direct.id), 'number search');
+    assert.equal((await S.get('/api/candidates?sort=name')).status, 200);
+
+    // Colours with time: 1 h idle → amber; 2 h idle → red and alerted once (Admin + Manager)
+    at('2026-10-15T05:35:00Z');
+    assert.equal((await M.get(`/api/candidates/${direct.id}`)).data.urgency.level, 'amber');
+    const before = (await db.get(`SELECT COUNT(*) n FROM notifications WHERE kind = 'onboarding_urgent'`)).n;
+    at('2026-10-15T06:40:00Z');
+    list = (await M.get('/api/candidates?attention=1')).data; // also sends due alerts
+    const d1 = list.find(c => c.id === direct.id);
+    assert.equal(d1.urgency.level, 'red'); assert.match(d1.urgency.reason, /No action/);
+    assert.ok(d1.alerted_at, 'alerted');
+    assert.equal(list[0].urgency.level, 'red', 'most urgent first');
+    const sentNow = (await db.get(`SELECT COUNT(*) n FROM notifications WHERE kind = 'onboarding_urgent'`)).n - before;
+    const staff = (await db.get(`SELECT COUNT(*) n FROM users WHERE role IN ('admin','manager') AND active = 1`)).n;
+    assert.equal(sentNow, 2 * staff, 'direct and demo, to every Admin and Manager');
+    await M.get('/api/candidates?attention=1');
+    assert.equal((await db.get(`SELECT COUNT(*) n FROM notifications WHERE kind = 'onboarding_urgent'`)).n - before, sentNow, 'only once');
+
+    // Steps: only the Manager records teacher contacted / arranged; WhatsApp group by the sales rep too
+    assert.equal((await S.post(`/api/candidates/${demo.id}/step`, { step: 'teacher_contacted' })).status, 403);
+    r = await S.post(`/api/candidates/${demo.id}/step`, { step: 'whatsapp_group' });
+    assert.equal(r.status, 200); assert.ok(r.data.whatsapp_group_at);
+    r = await M.post(`/api/candidates/${demo.id}/step`, { step: 'teacher_contacted' });
+    assert.ok(r.data.teacher_contacted_at); assert.equal(r.data.urgency.level, 'green', 'acted; demo is 5 days away');
+    r = await M.post(`/api/candidates/${demo.id}/step`, { step: 'arranged' });
+    assert.equal(r.data.urgency, null, 'arranged: leaves Needs attention');
+    assert.ok(!(await M.get('/api/candidates?attention=1')).data.some(c => c.id === demo.id));
+    // Close to the date with no arrangement → red
+    at('2026-10-15T11:00:00Z'); // 16:30 IST, admission at 18:00
+    await M.post(`/api/candidates/${direct.id}/step`, { step: 'teacher_contacted' });
+    assert.match((await M.get(`/api/candidates/${direct.id}`)).data.urgency.reason, /Less than 2 hours/);
+
+    // Group demo: the sales rep is reminded on the inform-by date
+    process.env.TODAY_OVERRIDE = '2026-10-17';
+    await M.get('/api/candidates?attention=1');
+    assert.ok(await db.get(`SELECT 1 AS x FROM notifications WHERE kind = 'group_demo_due' AND user_id = ?`, [salesId]));
+    process.env.TODAY_OVERRIDE = '2026-10-15';
+
+    // Switching the process; cancelling a group demo
+    r = await S.patch(`/api/candidates/${group.id}`, { onboarding: 'demo', pretest_at: '2026-10-22T11:00', time_confirmation: 'Confirmed' });
+    assert.equal(r.status, 200, JSON.stringify(r.data)); assert.equal(r.data.status, 'Scheduled'); assert.equal(r.data.target_at, null);
+    r = await S.patch(`/api/candidates/${direct.id}`, { status: 'Cancelled' });
+    assert.equal(r.data.status, 'Cancelled'); assert.equal(r.data.urgency, null);
+    assert.equal((await S.patch(`/api/candidates/${demo.id}`, { whatsapp_link: 'chat.whatsapp.com/x' })).status, 400);
+    assert.equal((await S.patch(`/api/candidates/${demo.id}`, { whatsapp_link: 'https://chat.whatsapp.com/AbC' })).data.whatsapp_link, 'https://chat.whatsapp.com/AbC');
+
+    // Calls: no category needed; new responses; group demo needs an inform-by date
+    r = await S.post('/api/calls', { phone: '+91 98470 55555', name: 'Kiran', response: 'Direct admission' });
+    assert.equal(r.status, 201); assert.equal(r.data.category, 'Online Course');
+    assert.equal((await S.post('/api/calls', { phone: '+91 98470 55556', response: 'Group demo suggested' })).status, 400);
+    r = await S.post('/api/calls', { phone: '+91 98470 55556', response: 'Group demo suggested', callback_date: '2026-10-18' });
+    assert.equal(r.status, 201); assert.equal(r.data.callback_at, '2026-10-18');
+    const opts = (await S.get('/api/call-options')).data;
+    assert.ok(!opts.responses.includes('Pre Test Booked')); assert.equal(opts.to_candidate['Direct admission'], 'direct');
+  } finally { delete process.env.NOW_OVERRIDE; }
 });

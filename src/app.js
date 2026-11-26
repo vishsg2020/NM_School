@@ -41,6 +41,7 @@ function createApp(db) {
   });
 
   const access = createAccess(db);
+  app.locals.onboardingEmail = require('./email').emailHooks(db).onboardingAlert;
   const ctx = { db, auth, access };
   app.post('/api/login', async (req, res) => {
     const user = await auth.login(req, res, req.body.email, req.body.password);

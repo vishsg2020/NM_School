@@ -196,6 +196,33 @@ list already filtered ("Also filtered by … · Clear").
   student profile creates an **Extra** Pending payment per class, which then counts in reminders and totals.
   Teacher-cancelled classes never count against the student. Classes marked absent before this change count as "with notice".
 
+## Student Onboarding (PT-03)
+
+The Pre-Test Queue is now **Student Onboarding**. Every candidate follows one of three processes, chosen in **Add candidate**
+(or from the call response in **Log a call · Initial counselling**):
+
+| Process | Date asked | What happens |
+|---|---|---|
+| **Direct admission** | admission date and time | no demo; the first class is an evaluation so the teacher can plan the class count |
+| **Demo requested** | demo date and time (the former pre-test: teacher, Google Meet link, result) | as before |
+| **Group demo suggested** | inform family by (date) | not urgent; the sales rep gets a reminder on that date and the lead is on that day's call list |
+
+- **Needs attention** (Manager, top of the list): Direct admission and Demo requested until the Manager presses
+  **Demo arranged** / **First class arranged**. Buttons: Teacher contacted, Demo / First class arranged, WhatsApp group created
+  (each saved with who and when).
+- **Colours:** green → **amber** within 24 h of the date, or 1 h after it was added with no action → **red** after 2 h with
+  no action, or under 2 h to the date and not arranged. At red, every active Admin and Manager gets a bell notification
+  (and an email, if switched on), once per candidate. The check runs every 15 minutes as a Netlify scheduled function
+  (`netlify/functions/onboarding-alerts.js`) and also whenever the list is opened.
+- **WhatsApp groups:** WhatsApp does not let apps create groups for normal accounts, so each candidate page has
+  **Copy group name** ("NM · Lead ID · Name"), **Copy welcome message**, a place for the group invite link and a
+  "group created" tick (also a column in the list).
+- The list sorts by soonest date, newest, name or status, filters by process, and the search matches phone digits.
+- **Log a call:** the category is no longer asked (new leads are "Online Course"). "Pre Test Booked" is now
+  **Demo requested** (older calls were renamed); **Direct admission** and **Demo requested** open Add candidate with the
+  process chosen; **Group demo suggested** asks for the inform-by date.
+- The app's name is **Nalla Malayalam Language Academy**.
+
 ## Royalty, fee targets, and pausing or ending a course (ST-07)
 
 **Royalty (Manager).** Settings → Royalty sets the rate (a % of fees) and who it is paid to, from a chosen month. Earlier

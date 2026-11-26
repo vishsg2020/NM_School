@@ -3,13 +3,22 @@ const { audit, history } = require('../audit');
 const { isUniqueViolation } = require('../db');
 const google = require('../google');
 const { notify, fmtWhen } = require('../notify');
+const onboarding = require('../onboarding');
 const {
   bad, notFound, forbidden, conflict, str, int, oneOf, bool, isValidDateTime, isValidDate, normPhone, normName, idParam,
   addMinutes, weekdayOf, today, isValidTime, istDay,
 } = require('../util');
 
-const STATUSES = ['Scheduled', 'Time Required', 'Needs Review', 'Completed', 'Cancelled', 'Follow-up'];
-const SALES_STATUSES = ['Scheduled', 'Time Required', 'Follow-up', 'Cancelled'];
+const STATUSES = ['Scheduled', 'Time Required', 'Needs Review', 'Completed', 'Cancelled', 'Follow-up', 'Direct Admission', 'Group Demo'];
+const PROCESSES = ['demo', 'direct', 'group'];
+// Sort orders for the Student Onboarding list.
+const SORTS = {
+  soonest: `(COALESCE(c.pretest_at, c.target_at) IS NULL) DESC, COALESCE(c.pretest_at, c.target_at) ASC, c.id DESC`,
+  newest: 'c.created_at DESC, c.id DESC',
+  name: 'lower(c.student_name) ASC, c.id DESC',
+  status: 'c.status ASC, COALESCE(c.pretest_at, c.target_at) ASC, c.id DESC',
+};
+const SALES_STATUSES = ['Scheduled', 'Time Required', 'Follow-up', 'Cancelled', 'Direct Admission', 'Group Demo'];
 const CONFIRMATIONS = ['Not Confirmed', 'Confirmed', 'Reschedule Requested'];
 const COURSES = ['Starter', 'Reader', 'Writer', 'Malayalam Master'];
 const ADMISSION = ['Confirmed', 'Follow-up', 'Not Interested'];
@@ -29,12 +38,41 @@ const SELECT = `
          pr.followup_date, pr.followup_time, pr.followup_channel,
          (SELECT COUNT(*) FROM pretest_files f WHERE f.candidate_id = c.id AND f.kind = 'test_paper') AS file_count,
          s.id AS student_id, s.student_code,
+         tcu.name AS teacher_contacted_by_name, aru.name AS arranged_by_name, wgu.name AS whatsapp_group_by_name,
          (SELECT COUNT(*) FROM enrollments e WHERE e.student_id = s.id) AS enrollment_count
   FROM candidates c
   JOIN users r ON r.id = c.sales_rep_id
   LEFT JOIN teachers t ON t.id = c.pretest_teacher_id
   LEFT JOIN pretest_results pr ON pr.candidate_id = c.id
-  LEFT JOIN students s ON s.candidate_id = c.id`;
+  LEFT JOIN students s ON s.candidate_id = c.id
+  LEFT JOIN users tcu ON tcu.id = c.teacher_contacted_by
+  LEFT JOIN users aru ON aru.id = c.arranged_by
+  LEFT JOIN users wgu ON wgu.id = c.whatsapp_group_by`;
+const withUrgency = c => ({ ...c, urgency: onboarding.urgency(c), whatsapp_group_name: onboarding.groupName(c) });
+
+/** Onboarding process fields from a request (PT-03). Returns the fields that were sent. */
+function readOnboarding(b, c) {
+  if (b.onboarding !== undefined) c.onboarding = oneOf(b.onboarding, PROCESSES, { required: true, name: 'Student onboarding process' });
+  if (b.target_at !== undefined) c.target_at = str(b.target_at, { name: 'Date', max: 16 });
+  if (b.address !== undefined) c.address = str(b.address, { name: 'Address', max: 300 });
+  if (b.whatsapp_link !== undefined) {
+    c.whatsapp_link = str(b.whatsapp_link, { name: 'Group invite link', max: 300 });
+    if (c.whatsapp_link && !/^https:\/\/\S+$/.test(c.whatsapp_link)) throw bad('The group invite link should start with https://', { field: 'Group invite link (optional)' });
+  }
+  if (c.onboarding === 'direct') {
+    if (!c.target_at || !isValidDateTime(c.target_at)) throw bad('Choose the admission date and time', { field: 'Admission date *' });
+  } else if (c.onboarding === 'group') {
+    if (!c.target_at || !isValidDate(c.target_at)) throw bad('Choose the date to inform the family by', { field: 'Inform family by *' });
+  } else c.target_at = null;
+}
+/** Direct admission and Group demo have their own status; a demo's status follows its date. */
+function processStatus(c, before) {
+  if (c.status === 'Cancelled') return 'Cancelled';
+  if (c.onboarding === 'direct') return 'Direct Admission';
+  if (c.onboarding === 'group') return 'Group Demo';
+  if (before && before.onboarding !== 'demo') return c.pretest_at ? 'Scheduled' : 'Time Required';
+  return c.status;
+}
 
 // Teachers only see what they need to run the pre-test.
 function redactForTeacher(c) {
@@ -189,6 +227,8 @@ module.exports = (app, { db , access }) => {
     if (q.date_from && isValidDate(q.date_from)) { where.push('substr(c.pretest_at,1,10) >= @df'); p.df = q.date_from; }
     if (q.date_to && isValidDate(q.date_to)) { where.push('substr(c.pretest_at,1,10) <= @dt'); p.dt = q.date_to; }
     if (q.sales_rep && req.user.role !== 'teacher') { where.push('c.sales_rep_id = @rep'); p.rep = idParam(q.sales_rep); }
+    if (q.onboarding && PROCESSES.includes(q.onboarding)) { where.push('c.onboarding = @ob'); p.ob = q.onboarding; }
+    if (q.attention === '1') where.push(`c.onboarding IN ('demo','direct') AND c.arranged_at IS NULL AND s.id IS NULL AND c.status NOT IN ('Cancelled','Completed','Needs Review')`);
     if (q.result === 'none') where.push('pr.id IS NULL');
     if (q.followup === 'due') { where.push(`c.status = 'Follow-up' AND pr.admission_status = 'Follow-up' AND pr.followup_date <= @today`); p.today = today(); }
     if (q.review === 'pending') where.push('pr.id IS NOT NULL AND pr.reviewed_at IS NULL');
@@ -196,9 +236,12 @@ module.exports = (app, { db , access }) => {
     // Day the result was entered (IST); used by the dashboard's "Pre-tests by result" chart.
     if (q.result_from && isValidDate(q.result_from)) { where.push(`pr.id IS NOT NULL AND ${istDay('pr.submitted_at')} >= @rf`); p.rf = q.result_from; }
     if (q.result_to && isValidDate(q.result_to)) { where.push(`pr.id IS NOT NULL AND ${istDay('pr.submitted_at')} <= @rt`); p.rt = q.result_to; }
-    const sql = `${SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
-      ORDER BY (c.pretest_at IS NULL) DESC, c.pretest_at ASC, c.id DESC LIMIT 1000`;
-    let rows = await db.all(sql, p);
+    // Alerts that are due go out now too (the scheduled function also runs every 15 minutes).
+    if (req.user.role !== 'teacher') await onboarding.sendDueAlerts(db, { onAlert: app.locals.onboardingEmail }).catch(e => console.error('onboarding alerts', e.message));
+    const sort = SORTS[q.sort] || SORTS.soonest;
+    const sql = `${SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY ${sort} LIMIT 1000`;
+    let rows = (await db.all(sql, p)).map(withUrgency);
+    if (q.attention === '1') { const rank = { red: 0, amber: 1, green: 2 }; rows.sort((a, b) => rank[a.urgency?.level] - rank[b.urgency?.level] || String(a.urgency?.due_at || '9').localeCompare(String(b.urgency?.due_at || '9'))); }
     if (req.user.role === 'teacher') rows = rows.map(redactForTeacher);
     res.json(rows);
   });
@@ -209,7 +252,7 @@ module.exports = (app, { db , access }) => {
     const result = (await db.get(`SELECT pr.*, t.name AS teacher_name, u.name AS submitted_by_name, rv.name AS reviewed_by_name
       FROM pretest_results pr JOIN teachers t ON t.id = pr.teacher_id JOIN users u ON u.id = pr.submitted_by
       LEFT JOIN users rv ON rv.id = pr.reviewed_by WHERE pr.candidate_id = ?`, [c.id])) || null;
-    const out = req.user.role === 'teacher' ? redactForTeacher(c) : c;
+    const out = req.user.role === 'teacher' ? redactForTeacher(c) : withUrgency(c);
     res.json({ ...out, result, history: req.user.role === 'manager' ? await history(db, 'candidate', c.id) : undefined });
   });
 
@@ -231,8 +274,11 @@ module.exports = (app, { db , access }) => {
       time_confirmation: oneOf(b.time_confirmation || 'Not Confirmed', CONFIRMATIONS, { name: 'Time confirmation' }),
       pretest_teacher_id: null,
       notes: str(b.notes, { name: 'Notes', max: 2000 }),
+      onboarding: 'demo', target_at: null, address: null, whatsapp_link: null,
     };
     readPerson(b, c, { creating: true });
+    readOnboarding(b, c);
+    if (c.onboarding !== 'demo') { c.pretest_at = null; c.time_confirmation = 'Not Confirmed'; }
     checkPersonRules(c);
     if (c.pretest_at && !isValidDateTime(c.pretest_at)) throw bad('Pre-test date/time is not valid', { field: 'Pre-test date/time' });
     if (c.time_confirmation === 'Confirmed' && !c.pretest_at) throw bad('A confirmed pre-test needs a date and time', { field: 'Date' });
@@ -245,7 +291,7 @@ module.exports = (app, { db , access }) => {
     let status = b.status ? oneOf(b.status, ['Scheduled', 'Time Required', 'Follow-up'], { name: 'Status' }) : null;
     if (!status) status = c.pretest_at ? 'Scheduled' : 'Time Required';
     if (status === 'Scheduled' && !c.pretest_at) throw bad('A Scheduled pre-test needs a date and time', { field: 'Pre-test date/time' });
-    c.status = status;
+    c.status = processStatus({ ...c, status });
 
     const leadId = str(b.lead_id, { name: 'Lead ID', max: 30 });
     if (leadId) {
@@ -268,12 +314,13 @@ module.exports = (app, { db , access }) => {
         c.lead_id = leadId || (await nextLeadId(t));
         const r = await t.get(`INSERT INTO candidates (lead_id, student_name, first_name, last_name, gender, parent_name,
           parent_relationship, phone, phone_norm, student_phone, location, age,
-          sales_rep_id, pretest_at, time_confirmation, pretest_teacher_id, status, notes, idempotency_key, created_by)
+          sales_rep_id, pretest_at, time_confirmation, pretest_teacher_id, status, notes, idempotency_key, created_by,
+          onboarding, target_at, address, whatsapp_link)
           VALUES (@lead_id, @student_name, @first_name, @last_name, @gender, @parent_name,
           @parent_relationship, @phone, @phone_norm, @student_phone, @location, @age, @sales_rep_id, @pretest_at,
-          @time_confirmation, @pretest_teacher_id, @status, @notes, @key, @by) RETURNING id`, { ...c, key, by: req.user.id });
+          @time_confirmation, @pretest_teacher_id, @status, @notes, @key, @by, @onboarding, @target_at, @address, @whatsapp_link) RETURNING id`, { ...c, key, by: req.user.id });
         await audit(t, req.user, 'candidate', r.id, 'created', null, c);
-        // Started from a call lead ("Pre Test Booked"): link the lead so its call history stays with the candidate.
+        // Started from a call lead ("Demo requested" / "Direct admission"): link the lead so its call history stays with the candidate.
         if (b.call_lead_id) {
           const lead = await t.get('SELECT id, assigned_rep_id, candidate_id FROM leads WHERE id = ? FOR UPDATE', [idParam(b.call_lead_id)]);
           if (!lead || (req.user.role !== 'manager' && lead.assigned_rep_id && lead.assigned_rep_id !== req.user.id)) throw notFound('Lead');
@@ -289,7 +336,7 @@ module.exports = (app, { db , access }) => {
       throw e;
     }
     const meet = await syncMeet(db, null, await db.get('SELECT * FROM candidates WHERE id = ?', [id]));
-    res.status(201).json({ ...(await byId(id)), ...meet });
+    res.status(201).json({ ...withUrgency(await byId(id)), ...meet });
   });
 
   app.patch('/api/candidates/:id', perm('pretests'), async (req, res) => {
@@ -310,6 +357,13 @@ module.exports = (app, { db , access }) => {
       if (c.pretest_at && !isValidDateTime(c.pretest_at)) throw bad('Pre-test date/time is not valid', { field: 'Pre-test date/time' });
     }
     if (b.time_confirmation !== undefined) c.time_confirmation = oneOf(b.time_confirmation, CONFIRMATIONS, { required: true, name: 'Time confirmation' });
+    readOnboarding(b, c);
+    if (c.onboarding !== before.onboarding) {
+      if (await db.get('SELECT 1 AS x FROM pretest_results WHERE candidate_id = ?', [before.id])) throw bad('The demo result is already recorded; the process can no longer be changed');
+      if (c.onboarding !== 'demo') { c.pretest_at = null; c.time_confirmation = 'Not Confirmed'; c.pretest_teacher_id = null; }
+      c.arranged_at = null; c.arranged_by = null; c.alerted_at = null; c.reminded_at = null; // a new process starts again
+    }
+    if (c.onboarding === 'group' && c.target_at !== before.target_at) c.reminded_at = null;
     const hasResult = !!(await db.get('SELECT 1 AS x FROM pretest_results WHERE candidate_id = ?', [before.id]));
     if (b.pretest_teacher_id !== undefined) {
       if (!isMgr) throw forbidden();
@@ -325,6 +379,7 @@ module.exports = (app, { db , access }) => {
         throw bad('Only a Manager can change the status of an assessed pre-test');
       if (c.status === 'Completed' && !hasResult) throw bad('Status can be Completed only after the assessment is recorded');
     }
+    c.status = processStatus(c, before);
     if (c.status === 'Scheduled' && !c.pretest_at) throw bad('A Scheduled pre-test needs a date and time', { field: 'Pre-test date/time' });
 
     if ((c.phone_norm !== before.phone_norm || normName(c.student_name) !== normName(before.student_name)) && !bool(b.confirm_duplicate)) {
@@ -335,11 +390,31 @@ module.exports = (app, { db , access }) => {
       await t.run(`UPDATE candidates SET student_name=@student_name, first_name=@first_name, last_name=@last_name, gender=@gender,
         parent_name=@parent_name, parent_relationship=@parent_relationship, phone=@phone, phone_norm=@phone_norm,
         student_phone=@student_phone, location=@location, age=@age, sales_rep_id=@sales_rep_id, pretest_at=@pretest_at, time_confirmation=@time_confirmation,
-        pretest_teacher_id=@pretest_teacher_id, status=@status, notes=@notes, updated_at=now_iso() WHERE id=@id`, c);
+        pretest_teacher_id=@pretest_teacher_id, status=@status, notes=@notes, onboarding=@onboarding, target_at=@target_at,
+        address=@address, whatsapp_link=@whatsapp_link, arranged_at=@arranged_at, arranged_by=@arranged_by, alerted_at=@alerted_at,
+        reminded_at=@reminded_at, updated_at=now_iso() WHERE id=@id`, c);
       await audit(t, req.user, 'candidate', before.id, 'updated', before, c, str(b.reason, { max: 500 }));
     });
     const meet = await syncMeet(db, before, c);
-    res.json({ ...(await byId(before.id)), ...meet });
+    res.json({ ...withUrgency(await byId(before.id)), ...meet });
+  });
+
+  // Onboarding steps (PT-03). The Manager: Teacher contacted, Demo / First class arranged. The tele team too: WhatsApp group.
+  const STEPS = { teacher_contacted: ['teacher_contacted_at', 'teacher_contacted_by', 'Teacher contacted'],
+    arranged: ['arranged_at', 'arranged_by', 'Arranged'], whatsapp_group: ['whatsapp_group_at', 'whatsapp_group_by', 'WhatsApp group created'] };
+  app.post('/api/candidates/:id/step', perm('pretests'), async (req, res) => {
+    const step = oneOf(req.body.step, Object.keys(STEPS), { required: true, name: 'Step' });
+    if (step !== 'whatsapp_group' && req.user.role !== 'manager') throw forbidden('Only the Manager records this step');
+    const c = await db.get('SELECT * FROM candidates WHERE id = ?', [idParam(req.params.id)]);
+    if (!c || !canSee(req.user, c)) throw notFound('Candidate');
+    const [at, by, label] = STEPS[step]; const undo = bool(req.body.undo);
+    if (!undo && c[at]) return res.json(withUrgency(await byId(c.id))); // already done (double click)
+    if (step === 'arranged' && !undo && c.onboarding === 'demo' && !c.pretest_at) throw bad('Set the demo date and time first (Edit)');
+    await db.tx(async t => {
+      await t.run(`UPDATE candidates SET ${at} = ${undo ? 'NULL' : 'now_iso()'}, ${by} = ?, updated_at = now_iso() WHERE id = ?`, [undo ? null : req.user.id, c.id]);
+      await audit(t, req.user, 'candidate', c.id, undo ? `undo_${step}` : step, { [at]: c[at] }, { [at]: undo ? null : 'now' }, undo ? `Undo: ${label}` : label);
+    });
+    res.json(withUrgency(await byId(c.id)));
   });
 
   // Create the Meet link on demand (older candidates, or after connecting Google / fixing an error).
