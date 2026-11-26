@@ -101,7 +101,7 @@ export function openAdmission(s, after, { renew = null } = {}) {
       <fieldset><legend>Course</legend>
         <div class="grid3">
           <div class="field"><label for="a-course">Course *</label><select id="a-course" name="course">${raw(options(COURSES, COURSE_NEXT, 'Select'))}</select>
-            <div class="hint">${renew ? (renew.next_level ? `Teacher's recommendation: ${renew.next_level}` : 'No end-of-course report yet') : `Pre-test recommended: ${s.recommended_course}`}</div></div>
+            <div class="hint">${renew ? (renew.next_level ? `Teacher's recommendation: ${renew.next_level}` : 'No end-of-course report yet') : direct ? 'Direct admission: the evaluation class can change it.' : `Demo recommended: ${s.recommended_course}`}</div></div>
           <div class="field"><label for="a-mode">Class mode *</label><select id="a-mode" name="class_mode">${raw(options(MODES, renew ? renew.class_mode : '1:1'))}</select></div>
           <div class="field"><label for="a-teacher">Teaching teacher *</label><select id="a-teacher" name="teacher_id">${raw(teacherOptions(renew ? renew.teacher_id : '', { mode: renew ? renew.class_mode : '1:1' }))}</select>
             <div class="hint">${renew ? 'The same teacher is filled in; you can change it.' : 'Can differ from the demo teacher.'}</div></div>
@@ -277,7 +277,7 @@ export function openAdmission(s, after, { renew = null } = {}) {
       syncCard('Advance'); syncCard('Final'); suggest(); drawEnd(); drawSum(); checkSlot();
 
       onSubmit(form, async v => {
-        const missing = [...(renew ? [] : [['student_code', 'Student ID']]), ['course', 'Course'], ['teacher_id', 'Teaching teacher'], ['slot_time', 'Time (IST)'], ['start_date', 'Start date'], ['total_classes', 'Total classes'], ['total_fee', 'Total course fee'], ['Advance_amount', 'Advance amount'], ['Final_amount', 'Final amount']]
+        const missing = [...(renew || direct ? [] : [['student_code', 'Student ID']]), ['course', 'Course'], ['teacher_id', 'Teaching teacher'], ['slot_time', 'Time (IST)'], ['start_date', 'Start date'], ['total_classes', 'Total classes'], ['total_fee', 'Total course fee'], ['Advance_amount', 'Advance amount'], ['Final_amount', 'Final amount']]
           .filter(([k]) => v[k] === '' || v[k] === undefined).map(([, l]) => l);
         if (!slotDays().length) missing.push('Days');
         for (const st of ['Advance', 'Final']) if (v[st + '_status'] === 'Paid' && !v[st + '_method']) missing.push(`${st} method`);
@@ -316,8 +316,14 @@ export function openAdmission(s, after, { renew = null } = {}) {
         }
         close();
         toast('Admission saved: enrollment and payments created');
-        if (v.auto_schedule) await autoSchedule(saved, { days: slotDays(), time: v.slot_time, count: direct ? 1 : Number(v.total_classes) });
+        const plan = { days: slotDays(), time: v.slot_time, count: direct ? 1 : Number(v.total_classes) };
+        const booked = v.auto_schedule ? await autoSchedule(saved, plan) : true;
         after && after(saved);
+        // Something to look at (a clash or a warning): open the Schedule form, filled in, once the student page is showing.
+        if (!booked) setTimeout(async () => {
+          const { scheduleForm } = await import('./classes.js');
+          scheduleForm({ ...saved, slot_days: plan.days.join(','), slot_time: plan.time }, () => window.dispatchEvent(new Event('nm:rerender')));
+        }, 700);
       });
     },
   });
@@ -569,18 +575,14 @@ export function enrollmentForm(e, after) {
   });
 }
 
-/**
- * After admission: book the classes straight away (PT-03). Any clash or warning opens the usual Schedule form,
- * filled in, so the Manager can look and decide.
- */
+/** After admission: book the classes straight away (PT-03). Returns false when the Manager needs to look at warnings. */
 async function autoSchedule(e, { days, time, count }) {
-  const body = { enrollment_id: e.id, start_date: e.start_date, time, weekdays: days, count };
   try {
-    const r = await api('POST', '/api/classes', body);
+    const r = await api('POST', '/api/classes', { enrollment_id: e.id, start_date: e.start_date, time, weekdays: days, count });
     toast(count === 1 ? 'First (evaluation) class booked' : `${r.length} classes scheduled`);
+    return true;
   } catch (err) {
-    toast(`Classes not booked yet: ${err.message}`, 'error');
-    const { scheduleForm } = await import('./classes.js');
-    scheduleForm({ ...e, slot_days: days.join(','), slot_time: time }, () => window.dispatchEvent(new Event('nm:changed')));
+    toast(`Classes not booked yet: ${err.message}. Check them in the Schedule form.`);
+    return false;
   }
 }

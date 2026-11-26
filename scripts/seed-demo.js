@@ -95,6 +95,9 @@ const day = n => addMinutes(`${today()}T00:00`, n * 1440).slice(0, 10);
       await call('m', 'PATCH', `/api/classes/${cl.id}`, { status: 'Completed', attendance: 'Present', topics: 'Letters അ–ഈ', homework: 'Practice sheet' });
     }
   }
+  // Demo onboarding: the sample candidates count as already arranged, so the Manager's Needs attention list starts empty.
+  await db.run(`UPDATE candidates SET arranged_at = created_at, alerted_at = created_at`);
+  await db.run(`DELETE FROM notifications WHERE kind IN ('onboarding_urgent', 'group_demo_due')`);
   console.log(`Demo data written${devDb ? ' to ' + dir : ''}. Start it with: LOCAL_DB_DIR=${devDb ? dir : '<dir>'} npm start`);
   console.log(`Sign in with admin@demo.local / manager@demo.local / sales1@demo.local / teacher@demo.local / viewer@demo.local, password "${PW}".`);
   server.close(); await pool.end(); if (devDb) await devDb.stop();
