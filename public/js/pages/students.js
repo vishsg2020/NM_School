@@ -136,7 +136,10 @@ export async function renderProfile(page, { id }) {
       <dl class="facts">
         <dt>Teacher</dt><dd>${e.teacher_name}</dd>
         <dt>Preferred slot</dt><dd>${slotText(e)}${e.slot_time && familyLabel(e.slot_time, s.family_tz) ? ` (${familyLabel(e.slot_time, s.family_tz)})` : ''}</dd>
-        <dt>Classes held on</dt><dd>${e.platform || '—'}</dd>
+        <dt>Classes held on</dt><dd>${e.platform || '—'}${raw((e.platform || 'Google Meet') === 'Google Meet' ? (e.meet_link
+          ? `<div class="meet-course"><b>Class link</b> · same for every class${e.class_mode !== '1:1' ? ' (shared by the group)' : ''}<br><a href="${esc(e.meet_link)}" target="_blank" rel="noopener">${esc(e.meet_link)}</a>
+              <div class="row top-gap"><button class="btn small" type="button" data-act="meet-copy">Copy message for family</button>${isMgr ? '<button class="btn small" type="button" data-act="meet-new">New link</button>' : ''}</div></div>`
+          : isMgr && ['Active', 'Upcoming'].includes(e.status) ? ' <button class="btn small" type="button" data-act="meet-make">Create Meet link</button>' : '') : '')}</dd>
         ${raw(e.material_status ? `<dt>Study material</dt><dd>${pill(e.material_status === 'Sent' ? 'Sent' : 'To send', e.material_status === 'Sent' ? 'green' : 'amber').__raw}${e.material_ref ? ' · ' + esc(e.material_ref) : ''}${isMgr && e.material_status === 'Pending' ? ' <button class="btn small" type="button" data-act="material">Mark sent</button>' : ''}</dd>` : '')}
         <dt>Start date</dt><dd>${fmtDate(e.start_date)}</dd>
         ${raw(e.pause ? `<dt>Paused</dt><dd>Since ${esc(fmtDate(e.pause.paused_from))} · ${esc(e.pause.reason)}</dd>` : '')}
@@ -206,6 +209,10 @@ export async function renderProfile(page, { id }) {
       .then(ok => ok && api('POST', `/api/enrollments/${e.id}/start`, {}).then(() => { toast('Course started'); reload(); }).catch(err => toast(err.message, 'error')));
     if (act === 'charge') extraChargeForm(e, s, reload);
     if (act === 'makeup') scheduleForm({ ...e, student_name: s.student_name }, reload);
+    if (act === 'meet-copy') copyText(`Hi! ${s.student_name.split(' ')[0]}'s Malayalam class link (the same for every class): ${e.meet_link}${e.slot_time ? `\nClass time: ${slotText(e)}${familyLabel(e.slot_time, s.family_tz) ? ` (${familyLabel(e.slot_time, s.family_tz)})` : ''}` : ''}\n– Nalla Malayalam Language Academy`, 'Message copied — paste it in WhatsApp');
+    if (act === 'meet-make' || act === 'meet-new') {
+      api('POST', `/api/enrollments/${e.id}/meet`, { renew: act === 'meet-new' }).then(() => { toast(act === 'meet-new' ? 'New class link made' : 'Class link made'); reload(); }).catch(err => toast(err.message, 'error'));
+    }
     if (act === 'share') {
       api('POST', `/api/enrollments/${e.id}/share-link`, {}).then(r => copyText(
         `Hi! Here is ${s.student_name.split(' ')[0]}'s Malayalam class page with the teacher, the class calendar, the end date and our terms: ${location.origin}/s/${r.token}`,

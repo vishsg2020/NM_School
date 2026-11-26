@@ -1,4 +1,4 @@
-import { api, get, esc, html, raw, pill, table, drawer, onSubmit, options, toast, fmtTime, WEEKDAYS, confirmBox, ApiError } from '../core.js';
+import { api, get, esc, html, raw, pill, table, drawer, onSubmit, options, toast, fmtTime, WEEKDAYS, confirmBox, ApiError, canEdit } from '../core.js';
 import { shrinkImage, guessType, toBase64 } from './pretests.js';
 
 const LEVELS = ['Starter', 'Reader', 'Writer', 'Malayalam Master'];
@@ -32,7 +32,7 @@ export async function render(page) {
     { label: 'This month', cell: t => `${t.sessions_this_month} sessions${t.monthly_capacity != null ? ` of ${t.monthly_capacity}` : ''}<span class="sub">${t.active_enrollments} active students</span>` },
     { label: 'Login', cell: t => (t.login_email ? esc(t.login_email) : '<span class="muted">No login</span>') },
     { label: 'Status', cell: t => pill(t.active ? 'Active' : 'Inactive').__raw },
-    { label: 'Actions', cls: 'cell-actions', cell: t => `<button class="btn small" type="button" data-edit="${t.id}">Edit</button>` },
+    { label: 'Actions', cls: 'cell-actions', cell: t => `<button class="btn small" type="button" data-edit="${t.id}">Edit</button>${t.active && canEdit('leave') ? ` <a class="btn small" href="#/leave?add=${t.id}">Add leave</a>` : ''}` },
   ], rows, { empty: 'No teachers yet', emptyHint: ' Add teachers before assigning pre-tests or classes.' });
   const reload = () => { window.dispatchEvent(new Event('nm:changed')); render(page); };
   page.querySelector('#add-t').addEventListener('click', () => teacherForm(null, reload));

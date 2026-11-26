@@ -138,7 +138,16 @@ async function suggestTeachers(db, { days, time, format, course = null, date = n
   const ratings = Object.fromEntries((await db.all(`SELECT teacher_id, ROUND(AVG(rating)::numeric, 1)::float AS r, COUNT(*)::int AS n FROM feedback
     WHERE submitted_at IS NOT NULL AND rating IS NOT NULL GROUP BY teacher_id`)).map(r => [r.teacher_id, r]));
   const s = minutesOf(time); const out = [];
+  // One date (a demo): closed holidays and approved leave count too.
+  let onLeave = () => false;
+  if (date) {
+    const leave = require('./leave');
+    if ((await db.get(`SELECT 1 AS x FROM holiday_decisions WHERE date = ? AND decision = 'closed'`, [date]))) return [];
+    const rows = (await leave.leaveBetween(db, date, date)).filter(l => l.status === 'approved');
+    onLeave = t => rows.some(l => l.teacher_id === t.id && leave.covers(l, `${date}T${time}`));
+  }
   for (const t of model.teachers) {
+    if (onLeave(t)) continue;
     const states = days.map(wd => stateAt(model, t, wd, s, format));
     const freeDays = days.filter((_, i) => states[i] === 'free');
     const seatDays = days.filter((_, i) => states[i] && states[i].seat);
@@ -228,4 +237,4 @@ async function openSeats(db) {
     .sort((a, b) => a.time.localeCompare(b.time) || a.teacher_name.localeCompare(b.teacher_name));
 }
 
-module.exports = { DAY, DURATION, loadModel, stateAt, freeTimes, suggestTeachers, suggestedGroups, openSeats, waitingCandidates };
+module.exports = { DAY, DURATION, loadModel, stateAt, weeklyLoad, freeTimes, suggestTeachers, suggestedGroups, openSeats, waitingCandidates };

@@ -68,6 +68,12 @@
   to = "/stories.html"
   status = 200
 
+# Teacher leave: the family's choice page (substitute or move), PIN protected, no login (round 2).
+[[redirects]]
+  from = "/c/*"
+  to = "/leave.html"
+  status = 200
+
 # Single-page app: every other path loads the app shell.
 [[redirects]]
   from = "/*"

@@ -128,10 +128,36 @@ async function createMeeting(db, s, c, minutes) {
   if (!meetLinkOf(ev)) throw new Error('Google created the event but no Meet link yet. Try "Create meeting link" again in a minute.');
   return { meet_link: meetLinkOf(ev), meet_event_id: ev.id };
 }
+// ---------- Course (regular classes) meeting: one weekly recurring event, one Meet link for the whole course ----------
+const RDAY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+function courseEventBody(e, minutes) {
+  const days = (e.slot_days || '').split(',').filter(Boolean).map(d => RDAY[Number(d)]);
+  const start = `${e.start_date}T${e.slot_time}`;
+  const until = (e.end_date || e.start_date).replace(/-/g, '') + 'T235959Z';
+  return {
+    summary: `Nalla Malayalam class: ${e.title}`,
+    description: 'Malayalam classes with Nalla Malayalam Language Academy. The same Meet link is used for every class.',
+    start: { dateTime: `${start}:00`, timeZone: TZ }, end: { dateTime: `${addMinutes(start, minutes)}:00`, timeZone: TZ },
+    ...(days.length ? { recurrence: [`RRULE:FREQ=WEEKLY;BYDAY=${days.join(',')};UNTIL=${until}`] } : {}),
+  };
+}
+async function createCourseMeeting(db, s, e, minutes) {
+  let ev = await calendar(db, s, 'POST', `${CAL}?conferenceDataVersion=1&sendUpdates=none`, {
+    ...courseEventBody(e, minutes),
+    conferenceData: { createRequest: { requestId: crypto.randomUUID(), conferenceSolutionKey: { type: 'hangoutsMeet' } } },
+  });
+  for (let i = 0; i < 3 && !meetLinkOf(ev); i++) {
+    await new Promise(r => setTimeout(r, 700));
+    ev = await calendar(db, s, 'GET', `${CAL}/${encodeURIComponent(ev.id)}`);
+  }
+  if (!meetLinkOf(ev)) throw new Error('Google created the event but no Meet link yet. Try again in a minute.');
+  return { meet_link: meetLinkOf(ev), meet_event_id: ev.id };
+}
+
 const moveMeeting = (db, s, c, minutes) => calendar(db, s, 'PATCH', `${CAL}/${encodeURIComponent(c.meet_event_id)}?sendUpdates=none`, eventBody(c, minutes));
 const deleteMeeting = (db, s, eventId) => calendar(db, s, 'DELETE', `${CAL}/${encodeURIComponent(eventId)}?sendUpdates=none`);
 
 module.exports = {
   SCOPES, SUGGESTED_ACCOUNT, setFetch, readSettings, saveSettings, isConnected, authUrl, exchangeCode, revoke,
-  createMeeting, moveMeeting, deleteMeeting,
+  createMeeting, moveMeeting, deleteMeeting, createCourseMeeting,
 };

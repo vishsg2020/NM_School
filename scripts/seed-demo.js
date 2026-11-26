@@ -99,6 +99,9 @@ const day = n => addMinutes(`${today()}T00:00`, n * 1440).slice(0, 10);
   // Class time wanted for the students still waiting: three want a 3:1 group at about the same time (a suggested group).
   const wants = { 6: ['3:1', '1,2,3,4,5', '13:00'], 7: ['3:1', '1,2,3,4,5', '13:00'], 8: ['3:1', '1,2,3,4,5', '13:30'], 9: ['1:1', '1,2,3,4,5', '17:00'], 10: ['10:1', '0,6', '10:00'], 11: ['10:1', '0,6', '10:00'] };
   for (const [i, [mode, days, time]] of Object.entries(wants)) await call('m', 'PATCH', `/api/candidates/${C[i].id}`, { wanted_mode: mode, pref_days: days, pref_time: time });
+  // Leave & holidays: a holiday (classes moved to the end) and a teacher's leave waiting for families to choose.
+  await call('m', 'POST', '/api/holidays', { date_from: day(12), name: 'Demo holiday', handling: 'move' });
+  await call('m', 'POST', '/api/leave', { teacher_id: T[0], date_from: day(2), date_to: day(4), reason: 'Demo leave' });
   // Demo onboarding: the sample candidates count as already arranged, so the Manager's Needs attention list starts empty.
   await db.run(`UPDATE candidates SET arranged_at = created_at, alerted_at = created_at`);
   await db.run(`DELETE FROM notifications WHERE kind IN ('onboarding_urgent', 'group_demo_due')`);

@@ -24,11 +24,12 @@ const AREAS = [
   { key: 'payments', name: 'Payments & fees', note: 'record, waive, reminders' },
   { key: 'classes', name: 'Calendar & Class Activity', note: 'schedule, record classes', own: ['teacher'] },
   { key: 'teachers', name: 'Teachers & pay', note: 'setup, hours, pay' },
+  { key: 'leave', name: 'Leave & holidays', note: 'teacher leave, family choices, holidays, NM Office sync' },
   { key: 'reports', name: 'Reports', note: 'monthly report, trends, royalty, Excel' },
 ];
 // Today's access (before roles could be changed) plus the two new roles. Admin always has everything.
 const DEFAULTS = {
-  manager: { dashboard: 'edit', pretests: 'edit', results: 'edit', calls: 'edit', slots: 'edit', admissions: 'edit', students: 'edit', payments: 'edit', classes: 'edit', teachers: 'edit', reports: 'view' },
+  manager: { dashboard: 'edit', pretests: 'edit', results: 'edit', calls: 'edit', slots: 'edit', admissions: 'edit', students: 'edit', payments: 'edit', classes: 'edit', teachers: 'edit', leave: 'edit', reports: 'view' },
   sales: { dashboard: 'view', pretests: 'edit', results: 'view', calls: 'edit', slots: 'view' },
   teacher: { dashboard: 'view', pretests: 'view', results: 'edit', students: 'view', classes: 'edit' },
   viewer: { dashboard: 'view', reports: 'view' },

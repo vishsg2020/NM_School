@@ -632,3 +632,34 @@ body[data-ro] .main [data-act]:not([data-act="share"]), body[data-ro] .drawer-fo
   .ft-form .seg label { flex: 1; }
   .ft-form .seg span { padding: 9px 6px; text-align: center; }
 }
+
+/* ---------- Teacher leave: the family's choice page (round 2) ---------- */
+.lv-h { font-size: 21px; margin: 2px 0 4px; }
+.lv-cl { list-style: none; padding: 0; margin: 10px 0 4px; font-size: 14.5px; }
+.lv-cl li { padding: 6px 0; border-bottom: 1px dashed var(--line); }
+.lv-opts { border: 0; padding: 0; margin: 8px 0 12px; }
+.lv-opt { display: flex; gap: 10px; align-items: flex-start; border: 1.5px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 10px 0; background: var(--surface); cursor: pointer; }
+.lv-opt input { margin-top: 4px; accent-color: var(--green); width: 18px; height: 18px; flex: none; }
+.lv-opt:has(input:checked) { border-color: var(--green); background: #F3F8F0; box-shadow: 0 0 0 2px var(--green-soft); }
+.lv-opt b { display: block; font-size: 15.5px; }
+.lv-opt .muted { display: block; font-size: 13.5px; margin-top: 2px; }
+.lv-pin-l { display: block; font-size: 14px; margin-bottom: 6px; color: var(--muted); }
+.lv-pin { width: 160px; font-size: 26px; letter-spacing: 12px; text-align: center; padding: 8px; border: 1.5px solid var(--line); border-radius: 10px; }
+.lv-go { display: block; width: 100%; margin: 14px 0 8px; padding: 12px; font-size: 16px; }
+.lv-ok { width: 54px; height: 54px; border-radius: 50%; background: #DDEFD3; color: var(--green-deep); font-size: 30px; display: flex; align-items: center; justify-content: center; margin: 8px 0; }
+.lv-foot { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 14px; }
+/* Leave & holidays page */
+.lv-bar { align-items: center; margin-bottom: 10px; } .lv-bar p { margin: 0; }
+.lv-kpis { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.lv-kpis .kpi b { font: 700 20px var(--sans); } .lv-kpis .kpi span { font-size: 12.5px; color: var(--muted); }
+.cell-actions select { max-width: 190px; }
+td .sub { display: block; color: var(--muted); font-size: 12.5px; }
+.mday.hol, .day.hol { background: repeating-linear-gradient(135deg, #FBF0D9, #FBF0D9 6px, #FFF8EA 6px, #FFF8EA 12px); }
+.cal-mark { display: block; font-size: 11.5px; font-weight: 600; border-radius: 5px; padding: 1px 6px; margin: 2px 0; background: var(--turmeric-soft); color: var(--turmeric-ink); line-height: 1.35; }
+.mday .cal-mark { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-mark.leave { background: var(--blue-soft); color: var(--blue); }
+.cal-mark.open { background: var(--grey-soft); color: var(--muted); }
+.meet-course { background: #F3F8F0; border: 1px solid #D5E8C9; border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
+.meet-course a { font-weight: 600; word-break: break-all; }
+.sp-join { display: block; text-align: center; background: var(--green); color: #fff; border-radius: 10px; padding: 12px; font-weight: 600; text-decoration: none; margin: 10px 0 4px; }
+.mlegend i.holk { background: #FBF0D9; border: 1px solid #D89B2B; }

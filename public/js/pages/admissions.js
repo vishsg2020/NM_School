@@ -335,7 +335,8 @@ export function openAdmission(s, after, { renew = null } = {}) {
           catch (e) { toast(`${kind === 'id_proof' ? 'ID proof' : 'Photo'} not uploaded: ${e.message}. Add it from the student profile.`, 'error'); }
         }
         close();
-        toast('Admission saved: enrollment and payments created');
+        toast(saved.meet_link ? 'Admission saved. The Google Meet class link is on the student page.' : 'Admission saved: enrollment and payments created');
+        if (saved.meet_error && saved.platform === 'Google Meet') toast(`No class link yet: ${saved.meet_error}`, 'error');
         const plan = { days: slotDays(), time: v.slot_time, count: direct ? 1 : Number(v.total_classes) };
         const booked = v.auto_schedule ? await autoSchedule(saved, plan) : true;
         after && after(saved);

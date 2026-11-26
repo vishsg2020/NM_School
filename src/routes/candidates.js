@@ -570,7 +570,8 @@ module.exports = (app, { db , access }) => {
     const st = at.slice(11); const et = end.slice(11);
     if (end.slice(0, 10) !== date || !hours.some(h => h.start_time <= st && et <= h.end_time)) warnings.push('outside working hours');
     busy.sort((a, b) => a.start.localeCompare(b.start));
-    res.json({ teacher: teacher.name, minutes: PRETEST_MINUTES, busy, warnings });
+    const notes = await require('../leave').bookingWarnings(db, teacherId, at, teacher.name); // holidays, leave
+    res.json({ teacher: teacher.name, minutes: PRETEST_MINUTES, busy, warnings, notes });
   });
 
   // ---------- Pre-Test Result ----------

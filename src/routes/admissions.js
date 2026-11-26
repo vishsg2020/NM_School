@@ -11,7 +11,7 @@ const { notify } = require('../notify');
 const { emailHooks } = require('../email');
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const { PRETEST_MINUTES } = require('./candidates');
-const { endDateFor, refreshEndDate, plannedEndDate, missedSummary } = require('../school-rules');
+const { endDateFor, closedDates, refreshEndDate, plannedEndDate, missedSummary } = require('../school-rules');
 
 // Student list sort options (ST-01). Newest admission first by default.
 const STUDENT_SORTS = {
@@ -35,7 +35,8 @@ function parseSlot(b, { required }) {
   if (time && !isValidTime(time)) throw bad('Preferred time is not valid', { field: 'Time (IST)' });
   return { slot_days: days.length ? days.join(',') : null, slot_time: time };
 }
-const endDateOf = e => endDateFor(e); // make-up classes are added by refreshEndDate once classes are missed
+// Make-up classes are added by refreshEndDate once classes are missed or moved; closed holidays are skipped.
+const endDateOf = async (db, e) => endDateFor(e, 0, await closedDates(db));
 
 /** Student ID typed by the Manager, and Aadhaar reduced to its last four digits. */
 async function parseIdentity(db, b, studentId) {
@@ -232,7 +233,7 @@ module.exports = (app, { db , access }) => {
       ...parseSlot(b, { required: true }),
     };
     if (!isValidDate(e.start_date)) throw bad('Start date is not valid', { field: 'Start date' });
-    e.end_date = endDateOf(e);
+    e.end_date = await endDateOf(db, e);
     const identity = await parseIdentity(db, { ...b, aadhaar: undefined }, studentId || 0); // Aadhaar is no longer asked at admission
     const opts = readOptions(b, e.total_fee);
     if (st.onboarding === 'direct' && !(studentId && await db.get('SELECT 1 AS x FROM enrollments WHERE student_id = ?', [studentId]))) opts.evaluation = 'pending';
@@ -291,7 +292,9 @@ module.exports = (app, { db , access }) => {
       throw err;
     }
     if (afterSave) await afterSave();
-    res.status(201).json({ ...(await enrollmentById(id)), payments: await paymentsOf(id) });
+    // Held on Google Meet: make the course's class link now (a failure doesn't stop the admission).
+    const meet = await require('../course-meet').ensureCourseMeet(db, id, { user: req.user }).then(() => null).catch(e => e.message);
+    res.status(201).json({ ...(await enrollmentById(id)), payments: await paymentsOf(id), meet_error: meet });
   });
 
   // ---------- Evaluation class of a Direct admission (PT-03) ----------
@@ -403,7 +406,7 @@ module.exports = (app, { db , access }) => {
     }
     if (b.notes !== undefined) e.notes = str(b.notes, { name: 'Notes', max: 2000 });
     if (b.slot_days !== undefined || b.slot_time !== undefined) Object.assign(e, parseSlot({ slot_days: b.slot_days ?? before.slot_days, slot_time: b.slot_time ?? before.slot_time }, { required: false }));
-    e.end_date = endDateOf(e);
+    e.end_date = await endDateOf(db, e);
     await db.tx(async tx => {
       // Guarded update: completed_classes may have changed since we read it.
       const r = await tx.run(`UPDATE enrollments SET teacher_id=@teacher_id, total_classes=@total_classes, status=@status,
@@ -484,7 +487,7 @@ module.exports = (app, { db , access }) => {
       ...parseSlot(b, { required: true }),
     };
     if (!isValidDate(e.start_date)) throw bad('Start date is not valid', { field: 'Start date' });
-    e.end_date = endDateOf(e);
+    e.end_date = await endDateOf(db, e);
     await checkTeacher(e.teacher_id, e.class_mode);
     const adv = parsePayment(b.advance, 'Advance');
     const fin = parsePayment(b.final, 'Final');
@@ -525,7 +528,9 @@ module.exports = (app, { db , access }) => {
       }
       throw err;
     }
-    res.status(201).json({ ...(await enrollmentById(id)), payments: await paymentsOf(id) });
+    // Held on Google Meet: make the course's class link now (a failure doesn't stop the admission).
+    const meet = await require('../course-meet').ensureCourseMeet(db, id, { user: req.user }).then(() => null).catch(e => e.message);
+    res.status(201).json({ ...(await enrollmentById(id)), payments: await paymentsOf(id), meet_error: meet });
   });
 
   // Start an Upcoming renewal now (e.g. the family wants to move on early). The current course is marked Completed.
@@ -838,6 +843,13 @@ module.exports = (app, { db , access }) => {
   });
 
   // Warn (never block) when the teacher already has something in the preferred weekly slot.
+  // Class link for regular classes (Google Meet). renew: a new link for the course (and its group).
+  app.post('/api/enrollments/:id/meet', perm('students', { level: 'edit', manager: true }), async (req, res) => {
+    const id = idParam(req.params.id);
+    try { res.json(await require('../course-meet').ensureCourseMeet(db, id, { renew: bool(req.body.renew), user: req.user })); }
+    catch (e) { throw bad(e.message); }
+  });
+
   app.post('/api/admissions/slot-check', perm('admissions'), async (req, res) => {
     const b = req.body;
     const teacherId = int(b.teacher_id, { min: 1, required: true, name: 'Teaching teacher' });
@@ -850,7 +862,7 @@ module.exports = (app, { db , access }) => {
     const teacher = await db.get('SELECT id, name FROM teachers WHERE id = ?', [teacherId]);
     if (!teacher) throw notFound('Teacher');
     const days = slot.slot_days.split(',').map(Number);
-    const dates = projectDates(start, days, total);
+    const dates = projectDates(start, days, total, await closedDates(db));
     const end = dates.at(-1);
     const minutes = DURATION[mode];
     const st = slot.slot_time; const et = addMinutes(`2000-01-01T${st}`, minutes).slice(11);

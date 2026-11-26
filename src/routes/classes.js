@@ -1,6 +1,6 @@
 'use strict';
 const { audit, history } = require('../audit');
-const { refreshEndDate, activateRenewal } = require('../school-rules');
+const { refreshEndDate, activateRenewal, closedDates } = require('../school-rules');
 const {
   bad, notFound, forbidden, conflict, str, int, oneOf, bool, isValidDate, isValidDateTime, isValidTime,
   weekdayOf, addMinutes, today, idParam,
@@ -13,7 +13,7 @@ const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DEFAULT_DURATION = { '1:1': 30, '3:1': 40, '10:1': 40 };
 
 const SELECT = `
-  SELECT cl.*, t.name AS teacher_name, e.course, e.student_id, e.total_classes, e.completed_classes,
+  SELECT cl.*, t.name AS teacher_name, e.course, e.student_id, e.total_classes, e.completed_classes, e.meet_link, e.platform,
          (e.total_classes - e.completed_classes) AS remaining_classes, e.status AS enrollment_status,
          c.student_name, c.lead_id, rb.name AS recorded_by_name,
          fb.token AS feedback_token, fb.submitted_at AS feedback_at, fb.rating AS feedback_rating, fb.tags AS feedback_tags, fb.comment AS feedback_comment
@@ -82,6 +82,8 @@ async function checkSlot(db, { enrollment, teacher, start, duration, excludeId =
     if (total > teacher.monthly_capacity)
       warnings.push(`${teacher.name} would have ${total} sessions in ${month}, above the configured monthly capacity of ${teacher.monthly_capacity}`);
   }
+  // Holidays and teacher leave: warn, never block.
+  warnings.push(...await require('../leave').bookingWarnings(db, teacher.id, start, teacher.name));
   if (start.slice(0, 10) < enrollment.start_date) warnings.push(`${start.slice(0, 10)} is before the enrollment start date (${enrollment.start_date})`);
   return { errors, warnings };
 }
@@ -146,8 +148,9 @@ module.exports = (app, { db , access }) => {
       if (!days.length) throw bad('Choose at least one weekday');
       const count = int(b.count, { min: 1, max: 200, required: true, name: 'Number of classes' });
       let d = b.start_date;
+      const closed = await closedDates(h); // closed academy holidays are skipped
       for (let guard = 0; starts.length < count && guard < 1500; guard++) {
-        if (days.includes(weekdayOf(d))) starts.push(`${d}T${b.time}`);
+        if (days.includes(weekdayOf(d)) && !closed.has(d)) starts.push(`${d}T${b.time}`);
         d = addMinutes(`${d}T00:00`, 1440).slice(0, 10);
       }
     }
@@ -345,7 +348,22 @@ module.exports = (app, { db , access }) => {
       WHERE c.pretest_at IS NOT NULL AND substr(c.pretest_at,1,10) BETWEEN @from AND @to AND c.status <> 'Cancelled'
       ${teacherId ? 'AND c.pretest_teacher_id = @tid' : ''} ORDER BY c.pretest_at`, teacherId ? p : { from, to });
     const hours = teacherId ? await db.all('SELECT weekday, start_time, end_time FROM teacher_hours WHERE teacher_id = ? ORDER BY weekday, start_time', [teacherId]) : [];
-    res.json({ from, to, classes, pretests, hours });
+    res.json({ from, to, classes, pretests, hours, ...(await marks(from, to, teacherId)) });
+  });
+
+  // Holidays and teacher leave for the calendars (a teacher sees only their own leave).
+  async function marks(from, to, teacherId) {
+    await require('../nm-office').maybeSync(db).catch(() => {});
+    const holidays = await db.all(`SELECT h.date, string_agg(DISTINCT h.name, ' / ') AS name, d.decision, d.handling FROM holidays h
+      LEFT JOIN holiday_decisions d ON d.date = h.date WHERE h.date BETWEEN ? AND ? GROUP BY h.date, d.decision, d.handling ORDER BY h.date`, [from, to]);
+    const leave = (await require('../leave').leaveBetween(db, from, to, teacherId)).map(l => ({ teacher_id: l.teacher_id, teacher_name: l.teacher_name,
+      date_from: l.date_from, date_to: l.date_to, day_part: l.day_part, kind: l.kind, status: l.status }));
+    return { holidays, leave };
+  }
+  app.get('/api/calendar/marks', perm('classes'), async (req, res) => {
+    const from = isValidDate(req.query.from) ? req.query.from : today();
+    const to = isValidDate(req.query.to) ? req.query.to : from;
+    res.json(await marks(from, to, req.user.role === 'teacher' ? req.user.teacher_id : (req.query.teacher ? idParam(req.query.teacher) : null)));
   });
 };
 

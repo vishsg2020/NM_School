@@ -84,13 +84,13 @@ function bool(v) { return v === true || v === 1 || v === '1' || v === 'true'; }
 const normPhone = p => String(p || '').replace(/\D/g, '').replace(/^0+/, '');
 const normName = n => String(n || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
-/** Class dates from `start` on the given weekdays (0=Sun..6=Sat), `count` of them. */
-function projectDates(start, days, count) {
+/** Class dates from `start` on the given weekdays (0=Sun..6=Sat), `count` of them, skipping dates in `skip` (closed holidays). */
+function projectDates(start, days, count, skip = null) {
   const set = new Set(days); const out = [];
   if (!set.size || !count) return out;
   let d = start;
   for (let i = 0; out.length < count && i < 7 * 1100; i++) {
-    if (set.has(weekdayOf(d))) out.push(d);
+    if (set.has(weekdayOf(d)) && !(skip && skip.has(d))) out.push(d);
     d = addMinutes(`${d}T00:00`, 1440).slice(0, 10);
   }
   return out;

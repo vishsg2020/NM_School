@@ -1731,3 +1731,199 @@ test('Round 1: free class times, suggested teachers, suggested and planned group
   assert.ok(grid.areas.some(a => a.key === 'slots'));
   assert.equal(grid.grid.sales.slots, 'view'); assert.equal(grid.grid.manager.slots, 'edit'); assert.equal(grid.grid.viewer.slots, 'none');
 });
+
+test('Round 2: teacher leave with family choice links, holidays, NM Office sync, Meet links for courses', async () => {
+  process.env.NOW_OVERRIDE = '2026-10-15T09:00:00+05:30';
+  const office = require('../src/nm-office'); const google = require('../src/google');
+  try {
+    const hours = [1, 2, 3, 4, 5, 6].map(d => ({ weekday: d, start_time: '15:00', end_time: '21:00' }));
+    const X = (await M.post('/api/teachers', { name: 'Xena Leave', email: 'x@school.in', supports_1to1: true, supports_3to1: true, hours })).data.id;
+    const Y = (await M.post('/api/teachers', { name: 'Yara Sub', supports_1to1: true, supports_3to1: true, hours })).data.id;
+    const cb = { last_name: 'Lv', age: 30, sales_rep_id: salesId, onboarding: 'direct', target_at: '2026-10-16T17:00' };
+    const admit = async (first, phone, mode, time, extra = {}) => {
+      const c = (await S.post('/api/candidates', { ...cb, first_name: first, phone, ...extra })).data;
+      const r = await M.post('/api/admissions', { candidate_id: c.id, course: 'Reader', class_mode: mode, teacher_id: X, start_date: '2026-11-02',
+        slot_days: [1, 2, 3, 4, 5], slot_time: time, total_classes: 20, total_fee: 4000, idempotency_key: 'r2-' + first, platform: 'Botim',
+        advance: { amount: 2000, status: 'Paid', date: '2026-10-15', method: 'UPI' }, final: { amount: 2000, status: 'Pending', date: '2026-11-15' } });
+      assert.equal(r.status, 201, JSON.stringify(r.data));
+      const s = await M.post('/api/classes', { enrollment_id: r.data.id, start_date: '2026-11-02', time, weekdays: [1, 2, 3, 4, 5], count: 20, acknowledge_warnings: true });
+      assert.equal(s.status, 201, JSON.stringify(s.data));
+      return r.data;
+    };
+    const A = await admit('Ava', '+971 50 123 4567', '1:1', '17:00', { family_tz: 'Asia/Dubai' });
+    const B = await admit('Ben', '+91 98470 11223', '1:1', '18:00');
+    await admit('Gia', '+91 98470 11224', '3:1', '19:00'); await admit('Gus', '+91 98470 11225', '3:1', '19:00');
+    const endOf = async e => (await db.get('SELECT end_date FROM enrollments WHERE id = ?', [e.id])).end_date;
+    assert.equal(await endOf(A), '2026-11-27');
+
+    // Leave: preview, then save → one link per 1:1 family, the group decided by the Manager.
+    let r = await M.post('/api/leave/preview', { teacher_id: X, date_from: '2026-11-09', date_to: '2026-11-10' });
+    assert.equal(r.status, 200); assert.equal(r.data.length, 3);
+    assert.ok(r.data.every(c => c.substitute && c.substitute.id !== X), JSON.stringify(r.data));
+    assert.equal((await S.post('/api/leave', { teacher_id: X, date_from: '2026-11-09' })).status, 403, 'Manager only');
+    assert.equal((await M.post('/api/leave', { teacher_id: X, date_from: '2026-11-09', date_to: '2026-11-10', day_part: 'first_half' })).status, 400, 'half day is one date');
+    r = await M.post('/api/leave', { teacher_id: X, date_from: '2026-11-09', date_to: '2026-11-10', reason: 'Family function' });
+    assert.equal(r.status, 201, JSON.stringify(r.data)); assert.equal(r.data.choices, 3);
+    const k = (await M.get(`/api/leave-cases/${r.data.case_id}`)).data;
+    const cA = k.choices.find(c => c.label.startsWith('Ava')); const cB = k.choices.find(c => c.label.startsWith('Ben')); const cG = k.choices.find(c => c.is_group);
+    // The Manager can change the offered substitute before the family answers (other tests leave other free teachers).
+    const subs = (await M.get(`/api/leave-choices/${cA.id}/substitutes`)).data;
+    assert.ok(subs.some(t => t.id === Y) && !subs.some(t => t.id === X));
+    assert.equal((await M.patch(`/api/leave-choices/${cA.id}`, { substitute_id: Y })).status, 200);
+    assert.ok(cA.token && cB.token && !cG.token, 'no link for a group');
+    assert.equal(cG.sessions.length, 2);
+
+    // Booking warns (never blocks) about the leave.
+    r = await M.post('/api/classes/check', { enrollment_id: A.id, scheduled_at: '2026-11-10T20:00' });
+    assert.ok(r.data.results[0].warnings.some(w => /on leave/.test(w)), JSON.stringify(r.data));
+
+    // The family page (no login) shows both options with the family's time and the new end date if moved.
+    let v = (await anon.get(`/api/public/leave/${cA.token}`)).data;
+    assert.equal(v.student, 'Ava'); assert.equal(v.teacher, 'Xena Leave'); assert.equal(v.substitute, 'Yara Sub');
+    assert.equal(v.classes.length, 2); assert.equal(v.classes[0].local, '3:30 PM Dubai');
+    assert.equal(v.end_date, '2026-11-27'); assert.equal(v.new_end_date, '2026-12-01');
+    // Wrong PIN, then the right one (last 4 digits of the phone): substitute.
+    r = await anon.post(`/api/public/leave/${cA.token}`, { pin: '1111', answer: 'substitute' });
+    assert.equal(r.status, 400); assert.match(r.data.error, /4 tries left/);
+    r = await anon.post(`/api/public/leave/${cA.token}`, { pin: '4567', answer: 'substitute' });
+    assert.equal(r.status, 200, JSON.stringify(r.data)); assert.equal(r.data.answer, 'substitute');
+    assert.ok(r.data.view.answered && /Yara Sub/.test(r.data.view.answered.note));
+    assert.equal((await db.get(`SELECT COUNT(*)::int n FROM classes WHERE id = ANY(?::int[]) AND teacher_id = ?`, [cA.class_ids.split(',').map(Number), Y])).n, 2);
+    assert.equal((await anon.post(`/api/public/leave/${cA.token}`, { pin: '4567', answer: 'move' })).status, 409, 'one answer per link');
+    assert.equal(await endOf(A), '2026-11-27', 'substitute: end date unchanged');
+    // Five wrong PINs lock the link until the Manager resets it.
+    for (let i = 0; i < 5; i++) await anon.post(`/api/public/leave/${cB.token}`, { pin: '0000', answer: 'move' });
+    assert.equal((await anon.post(`/api/public/leave/${cB.token}`, { pin: '1223', answer: 'move' })).status, 423);
+    assert.equal((await M.post(`/api/leave-choices/${cB.id}/unlock`, {})).status, 200);
+    r = await anon.post(`/api/public/leave/${cB.token}`, { pin: '1223', answer: 'move' });
+    assert.equal(r.status, 200, JSON.stringify(r.data)); assert.equal(r.data.answer, 'move');
+    assert.equal(await endOf(B), '2026-12-01', 'moved: two classes added, end date moves');
+    const moved = await db.all(`SELECT status, moved_for FROM classes WHERE id = ANY(?::int[])`, [cB.class_ids.split(',').map(Number)]);
+    assert.ok(moved.every(c => c.status === 'Cancelled' && c.moved_for === 'leave'));
+    assert.deepEqual((await db.all(`SELECT scheduled_at FROM classes WHERE enrollment_id = ? AND makeup_of IS NOT NULL ORDER BY scheduled_at`, [B.id])).map(x => x.scheduled_at),
+      ['2026-11-30T18:00', '2026-12-01T18:00']);
+    // The group: the Manager decides.
+    assert.equal((await M.post(`/api/leave-choices/${cG.id}/decide`, { answer: 'substitute', substitute_id: Y })).status, 200);
+    assert.equal((await db.get(`SELECT COUNT(*)::int n FROM classes WHERE id = ANY(?::int[]) AND teacher_id = ?`, [cG.class_ids.split(',').map(Number), Y])).n, 4);
+    assert.equal((await M.get(`/api/leave-cases/${k.id}`)).data.status, 'done');
+    assert.ok(await db.get(`SELECT 1 AS x FROM notifications WHERE kind = 'leave_answer'`), 'Manager notified of answers');
+
+    // No answer by 3 hours before the first class → the default (substitute if free, else move).
+    r = await M.post('/api/leave', { teacher_id: X, date_from: '2026-11-16', default_action: 'substitute' });
+    const k2 = r.data.case_id;
+    process.env.NOW_OVERRIDE = '2026-11-16T16:45:00+05:30'; // all three first classes (5, 6, 7 PM) are within 3 hours
+    await M.get('/api/leave');
+    const k2v = (await M.get(`/api/leave-cases/${k2}`)).data;
+    assert.ok(k2v.choices.every(c => c.answered_by === 'default' && c.answer === 'substitute'), JSON.stringify(k2v.choices.map(c => [c.label, c.answer, c.answered_by])));
+    process.env.NOW_OVERRIDE = '2026-10-15T09:00:00+05:30';
+    // Cancelling a leave: the families still waiting are no longer asked.
+    r = await M.post('/api/leave', { teacher_id: X, date_from: '2026-11-18' });
+    const k3 = (await M.get(`/api/leave-cases/${r.data.case_id}`)).data;
+    assert.equal((await M.del(`/api/leave/${r.data.leave_id}`, { reason: 'Plans changed' })).status, 200);
+    const tok3 = k3.choices.find(c => c.token).token;
+    assert.equal((await anon.get(`/api/public/leave/${tok3}`)).data.closed, true);
+    assert.equal((await anon.post(`/api/public/leave/${tok3}`, { pin: '4567', answer: 'move' })).status, 409);
+
+    // Holidays: move the classes that day to the end of each course.
+    r = await M.post('/api/holidays/preview', { date_from: '2026-11-20' });
+    assert.equal(r.data[0].classes, 4);
+    const endA = await endOf(A);
+    r = await M.post('/api/holidays', { date_from: '2026-11-20', name: 'Test Day', handling: 'move' });
+    assert.equal(r.status, 201, JSON.stringify(r.data)); assert.equal(r.data.classes, 4);
+    assert.equal((await db.get(`SELECT moved_for FROM classes WHERE enrollment_id = ? AND scheduled_at = '2026-11-20T17:00'`, [A.id])).moved_for, 'holiday');
+    assert.equal(await endOf(A), '2026-11-30', `one class day later than ${endA}`);
+    // Scheduling skips a closed holiday.
+    r = await M.post('/api/classes/check', { enrollment_id: A.id, start_date: '2026-11-19', time: '20:00', weekdays: [4, 5], count: 2 });
+    assert.deepEqual(r.data.results.map(x => x.scheduled_at), ['2026-11-19T20:00', '2026-11-26T20:00']);
+    // Cancel without make-up: the end date stays.
+    const endB = await endOf(B);
+    r = await M.post('/api/holidays', { date_from: '2026-11-23', name: 'No make-up', handling: 'cancel' });
+    assert.equal(r.data.classes, 4);
+    assert.equal(await endOf(B), endB);
+    assert.equal((await db.get(`SELECT moved_for FROM classes WHERE enrollment_id = ? AND scheduled_at = '2026-11-23T18:00'`, [B.id])).moved_for, 'lost');
+    const hol = (await M.get('/api/holidays')).data.holidays;
+    assert.ok(hol.some(h => h.date === '2026-11-20' && h.decision === 'closed' && h.handling === 'move' && h.handled === 4));
+    const marks = (await M.get('/api/calendar/marks?from=2026-11-01&to=2026-11-30')).data;
+    assert.ok(marks.holidays.some(h => h.date === '2026-11-20') && marks.leave.some(l => l.teacher_id === X));
+
+    // NM Office: a read-only copy, reconciled; changes flag the Manager and never undo.
+    process.env.NM_OFFICE_URL = 'https://office.test'; process.env.NM_OFFICE_API_KEY = 'k-1'; process.env.NM_OFFICE_WEBHOOK_SECRET = 'shh';
+    let feed = { hv: 1, lv: 1, holidays: [{ date: '2026-12-25', name: 'Christmas' }],
+      leave: [{ id: 501, email: 'X@school.in', name: 'Xena', kind: 'leave', status: 'approved', from: '2026-11-24', to: '2026-11-24', day_part: 'full' },
+        { id: 502, email: 'nobody@school.in', name: 'Unknown Teacher', kind: 'leave', status: 'approved', from: '2026-11-24', to: '2026-11-24', day_part: 'full' },
+        { id: 503, email: 'x@school.in', name: 'Xena', kind: 'leave', status: 'pending', from: '2026-11-25', to: '2026-11-25', day_part: 'second_half' }] };
+    const seen = [];
+    office.setFetch(async (url, opts) => {
+      seen.push({ url, auth: opts.headers.Authorization });
+      const j = body => ({ ok: true, status: 200, json: async () => body, headers: { get: () => null } });
+      if (url.endsWith('/api/ext/v1/version')) return j({ holidays_version: feed.hv, leave_version: feed.lv });
+      if (url.includes('/holidays?')) return j({ version: feed.hv, holidays: feed.holidays });
+      if (url.includes('/leave?')) return j({ version: feed.lv, entries: feed.leave });
+      return { ok: false, status: 404, json: async () => ({}), headers: { get: () => null } };
+    });
+    r = await M.post('/api/nm-office/sync', {});
+    assert.equal(r.status, 200, JSON.stringify(r.data)); assert.equal(r.data.ok, true, JSON.stringify(r.data));
+    assert.ok(seen.every(s => s.auth === 'Bearer k-1')); assert.ok(seen.some(s => /from=2026-09-15&to=2027-04-13/.test(s.url)), seen.map(s => s.url).join(' '));
+    assert.equal(r.data.leave_cases, 1); assert.equal(r.data.holidays_new, 1);
+    const st = (await M.get('/api/nm-office')).data;
+    assert.ok(st.configured && st.ok && st.unmatched.some(u => u.email === 'nobody@school.in'));
+    assert.equal((await M.post('/api/leave', { teacher_id: X, date_from: '2026-12-01' })).status, 400, 'leave comes from NM Office now');
+    const oc = await db.get(`SELECT * FROM leave_cases WHERE source = 'nm_office' AND office_id = 501`);
+    assert.ok(oc && oc.status === 'open');
+    r = await M.post('/api/classes/check', { enrollment_id: A.id, scheduled_at: '2026-11-25T19:30' });
+    assert.ok(r.data.results[0].warnings.some(w => /asked for leave/.test(w)), 'pending leave: softer warning');
+    // A new holiday from NM Office waits for the Manager; then "Classes run as usual".
+    assert.ok(!(await db.get(`SELECT 1 AS x FROM holiday_decisions WHERE date = '2026-12-25'`)));
+    assert.equal((await M.post('/api/holidays/2026-12-25/decide', { decision: 'open' })).status, 200);
+    // Same versions: no refetch.
+    seen.length = 0; r = await M.post('/api/nm-office/sync', {}); assert.equal(r.data.ok, true);
+    // Leave 501 moves to another day in NM Office → the case is flagged, nothing undone.
+    feed = { ...feed, lv: 2, leave: [{ ...feed.leave[0], from: '2026-11-26', to: '2026-11-26' }] };
+    const ts = String(Math.floor(Date.now() / 1000)); const body = JSON.stringify({ event: 'leave.changed', version: 2, from: '2026-11-26', to: '2026-11-26' });
+    const sig = 'sha256=' + require('crypto').createHmac('sha256', 'shh').update(`${ts}.${body}`).digest('hex');
+    const hook = (h, b = body) => fetch(base + '/api/hooks/nm-office', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'nm-app', ...h }, body: b });
+    assert.equal((await hook({ 'X-NM-Timestamp': ts, 'X-NM-Signature': 'sha256=00' })).status, 403, 'bad signature');
+    assert.equal((await hook({ 'X-NM-Timestamp': String(Number(ts) - 600), 'X-NM-Signature': sig })).status, 403, 'too old');
+    const hr = await hook({ 'X-NM-Timestamp': ts, 'X-NM-Signature': sig });
+    assert.equal(hr.status, 200);
+    const oc2 = await db.get('SELECT * FROM leave_cases WHERE id = ?', [oc.id]);
+    assert.equal(oc2.status, 'changed'); assert.match(oc2.change_note, /2026-11-26/);
+    r = await M.post(`/api/leave-cases/${oc.id}/recheck`, {});
+    assert.equal(r.status, 200); assert.ok(r.data.added >= 1);
+    assert.equal((await db.get('SELECT date_from FROM leave_cases WHERE id = ?', [oc.id])).date_from, '2026-11-26');
+  } finally {
+    delete process.env.NOW_OVERRIDE; delete process.env.NM_OFFICE_URL; delete process.env.NM_OFFICE_API_KEY; delete process.env.NM_OFFICE_WEBHOOK_SECRET;
+    office.setFetch((...a) => globalThis.fetch(...a));
+  }
+
+  // Meet link for regular classes: one link per course; a group shares one.
+  const rows = await db.all(`SELECT e.id, e.class_mode FROM enrollments e JOIN teachers t ON t.id = e.teacher_id WHERE t.name = 'Xena Leave' ORDER BY e.id`);
+  assert.match((await M.post(`/api/enrollments/${rows[0].id}/meet`, {})).data.error, /held on Botim/);
+  await db.run(`UPDATE enrollments SET platform = 'Google Meet' WHERE id = ANY(?::int[])`, [rows.map(x => x.id)]);
+  assert.match((await M.post(`/api/enrollments/${rows[0].id}/meet`, {})).data.error, /Connect the Google account/);
+  for (const [k2, v2] of [['google_client_id', 'cid'], ['google_client_secret', 'cs'], ['google_refresh_token', 'rt']])
+    await db.run(`INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [k2, v2]);
+  let made = 0; let rrule = null;
+  google.setFetch(async (url, opts = {}) => {
+    const j = (s, b) => ({ ok: s < 300, status: s, json: async () => b });
+    if (String(url).startsWith('https://oauth2.googleapis.com/token')) return j(200, { access_token: 'at', expires_in: 3600 });
+    if (String(url).includes('/calendar/v3/') && opts.method === 'POST') { made++; rrule = JSON.parse(opts.body).recurrence; return j(200, { id: 'cev' + made, hangoutLink: `https://meet.google.com/crs-000${made}` }); }
+    return j(404, {});
+  });
+  try {
+    let r = await M.post(`/api/enrollments/${rows[0].id}/meet`, {});
+    assert.equal(r.status, 200, JSON.stringify(r.data)); assert.equal(r.data.meet_link, 'https://meet.google.com/crs-0001');
+    assert.equal(rrule[0], 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;UNTIL=20261130T235959Z');
+    const g = rows.filter(x => x.class_mode === '3:1');
+    await M.post(`/api/enrollments/${g[0].id}/meet`, {}); await M.post(`/api/enrollments/${g[1].id}/meet`, {});
+    assert.equal(made, 2, 'the second group member reuses the group link');
+    const links = await db.all('SELECT meet_link FROM enrollments WHERE id = ANY(?::int[])', [g.map(x => x.id)]);
+    assert.equal(links[0].meet_link, links[1].meet_link);
+    // Teachers see it on their classes; parents on the student page.
+    const cl = (await M.get(`/api/classes?enrollment=${rows[0].id}`)).data;
+    assert.equal((cl.rows || cl)[0].meet_link, 'https://meet.google.com/crs-0001');
+  } finally {
+    google.setFetch((...a) => globalThis.fetch(...a));
+    await db.run(`DELETE FROM app_settings WHERE key IN ('google_client_id','google_client_secret','google_refresh_token')`);
+  }
+});

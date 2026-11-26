@@ -54,7 +54,9 @@ function calendar(ym, classes) {
       </div>
       ${s.paused_from ? `<p class="sp-missed">Classes are <b>paused</b> from ${esc(dateText(s.paused_from))}. The new end date is shared when classes restart.</p>` : ''}
       ${s.terminated_on ? `<p class="sp-missed">This course ended on <b>${esc(dateText(s.terminated_on))}</b>.</p>` : ''}
-      ${next && !s.paused_from && !s.terminated_on ? `<p class="sp-next">Next class: <b>${esc(dateText(next.at.slice(0, 10)))}, ${esc(time12(next.at.slice(11, 16)))} IST${next.local ? ` (${esc(next.local)})` : ''}</b>${next.substitute ? ` · with ${esc(next.substitute)}` : ''}</p>` : ''}
+      ${next && !s.paused_from && !s.terminated_on ? `<p class="sp-next">Next class: <b>${esc(dateText(next.at.slice(0, 10)))}, ${esc(time12(next.at.slice(11, 16)))} IST${next.local ? ` (${esc(next.local)})` : ''}</b>${next.substitute ? ` · with ${esc(next.substitute)} (substitute)` : ''}</p>` : ''}
+      ${s.meet_link && !s.terminated_on ? `<a class="sp-join" href="${esc(s.meet_link)}" target="_blank" rel="noopener">Join class on Google Meet</a><p class="small muted">Same link every class. Join a few minutes early.</p>` : ''}
+      ${(() => { const m = s.classes.filter(c => c.moved && c.at.slice(0, 10) >= todayIST()); return m.length ? `<p class="small">${m.map(c => `${esc(dateText(c.at.slice(0, 10)))}: ${c.moved === 'holiday' ? 'holiday, class moved to the end of the course' : c.moved === 'leave' ? 'teacher on leave, class moved to the end of the course' : 'holiday, no class'}`).join('<br>')}</p>` : ''; })()}
       ${s.missed ? `<p class="sp-missed">Missed classes so far: <b>${s.missed}</b></p>` : ''}
       <div class="sp-mhead"><button type="button" id="prev" aria-label="Previous month">‹</button><b>${MONTHS[Number(ym.slice(5)) - 1]} ${ym.slice(0, 4)}</b><button type="button" id="next" aria-label="Next month">›</button></div>
       ${calendar(ym, s.classes)}

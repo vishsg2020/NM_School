@@ -1,6 +1,7 @@
 'use strict';
 // Scheduled every 15 minutes (netlify.toml): alerts Admin and Manager about onboarding items that need action now,
-// and reminds sales reps of group-demo inform-by dates — even when nobody has the app open.
+// reminds sales reps of group-demo inform-by dates, applies the leave default for families who didn't answer in time,
+// and (when NM Office is connected) checks it for changed leave and holidays — even when nobody has the app open.
 const { createDb, databasePool } = require('../../src/db');
 const { sendDueAlerts } = require('../../src/onboarding');
 const { emailHooks } = require('../../src/email');
@@ -10,7 +11,9 @@ exports.handler = async () => {
   try {
     const db = createDb(pool);
     const sent = await sendDueAlerts(db, { onAlert: emailHooks(db).onboardingAlert });
-    return { statusCode: 200, body: JSON.stringify({ sent }) };
+    const office = await require('../../src/nm-office').maybeSync(db).catch(e => ({ ok: false, message: e.message }));
+    const defaults = await require('../../src/leave').applyDefaults(db);
+    return { statusCode: 200, body: JSON.stringify({ sent, defaults, office }) };
   } catch (e) {
     console.error('onboarding-alerts failed:', e.message);
     return { statusCode: 500, body: JSON.stringify({ error: e.message }) };

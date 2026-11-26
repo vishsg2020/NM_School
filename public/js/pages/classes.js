@@ -76,7 +76,7 @@ export async function renderActivity(page, { query }) {
           + (r.feedback_rating ? `<span class="sub">Parent ${starsText(r.feedback_rating)}</span>` : r.feedback_token && !r.feedback_at ? '<span class="sub">Feedback link sent</span>' : '') },
         { label: 'Topics', cell: r => esc(r.topics || '—') },
         { label: 'Remaining', cls: 'num', cell: r => `${r.remaining_classes} <span class="sub">of ${r.total_classes}</span>` },
-        { label: 'Actions', cls: 'cell-actions', cell: r => `<button class="btn small ${r.status === 'Scheduled' ? 'primary' : ''}" type="button" data-open="${r.id}">${r.status === 'Scheduled' ? 'Record' : 'View'}</button>`
+        { label: 'Actions', cls: 'cell-actions', cell: r => `${r.status === 'Scheduled' && r.meet_link && r.scheduled_at.slice(0, 10) >= todayLocal() ? `<a class="btn small primary" href="${esc(r.meet_link)}" target="_blank" rel="noopener">Join Meet</a> ` : ''}<button class="btn small ${r.status === 'Scheduled' && !r.meet_link ? 'primary' : ''}" type="button" data-open="${r.id}">${r.status === 'Scheduled' ? 'Record' : 'View'}</button>`
           + (r.status === 'Scheduled' ? ` <details class="rowmenu"><summary class="btn small" aria-label="More actions for ${esc(r.class_code)}">⋯</summary><div class="rowmenu-list">
               <button type="button" data-change="${r.id}">Change date / time${isMgr ? ' / teacher' : ''}</button>
               <button type="button" class="danger-text" data-del="${r.id}">Delete this class</button></div></details>` : '') },
@@ -114,9 +114,10 @@ async function monthView(page, list, form, month, isMgr) {
   const prev = addDays(first, -1).slice(0, 7); const next = addDays(last, 1).slice(0, 7);
   list.innerHTML = stateBox('loading');
   const qs = new URLSearchParams(Object.entries({ ...d, date_from: gridStart, date_to: gridEnd, order: 'asc' }).filter(([, v]) => v));
-  const [classes, pretests] = await Promise.all([
+  const [classes, pretests, marks] = await Promise.all([
     get('/api/classes?' + qs),
     d.student || d.status ? Promise.resolve([]) : get(`/api/candidates?date_from=${gridStart}&date_to=${gridEnd}${isMgr && d.teacher ? '&teacher=' + d.teacher : ''}`).catch(() => []),
+    get(`/api/calendar/marks?from=${gridStart}&to=${gridEnd}${isMgr && d.teacher ? '&teacher=' + d.teacher : ''}`).catch(() => ({ holidays: [], leave: [] })),
   ]);
   page.querySelector('#c-count').textContent = `${classes.filter(c => c.scheduled_at.startsWith(month)).length} classes in ${MONTHS[m - 1]} ${y}`;
   const today = todayLocal();
@@ -136,7 +137,11 @@ async function monthView(page, list, form, month, isMgr) {
   for (let day = gridStart; day <= gridEnd; day = addDays(day, 1)) {
     const evs = (byDay.get(day) || []).sort((a, b) => a.at.localeCompare(b.at));
     const out = !day.startsWith(month);
-    cells += `<div class="mday ${out ? 'out' : ''} ${day === today ? 'today' : ''}" aria-label="${esc(fmtDate(day))}"><div class="mnum">${Number(day.slice(8))}</div>
+    const hol = marks.holidays.find(h => h.date === day);
+    const lv = marks.leave.filter(l => l.date_from <= day && day <= l.date_to && l.status === 'approved');
+    cells += `<div class="mday ${out ? 'out' : ''} ${day === today ? 'today' : ''} ${hol && hol.decision === 'closed' ? 'hol' : ''}" aria-label="${esc(fmtDate(day))}"><div class="mnum">${Number(day.slice(8))}</div>
+      ${hol ? `<span class="cal-mark ${hol.decision === 'closed' ? '' : 'open'}" title="${esc(hol.name)}">${esc(hol.name)}</span>` : ''}
+      ${lv.length ? `<span class="cal-mark leave" title="${esc(lv.map(l => l.teacher_name).join(', '))} on leave">${lv.length === 1 ? esc(lv[0].teacher_name.split(' ').slice(-2).join(' ')) : lv.length + ' teachers'} on leave</span>` : ''}
       ${evs.slice(0, MAX).map(e => e.html).join('')}
       ${evs.length ? `<a class="mcount" href="#/classes?view=list&date=${day}${d.teacher ? '&teacher=' + d.teacher : ''}" aria-label="${evs.length} on ${esc(fmtDate(day))}">${evs.length}</a>` : ''}
       ${evs.length > MAX ? `<a class="mmore" href="#/classes?view=list&date=${day}${d.teacher ? '&teacher=' + d.teacher : ''}">+${evs.length - MAX} more</a>` : ''}</div>`;
@@ -145,7 +150,7 @@ async function monthView(page, list, form, month, isMgr) {
       <h2>${MONTHS[m - 1]} ${y}</h2><a class="btn small" href="#/classes?view=month&month=${next}" aria-label="Next month">›</a>
       <a class="btn small" href="#/classes?view=month&month=${today.slice(0, 7)}">Today</a></div>
     <div class="month-grid">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(w => `<div class="mdn">${w}</div>`).join('')}${cells}</div>
-    <div class="mlegend"><span><i class="sched"></i>Scheduled</span><span><i class="done"></i>Completed</span><span><i class="late"></i>Past, not updated</span><span><i class="cancel"></i>Cancelled / absent</span><span><i class="pre"></i>Pre-test</span></div>`;
+    <div class="mlegend"><span><i class="sched"></i>Scheduled</span><span><i class="done"></i>Completed</span><span><i class="late"></i>Past, not updated</span><span><i class="cancel"></i>Cancelled / absent</span><span><i class="pre"></i>Pre-test</span><span><i class="holk"></i>Holiday / leave</span></div>`;
   // keep current filters on the month arrows
   const extra = Object.entries(d).filter(([, v]) => v).map(([k, v]) => `&${k}=${encodeURIComponent(v)}`).join('');
   list.querySelectorAll('.mhead a').forEach(a => { a.href += extra; });
@@ -461,8 +466,12 @@ function dayCell(date, data, today, oneTeacher) {
     ...data.pretests.filter(p => p.pretest_at.startsWith(date)).map(p => ({ at: p.pretest_at, html:
       `<a class="ev pretest" href="#/candidate/${p.id}"><b>${esc(fmtTime(p.pretest_at.slice(11)))} Pre-test</b>${esc(p.student_name)}${oneTeacher ? '' : ` · ${esc(p.teacher_name || 'Unassigned')}`}${p.time_confirmation !== 'Confirmed' ? ' · time not confirmed' : ''}</a>` })),
   ].sort((a, b) => a.at.localeCompare(b.at));
-  return `<section class="day ${date === today ? 'today' : ''}" aria-label="${esc(fmtDate(date))}">
+  const hol = (data.holidays || []).find(h => h.date === date);
+  const lv = (data.leave || []).filter(l => l.date_from <= date && date <= l.date_to);
+  return `<section class="day ${date === today ? 'today' : ''} ${hol && hol.decision === 'closed' ? 'hol' : ''}" aria-label="${esc(fmtDate(date))}">
     <div class="day-head"><span>${esc(fmtDate(date).replace(/ \d{4}$/, ''))}</span>${date === today ? '<span>Today</span>' : ''}</div>
+    ${hol ? `<span class="cal-mark ${hol.decision === 'closed' ? '' : 'open'}">${esc(hol.name)}${hol.decision === 'closed' ? ' · closed' : hol.decision === 'open' ? ' · classes run' : ''}</span>` : ''}
+    ${lv.map(l => `<span class="cal-mark leave">${oneTeacher ? '' : esc(l.teacher_name) + ' · '}${l.kind === 'unavailable' ? 'unavailable' : l.status === 'pending' ? 'leave (pending)' : 'on leave'}${l.day_part !== 'full' ? ' · ' + (l.day_part === 'first_half' ? 'before 1 PM' : 'from 1 PM') : ''}</span>`).join('')}
     ${oneTeacher ? `<div class="day-hours">${hours.length ? 'Working ' + hours.map(h => `${fmtTime(h.start_time)}–${fmtTime(h.end_time)}`).join(', ') : 'Not a working day'}</div>` : ''}
     ${events.map(e => e.html).join('') || '<div class="muted small">Nothing booked</div>'}</section>`;
 }

@@ -7,10 +7,18 @@ const MAKEUP_STATUSES = ['Student Absent', 'Teacher Absent'];
 // Terms on the parent page: up to 2 misses without notice are free per course; each further one is chargeable.
 const FREE_MISSES = 2;
 
-/** End date of the course: the weekly slot projected for the package plus one make-up per missed class. */
-function endDateFor(e, makeups = 0) {
+/**
+ * End date of the course: the weekly slot projected for the package plus one make-up per missed or moved class,
+ * skipping closed holidays (skip). lost = holiday classes cancelled without make-up.
+ */
+function endDateFor(e, makeups = 0, skip = null, lost = 0) {
   if (!e.slot_days || !e.start_date) return null;
-  return projectDates(e.start_date, e.slot_days.split(',').map(Number), e.total_classes + makeups).at(-1) || null;
+  return projectDates(e.start_date, e.slot_days.split(',').map(Number), Math.max(e.total_classes + makeups - lost, 0), skip).at(-1) || null;
+}
+
+/** Dates the academy is closed (holidays decided as closed). */
+async function closedDates(h) {
+  return new Set((await h.all(`SELECT date FROM holiday_decisions WHERE decision = 'closed'`)).map(r => r.date));
 }
 
 /** Recalculates and saves an enrollment's end date (call inside the transaction that changed its classes). */
@@ -34,15 +42,20 @@ async function plannedEndDate(t, e, { restartOn = null } = {}) {
   const last = pauses.at(-1);
   if (last && !last.restarted_on && !restartOn) return null;
   const from = restartOn || (last && last.restarted_on);
+  const skip = await closedDates(t);
+  // Make-ups: missed classes and classes moved for a teacher's leave. Lost: holiday classes cancelled without make-up.
+  const MISSED = `(status IN ('Student Absent','Teacher Absent') OR moved_for = 'leave')`;
   if (!from) {
-    const n = (await t.get(`SELECT COUNT(*) AS n FROM classes WHERE enrollment_id = ? AND status IN ('Student Absent','Teacher Absent')`, [e.id])).n;
-    return endDateFor(e, n);
+    const r = await t.get(`SELECT (SELECT COUNT(*) FROM classes WHERE enrollment_id = @id AND ${MISSED}) AS n,
+      (SELECT COUNT(*) FROM classes WHERE enrollment_id = @id AND moved_for = 'lost') AS lost`, { id: e.id });
+    return endDateFor(e, r.n, skip, r.lost);
   }
   const r = await t.get(`SELECT
       (SELECT COUNT(*) FROM classes WHERE enrollment_id = @id AND counted = 1 AND substr(scheduled_at,1,10) < @from) AS done_before,
-      (SELECT COUNT(*) FROM classes WHERE enrollment_id = @id AND status IN ('Student Absent','Teacher Absent') AND substr(scheduled_at,1,10) >= @from) AS missed_after`,
+      (SELECT COUNT(*) FROM classes WHERE enrollment_id = @id AND ${MISSED} AND substr(scheduled_at,1,10) >= @from) AS missed_after,
+      (SELECT COUNT(*) FROM classes WHERE enrollment_id = @id AND moved_for = 'lost' AND substr(scheduled_at,1,10) >= @from) AS lost_after`,
   { id: e.id, from });
-  return endDateFor({ ...e, start_date: from, total_classes: Math.max(e.total_classes - r.done_before, 0) }, r.missed_after);
+  return endDateFor({ ...e, start_date: from, total_classes: Math.max(e.total_classes - r.done_before, 0) }, r.missed_after, skip, r.lost_after);
 }
 
 /** Per-class rate for extra-class charges: total fee ÷ classes, whole rupees. */
@@ -79,7 +92,7 @@ function missedSummary(e, classes, extras = []) {
   };
 }
 
-module.exports = { MAKEUP_STATUSES, FREE_MISSES, endDateFor, refreshEndDate, plannedEndDate, perClassRate, missedSummary };
+module.exports = { MAKEUP_STATUSES, FREE_MISSES, endDateFor, closedDates, refreshEndDate, plannedEndDate, perClassRate, missedSummary };
 
 /**
  * When a course's last class is completed and a renewal is waiting ('Upcoming'), the finished course becomes

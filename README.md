@@ -303,6 +303,51 @@ period is a single month (for example This month).
 - The family's local time is shown next to IST on the candidate page, the demo invite, the student profile and the
   parent's student page.
 
+## Leave & holidays, class links (round 2)
+
+**Classes → Leave & holidays** (Manager and Admin).
+
+- **Teacher leave.** Add leave from **Teachers → Add leave** or this page: teacher, dates, whole day or a half day
+  (first half = classes before 1:00 PM IST, second half = from 1:00 PM). The preview lists every class it hits, with a
+  suggested substitute: free then, same class type, teaches the level, lightest week.
+  Saving makes **one link per family** (1:1 students). **Copy message** / **Copy all messages** gives the WhatsApp text.
+  The family opens the link (no login), sees the classes in IST and their own time, and chooses **class with another
+  teacher** or **move the classes** (added after the last class; the new end date is shown). They confirm with the
+  **last 4 digits of their phone number** as the PIN. One answer per link; 5 wrong PINs lock it (**Unlock link**).
+  - Move: the classes are cancelled (marked "moved for leave"), the same number are booked after the last class on the
+    weekly days, and the end date moves.
+  - Substitute: the substitute teaches those classes (teacher pay follows who taught). If they are no longer free when
+    the family answers, the classes are moved instead and the Manager is told.
+  - If no one is free, the family's page only offers Move.
+  - **Groups (3:1 / 10:1)** get no link; the Manager decides (substitute, move, or cancel without make-up).
+  - **No answer 3 hours before the first affected class:** the default applies (substitute if free, otherwise move;
+    changeable per leave). This runs every 15 minutes from the scheduled function and whenever the page is opened.
+  - **Cancel the leave:** families not yet answered are no longer asked; answers already given stay.
+- **Holidays.** Add a closed day (or range). The classes that day either **move to the end of each course** (end dates
+  move by one class day) or are **cancelled without make-up** (the package is one class shorter; end dates stay).
+  "Schedule all classes" skips closed days, end dates skip them, and demo teacher suggestions treat them as closed.
+- Booking a class or a demo on a holiday or for a teacher on leave **warns, never blocks** (pending leave: a softer
+  warning). The calendars show holidays and leave.
+- **Class link (Google Meet).** A course held on Google Meet gets one recurring Meet link when the admission is saved
+  (uses the Google account connected in Settings). A 3:1 / 10:1 group shares one link. It shows on the student profile
+  (Copy message for family, New link), as **Join Meet** on Class Activity, and as **Join class** on the parent page.
+
+### NM Office feed (optional, read-only)
+
+When NM Office is ready, it becomes the source of leave and public holidays; School keeps a local copy and never writes
+back. Set in Netlify → Environment variables: `NM_OFFICE_URL`, `NM_OFFICE_API_KEY`, `NM_OFFICE_WEBHOOK_SECRET`
+(from NM Office → Settings → Connections). Give NM Office the notice address `<School URL>/api/hooks/nm-office`.
+Without `NM_OFFICE_URL`, School works exactly as above.
+
+- Sync: signed change notices (HMAC-SHA256 of `timestamp.body`, under 5 minutes old), a 15-minute safety net (version
+  check), and **Sync now** on the NM Office tab (last sync, result, and teachers whose email isn't found here).
+- The copy for today − 30 to today + 180 days is replaced on each sync. Teachers are matched by email.
+- New approved leave that hits classes becomes a leave to handle (families asked as above). Pending leave only warns.
+- Leave changed or cancelled in NM Office after families answered is **flagged** ("Changed in NM Office"), never undone;
+  **Check the classes again** asks any newly affected families.
+- A new NM Office holiday waits for the Manager: **Close classes** (move / no make-up) or **Classes run as usual**.
+- While connected, Add leave and Add holiday are hidden here (add them in NM Office).
+
 ## Calls (tele team)
 
 **Pre-tests → Calls** replaces the Sales Management Google Sheet. Sales Team members see their own leads and unassigned
@@ -378,6 +423,7 @@ menu and buttons only follow it. Every change to the grid is in the audit histor
 | Payments & fees | Edit | Edit | — | — | — |
 | Calendar & Class Activity | Edit | Edit | — | Edit (own) | — |
 | Teachers & pay | Edit | Edit | — | — | — |
+| Leave & holidays | Edit | Edit | — | — | — |
 | Reports (incl. trends, royalty, Excel) | Edit | View | — | — | View |
 | Users, Roles & access, Settings | Edit | — | — | — | — |
 
@@ -450,7 +496,7 @@ These are the defaults (the access before roles could be changed, plus the two n
 
 ## 8. What was tested before handover
 
-- **Acceptance tests:** all 32 pass on PostgreSQL 17 (local PGlite), including the concurrent class-completion test.
+- **Acceptance tests:** all 33 pass on PostgreSQL 17 (local PGlite), including the concurrent class-completion test.
 - **Migration runner:** applies `0001` and `0002` once, and a second run changes nothing.
 - **Data API lock-down:** row-level security is on for all 14 tables. A Supabase-style API role sees 0 rows, while the app's own connection sees all of them.
 - **Netlify's bundler:** it packaged the function (1.4 MB) with the optional certificate file. The packaged function ran from an unrelated folder using only `DATABASE_URL`: first Manager created, Secure cookie, Dashboard, Reports, Teachers, Pre-Test Queue, and adding a candidate.

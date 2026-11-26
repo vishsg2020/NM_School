@@ -354,6 +354,7 @@ export function candidateForm(c, after, { prefill = null, callLead = null } = {}
           const items = [
             ...r.busy.map(b => `${b.kind} ${b.code} with ${b.student_name}, ${fmtTime(b.start.slice(11))}–${fmtTime(b.end.slice(11))}`),
             ...r.warnings.map(w => `This time is ${w}`),
+            ...(r.notes || []),
           ];
           box.innerHTML = items.length ? `<div class="notice warn" role="alert"><strong>${esc(r.teacher)} ${r.busy.length ? 'is busy at this time' : 'may not be available'}:</strong>
             <ul>${items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>You can still save, or pick another time or teacher.</div>` : '';
