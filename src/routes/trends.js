@@ -2,7 +2,6 @@
 // Manager dashboard charts: fees, admissions, classes, pre-test results and open fees for a period.
 // Every figure is worked out from the records each time; no totals are stored. The rules match the lists the
 // bars link to (Payments, Students, Class Activity, Pre-Test Queue), and the tests check that they agree.
-const { requireRole } = require('../auth');
 const { bad, oneOf, idParam, isValidDate, today, istDay } = require('../util');
 
 const RESULTS = ['Confirmed', 'Follow-up', 'Not Interested'];
@@ -35,8 +34,9 @@ function buckets(group, from, to) {
 }
 const fill = (keys, rows, pick) => { const m = new Map(rows.map(r => [r.period, r])); return keys.map(k => ({ period: k, ...pick(m.get(k) || {}) })); };
 
-module.exports = (app, { db }) => {
-  app.get('/api/dashboard/trends', requireRole('manager'), async (req, res) => {
+module.exports = (app, { db , access }) => {
+  const { perm, requireAdmin: admin } = access;
+  app.get('/api/dashboard/trends', perm('reports'), async (req, res) => {
     const q = req.query; const t = today();
     const from = q.date_from || ''; const to = q.date_to || '';
     if (from && !isValidDate(from)) throw bad('From date is not valid');

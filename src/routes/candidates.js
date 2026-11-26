@@ -1,5 +1,4 @@
 'use strict';
-const { requireRole } = require('../auth');
 const { audit, history } = require('../audit');
 const { isUniqueViolation } = require('../db');
 const google = require('../google');
@@ -56,7 +55,7 @@ async function nextLeadId(t) {
 }
 
 async function validateSalesRep(db, id) {
-  const r = await db.get(`SELECT id FROM users WHERE id = ? AND active = 1 AND role IN ('sales','manager')`, [id]);
+  const r = await db.get(`SELECT id FROM users WHERE id = ? AND active = 1 AND role IN ('sales','manager','admin')`, [id]);
   if (!r) throw bad('Assigned Sales Representative must be an active Sales Team member or Manager', { field: 'Assigned Sales Representative' });
 }
 async function validateTeacher(db, id) {
@@ -156,11 +155,12 @@ async function syncMeet(db, before, c) {
   }
 }
 
-module.exports = (app, { db }) => {
+module.exports = (app, { db , access }) => {
+  const { perm, requireAdmin: admin } = access;
   const byId = id => db.get(`${SELECT} WHERE c.id = ?`, [id]);
 
   // ---------- Pre-Test Queue ----------
-  app.get('/api/candidates', async (req, res) => {
+  app.get('/api/candidates', perm('pretests'), async (req, res) => {
     const q = req.query;
     const where = [];
     const p = {};
@@ -203,7 +203,7 @@ module.exports = (app, { db }) => {
     res.json(rows);
   });
 
-  app.get('/api/candidates/:id', async (req, res) => {
+  app.get('/api/candidates/:id', perm('pretests'), async (req, res) => {
     const c = await byId(idParam(req.params.id));
     if (!c || !canSee(req.user, c)) throw notFound('Candidate');
     const result = (await db.get(`SELECT pr.*, t.name AS teacher_name, u.name AS submitted_by_name, rv.name AS reviewed_by_name
@@ -213,7 +213,7 @@ module.exports = (app, { db }) => {
     res.json({ ...out, result, history: req.user.role === 'manager' ? await history(db, 'candidate', c.id) : undefined });
   });
 
-  app.post('/api/candidates', requireRole('manager', 'sales'), async (req, res) => {
+  app.post('/api/candidates', perm('pretests'), async (req, res) => {
     const b = req.body;
     const key = str(b.idempotency_key, { max: 80, name: 'Request key' });
     const replay = async () => {
@@ -292,7 +292,7 @@ module.exports = (app, { db }) => {
     res.status(201).json({ ...(await byId(id)), ...meet });
   });
 
-  app.patch('/api/candidates/:id', requireRole('manager', 'sales'), async (req, res) => {
+  app.patch('/api/candidates/:id', perm('pretests'), async (req, res) => {
     const before = await db.get('SELECT * FROM candidates WHERE id = ?', [idParam(req.params.id)]);
     if (!before) throw notFound('Candidate');
     const b = req.body;
@@ -343,7 +343,7 @@ module.exports = (app, { db }) => {
   });
 
   // Create the Meet link on demand (older candidates, or after connecting Google / fixing an error).
-  app.post('/api/candidates/:id/meet', requireRole('manager', 'sales'), async (req, res) => {
+  app.post('/api/candidates/:id/meet', perm('pretests'), async (req, res) => {
     const c = await db.get('SELECT * FROM candidates WHERE id = ?', [idParam(req.params.id)]);
     if (!c) throw notFound('Candidate');
     if (!c.pretest_at) throw bad('Set the pre-test date and time first');
@@ -378,7 +378,7 @@ module.exports = (app, { db }) => {
       WHERE s.candidate_id = ? AND e.teacher_id = ?`, [c.id, user.teacher_id]));
   };
 
-  app.get('/api/candidates/:id/files', async (req, res) => {
+  app.get('/api/candidates/:id/files', perm('pretests'), async (req, res) => {
     const c = await db.get('SELECT * FROM candidates WHERE id = ?', [idParam(req.params.id)]);
     if (!c || !canSee(req.user, c)) throw notFound('Candidate');
     const kind = oneOf(req.query.kind || 'test_paper', FILE_KINDS, { name: 'Kind' });
@@ -387,7 +387,7 @@ module.exports = (app, { db }) => {
       FROM pretest_files f JOIN users u ON u.id = f.uploaded_by WHERE f.candidate_id = ? AND f.kind = ? ORDER BY f.id`, [c.id, kind]));
   });
 
-  app.post('/api/candidates/:id/files', requireRole('manager', 'teacher'), async (req, res) => {
+  app.post('/api/candidates/:id/files', perm('results'), async (req, res) => {
     const c = await db.get('SELECT * FROM candidates WHERE id = ?', [idParam(req.params.id)]);
     if (!c || !canSee(req.user, c)) throw notFound('Candidate');
     const b = req.body;
@@ -418,7 +418,7 @@ module.exports = (app, { db }) => {
     res.status(201).json({ id, kind, filename, mime, size_bytes: buf.length });
   });
 
-  app.get('/api/files/:id', async (req, res) => {
+  app.get('/api/files/:id', perm(['pretests', 'students']), async (req, res) => {
     const f = await db.get('SELECT * FROM pretest_files WHERE id = ?', [idParam(req.params.id)]);
     const c = f && await db.get('SELECT * FROM candidates WHERE id = ?', [f.candidate_id]);
     if (!f || !c || !(await canSeeFile(req.user, c, f))) throw notFound('File');
@@ -431,7 +431,7 @@ module.exports = (app, { db }) => {
     res.send(f.data);
   });
 
-  app.delete('/api/files/:id', requireRole('manager', 'teacher'), async (req, res) => {
+  app.delete('/api/files/:id', perm('results'), async (req, res) => {
     const f = await db.get('SELECT id, candidate_id, filename, kind FROM pretest_files WHERE id = ?', [idParam(req.params.id)]);
     const c = f && await db.get('SELECT * FROM candidates WHERE id = ?', [f.candidate_id]);
     if (!f || !c || !(await canSeeFile(req.user, c, f))) throw notFound('File');
@@ -445,7 +445,7 @@ module.exports = (app, { db }) => {
   });
 
   // ---------- Teacher clash check for a pre-test time (warning only, never blocks) ----------
-  app.get('/api/pretest-clash', requireRole('manager'), async (req, res) => {
+  app.get('/api/pretest-clash', perm('pretests', { level: 'edit', manager: true }), async (req, res) => {
     const q = req.query;
     const teacherId = idParam(q.teacher);
     const at = String(q.at || '');
@@ -477,7 +477,7 @@ module.exports = (app, { db }) => {
   });
 
   // ---------- Pre-Test Result ----------
-  app.put('/api/candidates/:id/result', requireRole('manager', 'teacher'), async (req, res) => {
+  app.put('/api/candidates/:id/result', perm('results'), async (req, res) => {
     const cand = await db.get('SELECT * FROM candidates WHERE id = ?', [idParam(req.params.id)]);
     if (!cand || !canSee(req.user, cand)) throw notFound('Candidate');
     if (!cand.pretest_teacher_id) throw bad('Assign a pre-test teacher before recording the assessment');
@@ -539,7 +539,7 @@ module.exports = (app, { db }) => {
       }
       // Tell every Manager and this candidate's Sales rep.
       const teacher = await t.get('SELECT name FROM teachers WHERE id = ?', [cand.pretest_teacher_id]);
-      const recipients = (await t.all(`SELECT id FROM users WHERE active = 1 AND (role = 'manager' OR id = ?)`, [cand.sales_rep_id])).map(u => u.id);
+      const recipients = (await t.all(`SELECT id FROM users WHERE active = 1 AND (role IN ('manager','admin') OR id = ?)`, [cand.sales_rep_id])).map(u => u.id);
       const extra = r.admission_status === 'Follow-up'
         ? ` · follow up ${fmtWhen(r.followup_date, r.followup_time)}${r.followup_channel ? ' via ' + r.followup_channel : ''}`
         : r.admission_status === 'Confirmed' ? ' · ready for admission setup' : '';
@@ -553,7 +553,7 @@ module.exports = (app, { db }) => {
     res.json(await db.get('SELECT * FROM pretest_results WHERE candidate_id = ?', [cand.id]));
   });
 
-  app.post('/api/candidates/:id/result/review', requireRole('manager'), async (req, res) => {
+  app.post('/api/candidates/:id/result/review', perm('results', { manager: true }), async (req, res) => {
     const r = await db.get('SELECT * FROM pretest_results WHERE candidate_id = ?', [idParam(req.params.id)]);
     if (!r) throw notFound('Assessment');
     const reviewed = bool(req.body.reviewed ?? true);

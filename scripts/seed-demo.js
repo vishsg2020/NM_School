@@ -29,7 +29,9 @@ await applyMigrations(pool);
 const db = createDb(pool);
 if ((await db.get('SELECT COUNT(*) n FROM users')).n) { console.error('Refusing to seed: this database already has users.'); process.exit(1); }
 const h = hashPassword(PW);
+await db.run(`INSERT INTO users (name,email,password_hash,role) VALUES ('Demo Admin','admin@demo.local',?,'admin')`, [h]);
 await db.run(`INSERT INTO users (name,email,password_hash,role) VALUES ('Demo Manager','manager@demo.local',?,'manager')`, [h]);
+await db.run(`INSERT INTO users (name,email,password_hash,role) VALUES ('Demo Report Viewer','viewer@demo.local',?,'viewer')`, [h]);
 await db.run(`INSERT INTO users (name,email,password_hash,role) VALUES ('Demo Sales One','sales1@demo.local',?,'sales')`, [h]);
 await db.run(`INSERT INTO users (name,email,password_hash,role) VALUES ('Demo Sales Two','sales2@demo.local',?,'sales')`, [h]);
 
@@ -45,7 +47,7 @@ async function call(who, method, url, body) {
 }
 const day = n => addMinutes(`${today()}T00:00`, n * 1440).slice(0, 10);
 
-  await call('m', 'POST', '/api/login', { email: 'manager@demo.local', password: PW });
+  await call('m', 'POST', '/api/login', { email: 'admin@demo.local', password: PW });
   await call('s', 'POST', '/api/login', { email: 'sales1@demo.local', password: PW });
   const wk = [1, 2, 3, 4, 5, 6];
   const T = [];
@@ -94,6 +96,6 @@ const day = n => addMinutes(`${today()}T00:00`, n * 1440).slice(0, 10);
     }
   }
   console.log(`Demo data written${devDb ? ' to ' + dir : ''}. Start it with: LOCAL_DB_DIR=${devDb ? dir : '<dir>'} npm start`);
-  console.log(`Sign in with manager@demo.local / sales1@demo.local / teacher@demo.local, password "${PW}".`);
+  console.log(`Sign in with admin@demo.local / manager@demo.local / sales1@demo.local / teacher@demo.local / viewer@demo.local, password "${PW}".`);
   server.close(); await pool.end(); if (devDb) await devDb.stop();
 })().catch(e => { console.error(e); process.exit(1); });

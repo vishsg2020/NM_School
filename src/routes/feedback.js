@@ -2,7 +2,6 @@
 // Class and course feedback: links parents open without logging in, the teacher's end-of-course report,
 // and the Manager's view of the answers.
 const crypto = require('crypto');
-const { requireRole } = require('../auth');
 const { audit } = require('../audit');
 const { notify, fmtWhen } = require('../notify');
 const { bad, notFound, conflict, str, int, oneOf, idParam } = require('../util');
@@ -44,12 +43,13 @@ async function feedbackSummary(db, month) {
   })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-module.exports = (app, { db }) => {
+module.exports = (app, { db , access }) => {
+  const { perm, requireAdmin: admin } = access;
   const ownClass = (user, teacherId) => user.role === 'manager' || (user.role === 'teacher' && user.teacher_id === teacherId);
   const newToken = () => crypto.randomBytes(18).toString('base64url');
 
   // ---------- Links ----------
-  app.post('/api/classes/:id/feedback-link', requireRole('manager', 'teacher'), async (req, res) => {
+  app.post('/api/classes/:id/feedback-link', perm('classes'), async (req, res) => {
     const cl = await db.get(`SELECT cl.*, c.student_name FROM classes cl JOIN enrollments e ON e.id = cl.enrollment_id
       JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id WHERE cl.id = ?`, [idParam(req.params.id)]);
     if (!cl || !ownClass(req.user, cl.teacher_id)) throw notFound('Class');
@@ -70,7 +70,7 @@ module.exports = (app, { db }) => {
   });
 
   const courseDone = e => e.status === 'Completed' || e.completed_classes >= e.total_classes;
-  app.post('/api/enrollments/:id/feedback-link', requireRole('manager', 'teacher'), async (req, res) => {
+  app.post('/api/enrollments/:id/feedback-link', perm('classes'), async (req, res) => {
     const e = await db.get('SELECT * FROM enrollments WHERE id = ?', [idParam(req.params.id)]);
     if (!e || !ownClass(req.user, e.teacher_id)) throw notFound('Enrollment');
     const existing = await db.get(`SELECT token, submitted_at, expires_at FROM feedback WHERE enrollment_id = ? AND kind = 'course'`, [e.id]);
@@ -87,7 +87,7 @@ module.exports = (app, { db }) => {
   });
 
   // ---------- Teacher's end-of-course report ----------
-  app.put('/api/enrollments/:id/report', requireRole('manager', 'teacher'), async (req, res) => {
+  app.put('/api/enrollments/:id/report', perm('classes'), async (req, res) => {
     const e = await db.get('SELECT * FROM enrollments WHERE id = ?', [idParam(req.params.id)]);
     if (!e || !ownClass(req.user, e.teacher_id)) throw notFound('Enrollment');
     if (!courseDone(e)) throw bad('The end-of-course report is written once the course is completed');
@@ -104,7 +104,7 @@ module.exports = (app, { db }) => {
   });
 
   // ---------- Manager: answers ----------
-  app.get('/api/feedback', requireRole('manager'), async (req, res) => {
+  app.get('/api/feedback', perm(['students', 'teachers', 'reports'], { manager: true }), async (req, res) => {
     const q = req.query; const where = ['f.submitted_at IS NOT NULL']; const p = {};
     if (q.teacher) { where.push('f.teacher_id = @tid'); p.tid = idParam(q.teacher); }
     if (q.month && /^\d{4}-\d{2}$/.test(q.month)) { where.push('substr(f.submitted_at,1,7) = @m'); p.m = q.month; }
@@ -116,8 +116,8 @@ module.exports = (app, { db }) => {
       WHERE ${where.join(' AND ')} ORDER BY f.submitted_at DESC LIMIT 500`, p));
   });
 
-  app.get('/api/settings/feedback', requireRole('manager'), async (_req, res) => res.json({ frequency: await frequency(db) }));
-  app.put('/api/settings/feedback', requireRole('manager'), async (req, res) => {
+  app.get('/api/settings/feedback', admin, async (_req, res) => res.json({ frequency: await frequency(db) }));
+  app.put('/api/settings/feedback', admin, async (req, res) => {
     const f = oneOf(req.body.frequency, FREQUENCIES, { required: true, name: 'Frequency' });
     await db.run(`INSERT INTO app_settings (key, value, updated_by) VALUES ('feedback_frequency', ?, ?)
       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now_iso()`, [f, req.user.id]);
@@ -171,7 +171,7 @@ module.exports.publicRoutes = (app, { db }) => {
       // Tell the Managers about every course answer and about any low class rating.
       const low = f.kind === 'class' ? v.rating <= 2 : Math.min(v.teacher_rating, v.content_rating, v.progress_rating) <= 2;
       if (f.kind === 'course' || low) {
-        const managers = (await t.all(`SELECT id FROM users WHERE role = 'manager' AND active = 1`)).map(u => u.id);
+        const managers = (await t.all(`SELECT id FROM users WHERE role IN ('manager','admin') AND active = 1`)).map(u => u.id);
         const when = f.scheduled_at ? fmtWhen(f.scheduled_at.slice(0, 10), f.scheduled_at.slice(11)) : '';
         await notify(t, managers, f.kind === 'class' ? {
           kind: 'feedback_low', title: `Low class rating: ${f.student_name} (${v.rating}★)`,

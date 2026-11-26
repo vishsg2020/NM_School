@@ -534,3 +534,19 @@ a.kpi:hover { border-color: #B7C4BE; }
 .chip input:focus-visible + span { outline: 3px solid var(--green); outline-offset: 2px; }
 .plain { list-style: none; margin: 0; padding: 0; } .plain li { padding: 2px 0; }
 .act-tools { margin: 10px 0 14px; } .act-tools:empty { display: none; }
+/* View-only access (Settings → Roles & access): hide buttons that change things. */
+body[data-ro] .main .btn.primary, body[data-ro] .main .btn.danger, body[data-ro] .main .cell-actions,
+body[data-ro] .main details.rowmenu, body[data-ro] .main [data-edit], body[data-ro] .main [data-pay], body[data-ro] .main [data-waive],
+body[data-ro] .main [data-act]:not([data-act="share"]), body[data-ro] .drawer-foot .btn.primary, body[data-ro] .drawer-foot .btn.danger { display: none !important; }
+.ro-note { margin: 0 0 12px; }
+/* Settings → Roles & access */
+.access-grid { width: 100%; border-collapse: collapse; font-size: 14px; }
+.access-grid th, .access-grid td { padding: 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.access-grid thead th { font-size: 12.5px; color: var(--muted); background: var(--bg, #F4F7F5); }
+.access-grid select { min-width: 84px; }
+.access-grid select.lv-edit { border-color: var(--brand); background: var(--green-soft); color: var(--green); font-weight: 600; }
+.access-grid select.lv-view { background: #EEF4FB; border-color: #9DB8D6; color: #24507A; }
+.access-grid .own { display: block; font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.access-grid .locked { font-weight: 600; color: var(--green); }
+.access-wrap { overflow-x: auto; }
+.access-grid th .sub { display: block; font-weight: 400; color: var(--muted); font-size: 12.5px; margin-top: 2px; }

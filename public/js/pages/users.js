@@ -1,17 +1,17 @@
-import { api, get, esc, html, raw, pill, table, drawer, onSubmit, options, toast, roleName, state, fmtStamp } from '../core.js';
+import { api, get, esc, html, raw, pill, table, drawer, onSubmit, options, toast, roleName, state, fmtStamp, ROLE_OPTIONS } from '../core.js';
 
 export async function render(page) {
   const [users, teachers] = await Promise.all([get('/api/users'), get('/api/teachers/options')]);
-  page.innerHTML = `<div class="page-head"><div><h1>Users</h1><div class="sub">Who can sign in, and with which role.</div></div>
+  page.innerHTML = `<div class="page-head"><div><h1>Users</h1><div class="sub">Who can sign in, and with which role. What each role can do is set under Roles &amp; access.</div></div>
     <div class="actions"><button class="btn primary" type="button" id="add-u">Add user</button></div></div><div id="u-list"></div>`;
   page.querySelector('#u-list').innerHTML = table([
     { label: 'Name', cell: u => `${esc(u.name)}${u.id === state.me.id ? ' <span class="muted">(you)</span>' : ''}<span class="sub">${esc(u.email)}</span>` },
-    { label: 'Role', cell: u => esc(roleName(u.role)) + (u.teacher_name ? `<span class="sub">${esc(u.teacher_name)}</span>` : '') },
+    { label: 'Role', cell: u => pill(roleName(u.role), { admin: 'green', manager: 'green', viewer: 'amber' }[u.role] || '').__raw + (u.teacher_name ? `<span class="sub">${esc(u.teacher_name)}</span>` : '') },
     { label: 'Created', cell: u => esc(fmtStamp(u.created_at)) },
     { label: 'Status', cell: u => pill(u.active ? 'Active' : 'Inactive').__raw },
     { label: 'Actions', cls: 'cell-actions', cell: u => `<button class="btn small" type="button" data-edit="${u.id}">Edit</button>` },
   ], users);
-  const reload = () => { window.dispatchEvent(new Event('nm:changed')); render(page); };
+  const reload = () => { window.dispatchEvent(new Event('nm:changed')); window.dispatchEvent(new Event('nm:rerender')); };
   page.querySelector('#add-u').addEventListener('click', () => userForm(null, teachers, users, reload));
   page.querySelector('#u-list').addEventListener('click', e => {
     const b = e.target.closest('[data-edit]');
@@ -22,16 +22,17 @@ export async function render(page) {
 function userForm(u, teachers, users, after) {
   const editing = !!u;
   const linked = new Set(users.map(x => x.teacher_id).filter(Boolean));
-  const freeTeachers = teachers.filter(t => t.active && !linked.has(t.id));
+  const freeTeachers = teachers.filter(t => t.active && (!linked.has(t.id) || t.id === u?.teacher_id));
+  const self = editing && u.id === state.me.id;
   drawer({
     title: editing ? `Edit ${u.name}` : 'Add user',
     body: html`<form id="u-form" novalidate>
       <div class="field"><label for="u-name">Name *</label><input id="u-name" name="name" required maxlength="100" value="${u?.name}"></div>
-      ${raw(editing ? html`<div class="field"><label for="u-email">Email *</label><input id="u-email" name="email" type="email" required autocomplete="off" value="${u.email}"></div><p class="muted">${roleName(u.role)}</p>` : html`
-        <div class="field"><label for="u-email">Email *</label><input id="u-email" name="email" type="email" required autocomplete="off"></div>
-        <div class="field"><label for="u-role">Role *</label><select id="u-role" name="role">${raw(options([['sales', 'Sales Team'], ['teacher', 'Teacher'], ['manager', 'Manager']], 'sales'))}</select></div>
-        <div class="field hidden" id="u-teacher-f"><label for="u-teacher">Teacher record *</label><select id="u-teacher" name="teacher_id">${raw(options(freeTeachers.map(t => [t.id, t.name]), '', freeTeachers.length ? 'Select' : 'No teacher without a login'))}</select>
-          <div class="hint">Add the teacher on the Teachers page first.</div></div>`)}
+      <div class="field"><label for="u-email">Email *</label><input id="u-email" name="email" type="email" required autocomplete="off" value="${u?.email}"></div>
+      <div class="field"><label for="u-role">Role *</label><select id="u-role" name="role" ${self ? 'disabled' : ''}>${raw(options(ROLE_OPTIONS, u?.role || 'sales'))}</select>
+        <div class="hint">${self ? 'You cannot change your own role.' : 'Admin: everything, plus users, roles and settings. Report Viewer: figures only, no changes. Changing a role signs the person out.'}</div></div>
+      <div class="field ${u?.role === 'teacher' ? '' : 'hidden'}" id="u-teacher-f"><label for="u-teacher">Teacher record *</label><select id="u-teacher" name="teacher_id">${raw(options(freeTeachers.map(t => [t.id, t.name]), u?.teacher_id || '', freeTeachers.length ? 'Select' : 'No teacher without a login'))}</select>
+        <div class="hint">Add the teacher on the Teachers page first.</div></div>
       <div class="field"><label for="u-pw">${editing ? 'New password' : 'Password *'}</label><input id="u-pw" name="password" type="password" minlength="8" autocomplete="new-password">
         <div class="hint">${editing ? 'Leave blank to keep the current password. ' : ''}At least 8 characters. Share it privately.</div></div>
       ${raw(editing && u.id !== state.me.id ? `<label class="check"><input type="checkbox" name="active" ${u.active ? 'checked' : ''}> Can sign in</label>` : '')}
@@ -44,6 +45,7 @@ function userForm(u, teachers, users, after) {
       onSubmit(form, async v => {
         if (editing) {
           const body = { name: v.name, email: v.email };
+          if (!self && v.role && v.role !== u.role) { body.role = v.role; if (v.role === 'teacher') body.teacher_id = v.teacher_id; }
           if (v.password) body.password = v.password;
           if (v.active !== undefined) body.active = v.active;
           await api('PATCH', `/api/users/${u.id}`, body);

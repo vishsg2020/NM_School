@@ -6,7 +6,6 @@
 //              notice, every further one is a ₹200 fine.
 //  Freelance – ₹100 per completed 1:1 class + ₹150 per conducted 3:1 session; no salary, no fines.
 // A 3:1 session counts once when at least one student attended (one of its class rows is Completed).
-const { requireRole } = require('../auth');
 const { bad, int, idParam, thisMonth } = require('../util');
 
 const DEFAULT_RATES = { regular_salary: 14000, regular_1to1: 10, regular_3to1: 45, absence_fine: 200, freelance_1to1: 100, freelance_3to1: 150 };
@@ -62,18 +61,19 @@ async function statement(db, month) {
   return { month, rates, teachers: lines, total: lines.reduce((s, l) => s + l.total, 0) };
 }
 
-module.exports = (app, { db }) => {
-  app.get('/api/teacher-pay', requireRole('manager'), async (req, res) => {
+module.exports = (app, { db , access }) => {
+  const { perm, requireAdmin: admin } = access;
+  app.get('/api/teacher-pay', perm('teachers'), async (req, res) => {
     const s = await statement(db, pickMonth(req.query.month));
     res.json({ ...s, teachers: s.teachers.map(({ details, ...rest }) => rest) });
   });
-  app.get('/api/teacher-pay/:id', requireRole('manager'), async (req, res) => {
+  app.get('/api/teacher-pay/:id', perm('teachers'), async (req, res) => {
     const s = await statement(db, pickMonth(req.query.month));
     const t = s.teachers.find(x => x.id === idParam(req.params.id));
     if (!t) throw bad('No pay lines for this teacher in that month');
     res.json({ month: s.month, ...t });
   });
-  app.get('/api/teacher-pay-export', requireRole('manager'), async (req, res) => {
+  app.get('/api/teacher-pay-export', perm('teachers'), async (req, res) => {
     const month = pickMonth(req.query.month);
     const s = await statement(db, month);
     const ExcelJS = require('exceljs');
@@ -111,8 +111,8 @@ module.exports = (app, { db }) => {
     res.send(Buffer.from(await wb.xlsx.writeBuffer()));
   });
 
-  app.get('/api/settings/pay-rates', requireRole('manager'), async (_req, res) => res.json({ rates: await payRates(db), defaults: DEFAULT_RATES }));
-  app.put('/api/settings/pay-rates', requireRole('manager'), async (req, res) => {
+  app.get('/api/settings/pay-rates', perm('teachers'), async (_req, res) => res.json({ rates: await payRates(db), defaults: DEFAULT_RATES }));
+  app.put('/api/settings/pay-rates', admin, async (req, res) => {
     const out = {};
     for (const k of Object.keys(DEFAULT_RATES)) out[k] = int(req.body[k], { min: 0, max: 1_000_000, required: true, name: k.replace(/_/g, ' ') });
     await db.run(`INSERT INTO app_settings (key, value, updated_by) VALUES ('pay_rates', ?, ?)

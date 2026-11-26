@@ -2,7 +2,6 @@
 // Royalty: a percentage of the fees received (Paid payments, by date received) in a month.
 // The rate and who receives it are set in Settings; each rate applies from a chosen month onwards,
 // so changing it later keeps earlier months as they were. Nothing is paid by the app.
-const { requireRole } = require('../auth');
 const { audit } = require('../audit');
 const { bad, str, thisMonth } = require('../util');
 
@@ -14,8 +13,9 @@ async function royaltyRates(db) {
 }
 const rateFor = (rates, month) => rates.filter(x => x.from <= month).at(-1) || null;
 
-module.exports = (app, { db }) => {
-  app.get('/api/royalty', requireRole('manager'), async (req, res) => {
+module.exports = (app, { db , access }) => {
+  const { perm, requireAdmin: admin } = access;
+  app.get('/api/royalty', perm('reports'), async (req, res) => {
     const month = req.query.month || thisMonth();
     if (!MONTH.test(month)) throw bad('Month is not valid');
     const rate = rateFor(await royaltyRates(db), month);
@@ -24,8 +24,8 @@ module.exports = (app, { db }) => {
       royalty: rate ? Math.round((f.fees_received * rate.rate) / 100) : null });
   });
 
-  app.get('/api/settings/royalty', requireRole('manager'), async (_req, res) => res.json({ rates: await royaltyRates(db) }));
-  app.put('/api/settings/royalty', requireRole('manager'), async (req, res) => {
+  app.get('/api/settings/royalty', admin, async (_req, res) => res.json({ rates: await royaltyRates(db) }));
+  app.put('/api/settings/royalty', admin, async (req, res) => {
     const from = str(req.body.from, { required: true, name: 'Applies from', max: 7 });
     if (!MONTH.test(from)) throw bad('Choose the month the rate applies from', { field: 'Applies from' });
     const rate = Number(req.body.rate);

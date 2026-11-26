@@ -1,13 +1,16 @@
 'use strict';
 const bcrypt = require('bcryptjs');
-const { requireRole, hashPassword } = require('../auth');
+const { hashPassword } = require('../auth');
 const { audit } = require('../audit');
 const { bad, notFound, conflict, str, oneOf, int, bool } = require('../util');
+const { ROLES, ROLE_NAMES, AREAS, EDITABLE, DEFAULTS, normalize } = require('../access');
 
 const PUBLIC = 'u.id, u.name, u.email, u.role, u.teacher_id, u.active, u.created_at';
 
-module.exports = (app, { db }) => {
-  app.get('/api/me', (req, res) => res.json({ user: req.user }));
+module.exports = (app, { db , access }) => {
+  const { perm, requireAdmin: admin } = access;
+  // Who is signed in, plus what their role may see and change (the menu and buttons follow this; the server checks it again).
+  app.get('/api/me', async (req, res) => res.json({ user: { ...req.user, perms: await access.permsFor(req.user.access_role) } }));
 
   app.post('/api/me/password', async (req, res) => {
     const u = await db.get('SELECT * FROM users WHERE id = ?', [req.user.id]);
@@ -18,21 +21,21 @@ module.exports = (app, { db }) => {
   });
 
   // Names of people who can own a lead (for dropdowns). Manager + Sales only.
-  app.get('/api/users/sales-reps', requireRole('manager', 'sales'), async (_req, res) => {
-    res.json(await db.all(`SELECT id, name, role, active FROM users u WHERE role IN ('sales','manager') ORDER BY active DESC, name`));
+  app.get('/api/users/sales-reps', perm(['calls', 'reports']), async (_req, res) => {
+    res.json(await db.all(`SELECT id, name, role, active FROM users u WHERE role IN ('sales','manager','admin') ORDER BY active DESC, name`));
   });
 
-  app.get('/api/users', requireRole('manager'), async (_req, res) => {
+  app.get('/api/users', admin, async (_req, res) => {
     res.json(await db.all(`SELECT ${PUBLIC}, t.name AS teacher_name FROM users u
       LEFT JOIN teachers t ON t.id = u.teacher_id ORDER BY u.active DESC, u.role, u.name`));
   });
 
-  app.post('/api/users', requireRole('manager'), async (req, res) => {
+  app.post('/api/users', admin, async (req, res) => {
     const b = req.body;
     const name = str(b.name, { required: true, name: 'Name', max: 100 });
     const email = str(b.email, { required: true, name: 'Email', max: 200 });
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw bad('Enter a valid email address', { field: 'Email' });
-    const role = oneOf(b.role, ['manager', 'sales', 'teacher'], { required: true, name: 'Role' });
+    const role = oneOf(b.role, ROLES, { required: true, name: 'Role' });
     let teacherId = null;
     if (role === 'teacher') {
       teacherId = int(b.teacher_id, { required: true, name: 'Teacher record', min: 1 });
@@ -46,7 +49,7 @@ module.exports = (app, { db }) => {
     res.status(201).json(await db.get(`SELECT ${PUBLIC} FROM users u WHERE id = ?`, [r.id]));
   });
 
-  app.patch('/api/users/:id', requireRole('manager'), async (req, res) => {
+  app.patch('/api/users/:id', admin, async (req, res) => {
     const before = await db.get(`SELECT ${PUBLIC} FROM users u WHERE id = ?`, [int(req.params.id, { min: 1, name: 'User' })]);
     if (!before) throw notFound('User');
     const b = req.body;
@@ -61,20 +64,48 @@ module.exports = (app, { db }) => {
     if (b.active !== undefined) {
       next.active = bool(b.active) ? 1 : 0;
       if (!next.active && before.id === req.user.id) throw bad('You cannot deactivate your own account');
-      if (!next.active && before.role === 'manager') {
-        const others = (await db.get(`SELECT COUNT(*) n FROM users WHERE role='manager' AND active=1 AND id <> ?`, [before.id])).n;
-        if (!others) throw bad('At least one active Manager is required');
-      }
+    }
+    if (b.role !== undefined && b.role !== before.role) {
+      next.role = oneOf(b.role, ROLES, { required: true, name: 'Role' });
+      if (before.id === req.user.id) throw bad('You cannot change your own role. Ask another Admin.');
+      if (next.role === 'teacher') {
+        next.teacher_id = int(b.teacher_id, { required: true, name: 'Teacher record', min: 1 });
+        if (!(await db.get('SELECT 1 AS x FROM teachers WHERE id = ?', [next.teacher_id]))) throw bad('Teacher record not found');
+        if (await db.get('SELECT 1 AS x FROM users WHERE teacher_id = ? AND id <> ?', [next.teacher_id, before.id])) throw conflict('This teacher already has a login');
+      } else next.teacher_id = null;
+    }
+    // There must always be an active Admin, or nobody could manage users and access.
+    if (before.role === 'admin' && before.active && (next.role !== 'admin' || !next.active)) {
+      const others = (await db.get(`SELECT COUNT(*) n FROM users WHERE role = 'admin' AND active = 1 AND id <> ?`, [before.id])).n;
+      if (!others) throw bad('At least one active Admin is required');
     }
     await db.tx(async t => {
-      await t.run('UPDATE users SET name = ?, email = ?, active = ? WHERE id = ?', [next.name, next.email, next.active, before.id]);
+      await t.run('UPDATE users SET name = ?, email = ?, active = ?, role = ?, teacher_id = ? WHERE id = ?', [next.name, next.email, next.active, next.role, next.teacher_id, before.id]);
       if (b.password) {
         await t.run('UPDATE users SET password_hash = ? WHERE id = ?', [hashPassword(b.password), before.id]);
         await audit(t, req.user, 'user', before.id, 'password_reset');
       }
-      if (!next.active) await t.run('DELETE FROM sessions WHERE user_id = ?', [before.id]);
+      if (!next.active || next.role !== before.role) await t.run('DELETE FROM sessions WHERE user_id = ?', [before.id]); // sign out after a role change
       await audit(t, req.user, 'user', before.id, 'updated', before, next);
     });
     res.json(await db.get(`SELECT ${PUBLIC} FROM users u WHERE id = ?`, [before.id]));
+  });
+
+  // Settings → Roles & access (Admin only): the grid of — / View / Edit per role and area.
+  app.get('/api/access', admin, async (_req, res) => {
+    const saved = await db.get(`SELECT updated_at FROM app_settings WHERE key = 'role_access'`).catch(() => null);
+    res.json({ roles: ROLES.map(r => ({ key: r, name: ROLE_NAMES[r], editable: EDITABLE.includes(r) })), areas: AREAS, grid: await access.grid(),
+      defaults: normalize(DEFAULTS), customised: Boolean(saved), updated_at: saved?.updated_at || null });
+  });
+  app.put('/api/access', admin, async (req, res) => {
+    const grid = access.parseGrid(req.body.grid);
+    const before = await access.grid();
+    await db.tx(async t => {
+      await t.run(`INSERT INTO app_settings (key, value, updated_at) VALUES ('role_access', ?, now_iso())
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`, [JSON.stringify(grid)]);
+      await audit(t, req.user, 'setting', null, 'role_access_changed', before, grid, req.body.reason || null);
+    });
+    access.clear();
+    res.json({ grid: await access.grid() });
   });
 };

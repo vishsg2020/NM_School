@@ -1,7 +1,6 @@
 'use strict';
 // AD-02: a public page for the parent (no login) — teacher, weekly slot, class calendar, end date and terms.
 const crypto = require('crypto');
-const { requireRole } = require('../auth');
 const { audit } = require('../audit');
 const { notFound, str, idParam, bool } = require('../util');
 
@@ -18,11 +17,12 @@ async function termsText(db) {
   return r && r.value != null && r.value.trim() ? r.value : DEFAULT_TERMS;
 }
 
-module.exports = (app, { db }) => {
+module.exports = (app, { db , access }) => {
+  const { perm, requireAdmin: admin } = access;
   const own = (user, e) => user.role === 'manager' || (user.role === 'teacher' && user.teacher_id === e.teacher_id);
 
   // Create (or renew) the share link of an enrollment.
-  app.post('/api/enrollments/:id/share-link', requireRole('manager', 'teacher'), async (req, res) => {
+  app.post('/api/enrollments/:id/share-link', perm('classes'), async (req, res) => {
     const e = await db.get('SELECT id, teacher_id, share_token FROM enrollments WHERE id = ?', [idParam(req.params.id)]);
     if (!e || !own(req.user, e)) throw notFound('Enrollment');
     const renew = bool(req.body?.renew);
@@ -36,8 +36,8 @@ module.exports = (app, { db }) => {
     res.status(renew ? 200 : 201).json({ token });
   });
 
-  app.get('/api/settings/terms', requireRole('manager'), async (_req, res) => res.json({ terms: await termsText(db), default: DEFAULT_TERMS }));
-  app.put('/api/settings/terms', requireRole('manager'), async (req, res) => {
+  app.get('/api/settings/terms', admin, async (_req, res) => res.json({ terms: await termsText(db), default: DEFAULT_TERMS }));
+  app.put('/api/settings/terms', admin, async (req, res) => {
     const terms = str(req.body.terms, { name: 'Terms', max: 3000 }) || '';
     await db.run(`INSERT INTO app_settings (key, value, updated_by) VALUES ('student_terms', ?, ?)
       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now_iso()`, [terms, req.user.id]);

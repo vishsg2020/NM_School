@@ -3,6 +3,7 @@ const path = require('path');
 const express = require('express');
 const cookieParser = require('cookie-parser');
 const { createAuth, requireAuth } = require('./auth');
+const { createAccess } = require('./access');
 const { HttpError } = require('./util');
 
 function createApp(db) {
@@ -39,7 +40,8 @@ function createApp(db) {
     next();
   });
 
-  const ctx = { db, auth };
+  const access = createAccess(db);
+  const ctx = { db, auth, access };
   app.post('/api/login', async (req, res) => {
     const user = await auth.login(req, res, req.body.email, req.body.password);
     res.json({ user });

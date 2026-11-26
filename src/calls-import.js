@@ -59,7 +59,7 @@ async function importCallsWorkbook(db, source, { dry = false } = {}) {
 
   const run = async t => {
     // Reps by name (case-insensitive) among Sales Team and Manager logins; missing ones become inactive Sales users.
-    const users = await t.all(`SELECT id, name FROM users WHERE role IN ('sales','manager')`);
+    const users = await t.all(`SELECT id, name FROM users WHERE role IN ('sales','manager','admin')`);
     const repIds = new Map(users.map(u => [u.name.trim().toLowerCase(), u.id]));
     const names = new Set([...leads.map(r => text(r['Assigned Rep'])), ...hist.map(h => text(h['Assigned Rep']))].filter(Boolean));
     for (const n of names) {

@@ -1,6 +1,5 @@
 'use strict';
 // Fee follow-up: WhatsApp reminder log and follow-up notes per payment, plus the reminder message settings.
-const { requireRole } = require('../auth');
 const { audit } = require('../audit');
 const { bad, notFound, str, idParam, isValidDate } = require('../util');
 
@@ -19,14 +18,15 @@ async function setting(db, key) {
 const save = (db, key, value, by) => db.run(`INSERT INTO app_settings (key, value, updated_by) VALUES (?, ?, ?)
   ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now_iso()`, [key, value, by]);
 
-module.exports = (app, { db }) => {
+module.exports = (app, { db , access }) => {
+  const { perm, requireAdmin: admin } = access;
   const reminderSettings = async () => ({
     template: (await setting(db, 'reminder_template')).trim() || DEFAULT_TEMPLATE,
     payment_details: await setting(db, 'payment_details'),
     default_template: DEFAULT_TEMPLATE,
   });
-  app.get('/api/settings/reminders', requireRole('manager'), async (_req, res) => res.json(await reminderSettings()));
-  app.put('/api/settings/reminders', requireRole('manager'), async (req, res) => {
+  app.get('/api/settings/reminders', perm('payments'), async (_req, res) => res.json(await reminderSettings()));
+  app.put('/api/settings/reminders', admin, async (req, res) => {
     await save(db, 'reminder_template', str(req.body.template, { name: 'Message', max: 2000 }) || '', req.user.id);
     await save(db, 'payment_details', str(req.body.payment_details, { name: 'Payment details', max: 500 }) || '', req.user.id);
     res.json(await reminderSettings());
@@ -44,7 +44,7 @@ module.exports = (app, { db }) => {
       (SELECT next_date FROM payment_followups WHERE payment_id = @id AND next_date IS NOT NULL ORDER BY id DESC LIMIT 1) AS next_date`, { id });
 
   // Logged when the Manager opens WhatsApp with the reminder (the person presses Send in WhatsApp).
-  app.post('/api/payments/:id/reminders', requireRole('manager'), async (req, res) => {
+  app.post('/api/payments/:id/reminders', perm('payments'), async (req, res) => {
     const p = await payment(req.params.id);
     if (p.status !== 'Pending') throw bad('This payment is already Paid');
     await db.tx(async t => {
@@ -54,7 +54,7 @@ module.exports = (app, { db }) => {
     res.status(201).json(await summary(p.id));
   });
 
-  app.post('/api/payments/:id/notes', requireRole('manager'), async (req, res) => {
+  app.post('/api/payments/:id/notes', perm('payments'), async (req, res) => {
     const p = await payment(req.params.id);
     const note = str(req.body.note, { name: 'Note', max: 1000 });
     const next = str(req.body.next_date, { name: 'Next follow-up date', max: 10 });

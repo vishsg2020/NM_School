@@ -1,5 +1,4 @@
 'use strict';
-const { requireRole } = require('../auth');
 const { audit } = require('../audit');
 const { bad, notFound, str, int, oneOf, bool, isValidTime, today } = require('../util');
 
@@ -81,13 +80,14 @@ async function deactivationImpact(db, id) {
   };
 }
 
-module.exports = (app, { db }) => {
+module.exports = (app, { db , access }) => {
+  const { perm, requireAdmin: admin } = access;
   // Minimal list for dropdowns (any signed-in role). No contact details.
   app.get('/api/teachers/options', async (_req, res) => {
     res.json(await db.all(`SELECT id, name, active, supports_1to1, supports_3to1 FROM teachers ORDER BY active DESC, name`));
   });
 
-  app.get('/api/teachers', requireRole('manager'), async (_req, res) => {
+  app.get('/api/teachers', perm('teachers'), async (_req, res) => {
     const month = today().slice(0, 7);
     const rows = await db.all(`
       SELECT t.*,
@@ -107,7 +107,7 @@ module.exports = (app, { db }) => {
     res.json(rows);
   });
 
-  app.get('/api/teachers/:id', requireRole('manager', 'teacher'), async (req, res) => {
+  app.get('/api/teachers/:id', perm('teachers', { alsoRoles: ['teacher'] }), async (req, res) => {
     const id = int(req.params.id, { min: 1, name: 'Teacher' });
     if (req.user.role === 'teacher' && req.user.teacher_id !== id) throw notFound('Teacher');
     const t = await loadTeacher(db, id);
@@ -115,7 +115,7 @@ module.exports = (app, { db }) => {
     res.json(t);
   });
 
-  app.post('/api/teachers', requireRole('manager'), async (req, res) => {
+  app.post('/api/teachers', perm('teachers'), async (req, res) => {
     const t = teacherInput(req.body);
     const hours = parseWindows(req.body.hours || [], { label: 'Working hours' });
     const slots = parseWindows(req.body.slots || [], { label: 'Availability slots', withFormat: true });
@@ -130,7 +130,7 @@ module.exports = (app, { db }) => {
     res.status(201).json(await loadTeacher(db, id));
   });
 
-  app.patch('/api/teachers/:id', requireRole('manager'), async (req, res) => {
+  app.patch('/api/teachers/:id', perm('teachers'), async (req, res) => {
     const before = await loadTeacher(db, int(req.params.id, { min: 1, name: 'Teacher' }));
     if (!before) throw notFound('Teacher');
     const { hours: bh, slots: bs, login, has_photo, ...base } = before;
@@ -170,7 +170,7 @@ module.exports = (app, { db }) => {
   });
 
   // Teacher photo for the parents' student page (images only, shrunk in the browser first).
-  app.put('/api/teachers/:id/photo', requireRole('manager'), async (req, res) => {
+  app.put('/api/teachers/:id/photo', perm('teachers'), async (req, res) => {
     const id = int(req.params.id, { min: 1, name: 'Teacher' });
     if (!(await db.get('SELECT id FROM teachers WHERE id = ?', [id]))) throw notFound('Teacher');
     if (req.body.remove) {
@@ -196,7 +196,7 @@ module.exports = (app, { db }) => {
     res.set({ 'Content-Type': t.photo_mime, 'Cache-Control': 'private, max-age=300' }).send(t.photo);
   });
 
-  app.get('/api/teachers/:id/impact', requireRole('manager'), async (req, res) => {
+  app.get('/api/teachers/:id/impact', perm('teachers'), async (req, res) => {
     res.json(await deactivationImpact(db, int(req.params.id, { min: 1, name: 'Teacher' })));
   });
 };

@@ -1,7 +1,6 @@
 'use strict';
 // Manager settings: the Google account used to create Meet links for pre-tests.
 const crypto = require('crypto');
-const { requireRole } = require('../auth');
 const { audit } = require('../audit');
 const { bad, str } = require('../util');
 const google = require('../google');
@@ -9,8 +8,9 @@ const google = require('../google');
 const STATE_MINUTES = 15;
 const redirectUriFor = req => `${req.protocol}://${req.get('host')}/api/google/callback`;
 
-module.exports = (app, { db }) => {
-  app.get('/api/settings/google', requireRole('manager'), async (req, res) => {
+module.exports = (app, { db , access }) => {
+  const { perm, requireAdmin: admin } = access;
+  app.get('/api/settings/google', admin, async (req, res) => {
     const s = await google.readSettings(db);
     res.json({
       client_id: s.google_client_id,
@@ -26,7 +26,7 @@ module.exports = (app, { db }) => {
   });
 
   // Step 1: save the OAuth client created in Google Cloud.
-  app.put('/api/settings/google', requireRole('manager'), async (req, res) => {
+  app.put('/api/settings/google', admin, async (req, res) => {
     const b = req.body;
     const id = str(b.client_id, { required: true, name: 'Client ID', max: 300 });
     if (!/\.apps\.googleusercontent\.com$/.test(id)) throw bad('The Client ID should end with .apps.googleusercontent.com', { field: 'Client ID' });
@@ -43,7 +43,7 @@ module.exports = (app, { db }) => {
   });
 
   // Step 2: send the Manager to Google to sign in with the account that will own the meetings.
-  app.post('/api/settings/google/connect', requireRole('manager'), async (req, res) => {
+  app.post('/api/settings/google/connect', admin, async (req, res) => {
     const s = await google.readSettings(db);
     if (!s.google_client_id || !s.google_client_secret) throw bad('Save the Client ID and Client secret first');
     const state = crypto.randomBytes(24).toString('hex');
@@ -53,7 +53,7 @@ module.exports = (app, { db }) => {
   });
 
   // Google sends the browser back here after the Manager approves.
-  app.get('/api/google/callback', requireRole('manager'), async (req, res) => {
+  app.get('/api/google/callback', admin, async (req, res) => {
     const back = (status, msg) => res.redirect(`/#/settings?google=${status}${msg ? '&msg=' + encodeURIComponent(msg) : ''}`);
     const s = await google.readSettings(db);
     let pending = null;
@@ -72,7 +72,7 @@ module.exports = (app, { db }) => {
     }
   });
 
-  app.delete('/api/settings/google/connection', requireRole('manager'), async (req, res) => {
+  app.delete('/api/settings/google/connection', admin, async (req, res) => {
     const s = await google.readSettings(db);
     await google.revoke(s);
     await google.saveSettings(db, { google_refresh_token: null, google_account_email: null, google_connected_at: null, google_last_error: null }, req.user.id);

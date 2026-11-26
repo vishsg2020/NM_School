@@ -2,6 +2,7 @@
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const { HttpError, forbidden } = require('./util');
+const { SCOPE } = require('./access');
 
 const COOKIE = 'nm_session';
 const SESSION_HOURS = Number(process.env.SESSION_HOURS || 12);
@@ -47,7 +48,7 @@ function createAuth(db) {
       httpOnly: true, sameSite: 'lax', secure: SECURE_COOKIE,
       maxAge: SESSION_HOURS * 3600e3, path: '/',
     });
-    return { id: u.id, name: u.name, email: u.email, role: u.role, teacher_id: u.teacher_id };
+    return { id: u.id, name: u.name, email: u.email, role: SCOPE[u.role], access_role: u.role, teacher_id: u.teacher_id };
   }
 
   async function logout(req, res) {
@@ -67,7 +68,8 @@ function createAuth(db) {
           FROM sessions s JOIN users u ON u.id = s.user_id
           LEFT JOIN teachers t ON t.id = u.teacher_id WHERE s.token_hash = ?`, [hashToken(t)]);
         if (s && s.active && s.expires_at > new Date().toISOString()) {
-          req.user = { id: s.id, name: s.name, email: s.email, role: s.role, teacher_id: s.teacher_id };
+          // role = whose records they see (Admin and Report Viewer see all, like the Manager); access_role = the real role.
+          req.user = { id: s.id, name: s.name, email: s.email, role: SCOPE[s.role], access_role: s.role, teacher_id: s.teacher_id };
         }
       }
       next();
@@ -81,10 +83,4 @@ function requireAuth(req, _res, next) {
   if (!req.user) return next(new HttpError(401, 'Please sign in'));
   next();
 }
-const requireRole = (...roles) => (req, _res, next) => {
-  if (!req.user) return next(new HttpError(401, 'Please sign in'));
-  if (!roles.includes(req.user.role)) return next(forbidden());
-  next();
-};
-
-module.exports = { createAuth, requireAuth, requireRole, hashPassword, COOKIE };
+module.exports = { createAuth, requireAuth, hashPassword, COOKIE };

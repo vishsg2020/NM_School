@@ -1,5 +1,4 @@
 'use strict';
-const { requireRole } = require('../auth');
 const { today, thisMonth } = require('../util');
 
 function monthsBack(n, from = thisMonth()) {
@@ -12,7 +11,8 @@ function monthsBack(n, from = thisMonth()) {
   return out;
 }
 
-module.exports = (app, { db }) => {
+module.exports = (app, { db , access }) => {
+  const { perm, requireAdmin: admin } = access;
   const one = (sql, p = {}) => db.get(sql, p);
   /** Runs several single-value queries in one round trip. Each SQL selects one value aliased n. */
   const many = async (map, p = {}) => {
@@ -20,7 +20,7 @@ module.exports = (app, { db }) => {
     return db.get(`SELECT ${cols.join(',\n')}`, p);
   };
 
-  app.get('/api/dashboard', async (req, res) => {
+  app.get('/api/dashboard', perm('dashboard'), async (req, res) => {
     const t = today(); const month = thisMonth();
     const role = req.user.role;
 
@@ -101,10 +101,10 @@ module.exports = (app, { db }) => {
   });
 
   const pickMonth = q => (q === 'all' || /^\d{4}-\d{2}$/.test(q || '') ? q : thisMonth());
-  app.get('/api/reports', requireRole('manager'), async (req, res) => res.json(await reportData(pickMonth(req.query.month))));
+  app.get('/api/reports', perm('reports'), async (req, res) => res.json(await reportData(pickMonth(req.query.month))));
 
   // Monthly report as an Excel workbook, to download and keep as a record.
-  app.get('/api/reports/export', requireRole('manager'), async (req, res) => {
+  app.get('/api/reports/export', perm('reports'), async (req, res) => {
     const month = pickMonth(req.query.month);
     const buf = await require('../report-export').buildWorkbook(db, await reportData(month), month, req.user);
     res.set({
@@ -188,7 +188,7 @@ module.exports = (app, { db }) => {
         (SELECT COALESCE(SUM(e.total_fee),0) FROM enrollments e WHERE e.sales_rep_id=u.id AND (@month = 'all' OR substr(e.admission_date,1,7) = @month)) AS admitted_fee_value,
         (SELECT COALESCE(SUM(p.amount),0) FROM payments p JOIN enrollments e ON e.id=p.enrollment_id
            WHERE e.sales_rep_id=u.id AND p.status='Paid' AND (@month = 'all' OR substr(p.date,1,7) = @month)) AS collected_in_month
-      FROM users u WHERE u.role IN ('sales','manager') ORDER BY collected_in_month DESC, u.name`, { month }))
+      FROM users u WHERE u.role IN ('sales','manager','admin') ORDER BY collected_in_month DESC, u.name`, { month }))
       .filter(r => r.candidates_added || r.admissions || r.collected_in_month || r.role === 'sales');
 
     const totals = await many({

@@ -1,5 +1,4 @@
 'use strict';
-const { requireRole } = require('../auth');
 const { audit, history } = require('../audit');
 const { isUniqueViolation } = require('../db');
 const { COURSES } = require('./candidates');
@@ -116,12 +115,13 @@ function teacherSafe(e) {
   return rest;
 }
 
-module.exports = (app, { db }) => {
+module.exports = (app, { db , access }) => {
+  const { perm, requireAdmin: admin } = access;
   const paymentsOf = (id, t = db) => t.all(`SELECT * FROM payments WHERE enrollment_id = ? ORDER BY CASE stage WHEN 'Advance' THEN 0 WHEN 'Final' THEN 1 ELSE 2 END, id`, [id]);
   const enrollmentById = (id, t = db) => t.get(`${ENROLL_SELECT} WHERE e.id = ?`, [id]);
 
   // Students with a Confirmed assessment and no enrollment yet.
-  app.get('/api/admissions/pending', requireRole('manager'), async (_req, res) => {
+  app.get('/api/admissions/pending', perm('admissions'), async (_req, res) => {
     res.json(await db.all(`
       SELECT s.id AS student_id, s.student_code, s.aadhaar_last4, c.id AS candidate_id, c.lead_id, c.student_name, c.parent_name, c.age, c.location,
              r.name AS sales_rep_name, c.sales_rep_id, pr.recommended_course, pr.submitted_at, pr.recommendation,
@@ -134,7 +134,7 @@ module.exports = (app, { db }) => {
       ORDER BY pr.submitted_at`));
   });
 
-  app.post('/api/admissions', requireRole('manager'), async (req, res) => {
+  app.post('/api/admissions', perm('admissions'), async (req, res) => {
     const b = req.body;
     const key = str(b.idempotency_key, { max: 80, name: 'Request key' });
     const replay = async () => {
@@ -214,7 +214,7 @@ module.exports = (app, { db }) => {
   });
 
   // ---------- Enrollments ----------
-  app.get('/api/enrollments', requireRole('manager', 'teacher'), async (req, res) => {
+  app.get('/api/enrollments', perm('students'), async (req, res) => {
     const q = req.query; const where = []; const p = {};
     if (req.user.role === 'teacher') { where.push('e.teacher_id = @me'); p.me = req.user.teacher_id; }
     if (q.status) { where.push('e.status = @status'); p.status = q.status; }
@@ -234,7 +234,7 @@ module.exports = (app, { db }) => {
     res.json(rows);
   });
 
-  app.get('/api/enrollments/:id', requireRole('manager', 'teacher'), async (req, res) => {
+  app.get('/api/enrollments/:id', perm('students'), async (req, res) => {
     const e = await enrollmentById(idParam(req.params.id));
     if (!e || (req.user.role === 'teacher' && e.teacher_id !== req.user.teacher_id)) throw notFound('Enrollment');
     if (req.user.role === 'teacher') return res.json(teacherSafe(e));
@@ -242,7 +242,7 @@ module.exports = (app, { db }) => {
     res.json({ ...e, payments, money: moneySummary(e.total_fee, payments), history: await history(db, 'enrollment', e.id) });
   });
 
-  app.patch('/api/enrollments/:id', requireRole('manager'), async (req, res) => {
+  app.patch('/api/enrollments/:id', perm('admissions'), async (req, res) => {
     const before = await db.get('SELECT * FROM enrollments WHERE id = ?', [idParam(req.params.id)]);
     if (!before) throw notFound('Enrollment');
     const b = req.body; const e = { ...before };
@@ -282,7 +282,7 @@ module.exports = (app, { db }) => {
   });
 
   // Changing money amounts goes through one endpoint so Advance + Final always equals the fee.
-  app.put('/api/enrollments/:id/fee-plan', requireRole('manager'), async (req, res) => {
+  app.put('/api/enrollments/:id/fee-plan', perm('admissions'), async (req, res) => {
     const e = await db.get('SELECT * FROM enrollments WHERE id = ?', [idParam(req.params.id)]);
     if (!e) throw notFound('Enrollment');
     const b = req.body;
@@ -323,7 +323,7 @@ module.exports = (app, { db }) => {
 
   // The next course for a student. Saved as 'Upcoming' while the current course still has classes left;
   // it becomes Active automatically when the current course's last class is completed.
-  app.post('/api/enrollments/:id/renew', requireRole('manager'), async (req, res) => {
+  app.post('/api/enrollments/:id/renew', perm('admissions'), async (req, res) => {
     const b = req.body;
     const key = str(b.idempotency_key, { max: 80, name: 'Request key' });
     const replay = async () => {
@@ -391,7 +391,7 @@ module.exports = (app, { db }) => {
   });
 
   // Start an Upcoming renewal now (e.g. the family wants to move on early). The current course is marked Completed.
-  app.post('/api/enrollments/:id/start', requireRole('manager'), async (req, res) => {
+  app.post('/api/enrollments/:id/start', perm('admissions'), async (req, res) => {
     const e = await db.get('SELECT * FROM enrollments WHERE id = ?', [idParam(req.params.id)]);
     if (!e) throw notFound('Enrollment');
     if (e.status !== 'Upcoming') throw bad('Only an Upcoming course can be started');
@@ -424,7 +424,7 @@ module.exports = (app, { db }) => {
     try { res.json(await db.tx(t => fn(t, previewOnly(req)))); } catch (e) { if (e instanceof Preview) res.json({ preview: true, ...e.data }); else throw e; }
   };
 
-  app.post('/api/enrollments/:id/pause', requireRole('manager'), (req, res) => run(req, res, async (t, preview) => {
+  app.post('/api/enrollments/:id/pause', perm('students', { manager: true }), (req, res) => run(req, res, async (t, preview) => {
     const e = await loadForUpdate(t, idParam(req.params.id));
     if (e.status !== 'Active') throw bad(`This course is ${e.status}; only an Active course can be paused`);
     const from = dateParam(req.body.from, 'Pause from');
@@ -441,7 +441,7 @@ module.exports = (app, { db }) => {
     return { ...(await enrollmentById(e.id, t)), classes_removed: remove.length };
   }));
 
-  app.post('/api/enrollments/:id/restart', requireRole('manager'), (req, res) => run(req, res, async (t, preview) => {
+  app.post('/api/enrollments/:id/restart', perm('students', { manager: true }), (req, res) => run(req, res, async (t, preview) => {
     const e = await loadForUpdate(t, idParam(req.params.id));
     if (e.status !== 'Paused') throw bad(`This course is ${e.status}; only a Paused course can be restarted`);
     const pause = await t.get('SELECT * FROM enrollment_pauses WHERE enrollment_id = ? AND restarted_on IS NULL', [e.id]);
@@ -462,7 +462,7 @@ module.exports = (app, { db }) => {
     return enrollmentById(e.id, t);
   }));
 
-  app.post('/api/enrollments/:id/terminate', requireRole('manager'), (req, res) => run(req, res, async (t, preview) => {
+  app.post('/api/enrollments/:id/terminate', perm('students', { manager: true }), (req, res) => run(req, res, async (t, preview) => {
     const e = await loadForUpdate(t, idParam(req.params.id));
     if (!['Active', 'Paused', 'Upcoming'].includes(e.status)) throw bad(`This course is ${e.status}; only an Active, Paused or Upcoming course can be terminated`);
     const last = dateParam(req.body.last_day, 'Last day');
@@ -479,7 +479,7 @@ module.exports = (app, { db }) => {
   }));
 
   // Pending fee of a terminated course: the Manager can waive it (no longer pending or outstanding).
-  app.post('/api/payments/:id/waive', requireRole('manager'), async (req, res) => {
+  app.post('/api/payments/:id/waive', perm('payments'), async (req, res) => {
     const before = await db.get('SELECT p.*, e.status AS enrollment_status FROM payments p JOIN enrollments e ON e.id = p.enrollment_id WHERE p.id = ?', [idParam(req.params.id)]);
     if (!before) throw notFound('Payment');
     if (before.enrollment_status !== 'Terminated') throw bad('Only fees of a terminated course can be waived');
@@ -493,7 +493,7 @@ module.exports = (app, { db }) => {
   });
 
   // ---------- Missed classes: extra-class charges ----------
-  app.post('/api/enrollments/:id/extra-charges', requireRole('manager'), async (req, res) => {
+  app.post('/api/enrollments/:id/extra-charges', perm('payments'), async (req, res) => {
     const e = await db.get('SELECT * FROM enrollments WHERE id = ?', [idParam(req.params.id)]);
     if (!e) throw notFound('Enrollment');
     const amount = int(req.body.amount, { min: 1, max: 1_000_000, required: true, name: 'Amount per class' });
@@ -520,7 +520,7 @@ module.exports = (app, { db }) => {
   });
 
   // ---------- Payments ----------
-  app.get('/api/payments', requireRole('manager'), async (req, res) => {
+  app.get('/api/payments', perm('payments'), async (req, res) => {
     const q = req.query; const where = []; const p = { today: today() };
     if (['Paid', 'Pending', 'Waived'].includes(q.status)) { where.push('p.status = @status'); p.status = q.status; }
     if (q.status === 'Overdue') where.push(`p.status = 'Pending' AND p.date < @today`);
@@ -568,7 +568,7 @@ module.exports = (app, { db }) => {
     res.json({ rows, totals, summary, today: p.today });
   });
 
-  app.patch('/api/payments/:id', requireRole('manager'), async (req, res) => {
+  app.patch('/api/payments/:id', perm('payments'), async (req, res) => {
     const before = await db.get('SELECT * FROM payments WHERE id = ?', [idParam(req.params.id)]);
     if (!before) throw notFound('Payment');
     const b = req.body; const p = { ...before };
@@ -592,7 +592,7 @@ module.exports = (app, { db }) => {
   });
 
   // An extra-class charge entered by mistake can be removed while it is still Pending.
-  app.delete('/api/payments/:id', requireRole('manager'), async (req, res) => {
+  app.delete('/api/payments/:id', perm('payments'), async (req, res) => {
     const before = await db.get('SELECT * FROM payments WHERE id = ?', [idParam(req.params.id)]);
     if (!before) throw notFound('Payment');
     if (before.stage !== 'Extra') throw bad('Only extra-class charges can be removed');
@@ -606,12 +606,12 @@ module.exports = (app, { db }) => {
     res.json({ ok: true });
   });
 
-  app.get('/api/payments/:id/history', requireRole('manager'), async (req, res) => {
+  app.get('/api/payments/:id/history', perm('payments'), async (req, res) => {
     res.json(await history(db, 'payment', idParam(req.params.id)));
   });
 
   // ---------- Students ----------
-  app.get('/api/students', requireRole('manager', 'teacher'), async (req, res) => {
+  app.get('/api/students', perm('students'), async (req, res) => {
     const q = req.query; const where = []; const p = {};
     if (req.user.role === 'teacher') { where.push('EXISTS (SELECT 1 FROM enrollments x WHERE x.student_id = s.id AND x.teacher_id = @me)'); p.me = req.user.teacher_id; }
     if (q.q) { where.push('(c.student_name ILIKE @q OR c.parent_name ILIKE @q OR c.lead_id ILIKE @q OR s.student_code ILIKE @q)'); p.q = `%${q.q}%`; }
@@ -647,7 +647,7 @@ module.exports = (app, { db }) => {
     res.json(rows);
   });
 
-  app.get('/api/students/:id', requireRole('manager', 'teacher'), async (req, res) => {
+  app.get('/api/students/:id', perm('students'), async (req, res) => {
     const s = await db.get(`SELECT c.*, c.id AS candidate_id, s.id AS id, s.student_code, s.aadhaar_last4, s.created_at AS student_created_at, r.name AS sales_rep_name
       FROM students s JOIN candidates c ON c.id = s.candidate_id JOIN users r ON r.id = c.sales_rep_id WHERE s.id = ?`, [idParam(req.params.id)]);
     if (!s) throw notFound('Student');
@@ -680,7 +680,7 @@ module.exports = (app, { db }) => {
   });
 
   // Manager edits the student's ID / Aadhaar later (photos use the file upload).
-  app.patch('/api/students/:id', requireRole('manager'), async (req, res) => {
+  app.patch('/api/students/:id', perm('students', { manager: true }), async (req, res) => {
     const st = await db.get('SELECT * FROM students WHERE id = ?', [idParam(req.params.id)]);
     if (!st) throw notFound('Student');
     const identity = await parseIdentity(db, req.body, st.id);
@@ -694,7 +694,7 @@ module.exports = (app, { db }) => {
   });
 
   // Warn (never block) when the teacher already has something in the preferred weekly slot.
-  app.post('/api/admissions/slot-check', requireRole('manager'), async (req, res) => {
+  app.post('/api/admissions/slot-check', perm('admissions'), async (req, res) => {
     const b = req.body;
     const teacherId = int(b.teacher_id, { min: 1, required: true, name: 'Teaching teacher' });
     const mode = oneOf(b.class_mode || '1:1', MODES, { name: 'Class mode' });

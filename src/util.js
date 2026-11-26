@@ -9,7 +9,7 @@ class HttpError extends Error {
 }
 const bad = (msg, extra) => new HttpError(400, msg, extra);
 const notFound = (what = 'Record') => new HttpError(404, `${what} not found`);
-const forbidden = () => new HttpError(403, 'You do not have permission for this action');
+const forbidden = (msg = 'You do not have permission for this action') => new HttpError(403, msg);
 const conflict = (msg, extra) => new HttpError(409, msg, extra);
 const unprocessable = (msg, extra) => new HttpError(422, msg, extra);
 

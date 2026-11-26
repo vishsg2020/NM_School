@@ -2,7 +2,6 @@
 // Tele team call tracking (from the Sales Management sheet): leads, every call logged against a lead,
 // queues worked out from each lead's latest call, a monthly summary and rep targets.
 // Visibility: the Manager sees every lead; a Sales Team member sees leads assigned to them and unassigned ones.
-const { requireRole } = require('../auth');
 const { audit } = require('../audit');
 const { isUniqueViolation } = require('../db');
 const {
@@ -62,19 +61,19 @@ const phoneTail = p => { const d = normPhone(p); return d.length >= 6 ? d.slice(
 const monthOf = m => { if (!m) return thisMonth(); if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) throw bad('Month is not valid'); return m; };
 const prevMonth = m => { let [y, mm] = m.split('-').map(Number); mm -= 1; if (!mm) { mm = 12; y -= 1; } return `${y}-${String(mm).padStart(2, '0')}`; };
 
-module.exports = (app, { db }) => {
-  const sales = requireRole('manager', 'sales');
+module.exports = (app, { db , access }) => {
+  const { perm, requireAdmin: admin } = access;
   const isMgr = u => u.role === 'manager';
   const visible = (u, l) => isMgr(u) || !l.assigned_rep_id || l.assigned_rep_id === u.id;
   const visSql = u => (isMgr(u) ? 'TRUE' : '(v.assigned_rep_id = @me OR v.assigned_rep_id IS NULL)');
   const leadById = id => db.get(`${WRAP(LEAD_SELECT)} WHERE v.id = ?`, [id]);
   async function validRep(id) {
-    const u = await db.get(`SELECT id FROM users WHERE id = ? AND role IN ('sales','manager')`, [id]);
+    const u = await db.get(`SELECT id FROM users WHERE id = ? AND role IN ('sales','manager','admin')`, [id]);
     if (!u) throw bad('Choose a Sales Team member or the Manager', { field: 'Assigned rep' });
   }
 
-  app.get('/api/call-options', sales, async (_req, res) => res.json(await callOptions(db)));
-  app.put('/api/settings/call-options', requireRole('manager'), async (req, res) => {
+  app.get('/api/call-options', perm('calls'), async (_req, res) => res.json(await callOptions(db)));
+  app.put('/api/settings/call-options', admin, async (req, res) => {
     const list = (v, name) => {
       const items = [...new Set(String(v ?? '').split('\n').map(x => x.trim()).filter(Boolean))];
       if (!items.length) throw bad(`${name}: add at least one`, { field: name });
@@ -88,7 +87,7 @@ module.exports = (app, { db }) => {
   });
 
   // ---------- Lists ----------
-  app.get('/api/leads', sales, async (req, res) => {
+  app.get('/api/leads', perm('calls'), async (req, res) => {
     const q = req.query; const tab = TABS.includes(q.tab) ? q.tab : 'later';
     const p = { me: req.user.id, t: today() };
     const where = [visSql(req.user)];
@@ -120,7 +119,7 @@ module.exports = (app, { db }) => {
   });
 
   // Is this number known? Used by "Log a call" as the phone is typed.
-  app.get('/api/leads/lookup', sales, async (req, res) => {
+  app.get('/api/leads/lookup', perm('calls'), async (req, res) => {
     const tail = phoneTail(req.query.phone);
     if (!tail) return res.json({ lead: null });
     const l = await db.get(`${WRAP(LEAD_SELECT)} WHERE right(v.phone_norm, 10) = @tail ORDER BY v.id DESC LIMIT 1`, { tail });
@@ -129,7 +128,7 @@ module.exports = (app, { db }) => {
     res.json({ lead: l });
   });
 
-  app.get('/api/leads/:id', sales, async (req, res) => {
+  app.get('/api/leads/:id', perm('calls'), async (req, res) => {
     const l = await leadById(idParam(req.params.id));
     if (!l || !visible(req.user, l)) throw notFound('Lead');
     const calls = await db.all(`SELECT c.*, u.name AS rep_name FROM lead_calls c LEFT JOIN users u ON u.id = c.rep_id
@@ -139,7 +138,7 @@ module.exports = (app, { db }) => {
   });
 
   // ---------- Log a call (creates the lead for a new number) ----------
-  app.post('/api/calls', sales, async (req, res) => {
+  app.post('/api/calls', perm('calls'), async (req, res) => {
     const b = req.body; const opts = await callOptions(db);
     const key = str(b.idempotency_key, { max: 80, name: 'Request key' });
     if (key) {
@@ -219,7 +218,7 @@ module.exports = (app, { db }) => {
     res.status(201).json(await leadById(leadId));
   });
 
-  app.patch('/api/leads/:id', sales, async (req, res) => {
+  app.patch('/api/leads/:id', perm('calls'), async (req, res) => {
     const before = await db.get('SELECT * FROM leads WHERE id = ?', [idParam(req.params.id)]);
     if (!before || !visible(req.user, before)) throw notFound('Lead');
     const b = req.body; const opts = await callOptions(db); const l = { ...before };
@@ -261,7 +260,7 @@ module.exports = (app, { db }) => {
         (SELECT COUNT(*) FROM (${LEAD_SELECT}) v WHERE v.assigned_rep_id = u.id AND ${TAB_WHERE.reconnect}) AS reconnect,
         rt.target_count, rt.min_conversion, rt.fee_target, rt.notes AS target_notes
       FROM users u LEFT JOIN rep_targets rt ON rt.user_id = u.id AND rt.month = @m
-      WHERE u.role IN ('sales','manager') AND (@only::int IS NULL OR u.id = @only)
+      WHERE u.role IN ('sales','manager','admin') AND (@only::int IS NULL OR u.id = @only)
       ORDER BY u.role DESC, u.name`, p);
     return rows.map(r => {
       const conversion = r.new_leads ? Math.round((r.admissions / r.new_leads) * 1000) / 10 : null;
@@ -277,7 +276,7 @@ module.exports = (app, { db }) => {
     }).filter(r => onlyUser || r.active || r.new_leads || r.calls || r.admissions || r.fees_collected || r.target_count != null);
   }
 
-  app.get('/api/calls/summary', sales, async (req, res) => {
+  app.get('/api/calls/summary', perm('calls'), async (req, res) => {
     const month = monthOf(req.query.month);
     const reps = await repRows(month, isMgr(req.user) ? null : req.user.id);
     if (!isMgr(req.user)) return res.json({ month, reps });
@@ -295,12 +294,12 @@ module.exports = (app, { db }) => {
   });
 
   // ---------- One-time import of the old Sales Management sheet (Manager) ----------
-  app.get('/api/calls/import', requireRole('manager'), async (_req, res) => {
+  app.get('/api/calls/import', perm('calls', { level: 'edit', manager: true }), async (_req, res) => {
     const r = await db.get(`SELECT value FROM app_settings WHERE key = 'calls_import_last'`);
     let last = null; try { last = r && r.value ? JSON.parse(r.value) : null; } catch { last = null; }
     res.json({ last });
   });
-  app.post('/api/calls/import', requireRole('manager'), async (req, res) => {
+  app.post('/api/calls/import', perm('calls', { manager: true }), async (req, res) => {
     const { importCallsWorkbook, NotASheet } = require('../calls-import');
     const data = String(req.body.data || '');
     if (!data) throw bad('Choose the sheet file (.xlsx)', { field: 'Sheet file (.xlsx)' });
@@ -323,7 +322,7 @@ module.exports = (app, { db }) => {
     res.json({ dry, stats });
   });
 
-  app.put('/api/targets', requireRole('manager'), async (req, res) => {
+  app.put('/api/targets', perm('calls', { manager: true }), async (req, res) => {
     const b = req.body; const month = monthOf(b.month);
     const userId = int(b.user_id, { min: 1, required: true, name: 'Sales rep' }); await validRep(userId);
     const target = int(b.target_count, { min: 0, max: 100000, required: true, name: 'Admissions target' });
@@ -341,7 +340,7 @@ module.exports = (app, { db }) => {
     res.json({ month, reps: await repRows(month) });
   });
 
-  app.post('/api/targets/copy', requireRole('manager'), async (req, res) => {
+  app.post('/api/targets/copy', perm('calls', { manager: true }), async (req, res) => {
     const month = monthOf(req.body.month); const from = prevMonth(month);
     const r = await db.run(`INSERT INTO rep_targets (month, user_id, target_count, min_conversion, fee_target, notes, updated_by)
       SELECT @m, user_id, target_count, min_conversion, fee_target, notes, @by FROM rep_targets WHERE month = @from

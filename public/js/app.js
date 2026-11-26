@@ -1,4 +1,4 @@
-import { state, api, get, esc, html, raw, roleName, parseHash, can, loadLookups, toast, onSubmit, stateBox, closeDrawer } from './core.js';
+import { state, api, get, esc, html, raw, roleName, parseHash, can, canView, access, isAdmin, loadLookups, toast, onSubmit, stateBox, closeDrawer } from './core.js';
 import * as dashboard from './pages/dashboard.js';
 import * as pretests from './pages/pretests.js';
 import * as admissions from './pages/admissions.js';
@@ -14,29 +14,34 @@ import { openNotifications, refreshBell } from './pages/notifications.js';
 
 const app = document.getElementById('app');
 
+// Each menu item belongs to an access area (Settings → Roles & access); admin: true = Admin only.
 const NAV = [
-  { group: null, items: [{ path: 'dashboard', label: 'Dashboard', roles: ['manager', 'sales', 'teacher'] }] },
+  { group: null, items: [{ path: 'dashboard', label: 'Dashboard', area: 'dashboard' }] },
   { group: 'Pre-tests', items: [
-    { path: 'pretests', label: 'Pre-Test Queue', roles: ['manager', 'sales', 'teacher'] },
-    { path: 'calls', label: 'Calls', roles: ['manager', 'sales'] },
+    { path: 'pretests', label: 'Pre-Test Queue', area: 'pretests' },
+    { path: 'calls', label: 'Calls', area: 'calls' },
   ] },
   { group: 'Students', items: [
-    { path: 'admissions', label: 'Admissions', roles: ['manager'], badge: 'awaiting_setup' },
-    { path: 'students', label: 'Students', roles: ['manager', 'teacher'] },
-    { path: 'payments', label: 'Payments', roles: ['manager'] },
+    { path: 'admissions', label: 'Admissions', area: 'admissions', badge: 'awaiting_setup' },
+    { path: 'students', label: 'Students', area: 'students' },
+    { path: 'payments', label: 'Payments', area: 'payments' },
   ] },
   { group: 'Classes', items: [
-    { path: 'calendar', label: 'Calendar', roles: ['manager', 'teacher'] },
-    { path: 'classes', label: 'Class Activity', roles: ['manager', 'teacher'] },
+    { path: 'calendar', label: 'Calendar', area: 'classes' },
+    { path: 'classes', label: 'Class Activity', area: 'classes' },
   ] },
   { group: 'Manage', items: [
-    { path: 'teachers', label: 'Teachers', roles: ['manager'] },
-    { path: 'pay', label: 'Teacher pay', roles: ['manager'] },
-    { path: 'reports', label: 'Reports', roles: ['manager'] },
-    { path: 'users', label: 'Users', roles: ['manager'] },
-    { path: 'settings', label: 'Settings', roles: ['manager'] },
+    { path: 'teachers', label: 'Teachers', area: 'teachers' },
+    { path: 'pay', label: 'Teacher pay', area: 'teachers' },
+    { path: 'reports', label: 'Reports', area: 'reports' },
+    { path: 'settings', label: 'Settings', admin: true },
   ] },
 ];
+// Area of each page, for view-only mode (pages a role may only view hide their change buttons).
+const PAGE_AREA = { dashboard: 'dashboard', pretests: 'pretests', candidate: 'pretests', calls: 'calls', lead: 'calls', admissions: 'admissions',
+  payments: 'payments', students: 'students', student: 'students', calendar: 'classes', classes: 'classes', teachers: 'teachers', pay: 'teachers', reports: 'reports' };
+const READ_ONLY_PAGES = new Set(['dashboard', 'reports']); // nothing to change there anyway
+const showItem = i => (i.admin ? isAdmin() : canView(i.area));
 
 const ROUTES = {
   dashboard: dashboard.render,
@@ -50,7 +55,7 @@ const ROUTES = {
   classes: classes.renderActivity,
   teachers: teachers.render,
   reports: reports.render,
-  users: users.render,
+  users: (page) => { location.replace('#/settings?tab=users'); },
   settings: settings.render,
   pay: pay.render,
   calls: calls.render,
@@ -88,7 +93,7 @@ function renderLogin(message) {
 function renderShell() {
   const me = state.me;
   const nav = NAV.map(g => {
-    const items = g.items.filter(i => i.roles.includes(me.role));
+    const items = g.items.filter(showItem);
     if (!items.length) return '';
     return (g.group ? `<li class="nav-group" aria-hidden="true">${esc(g.group)}</li>` : '') +
       items.map(i => `<li><a href="#/${i.path}" data-nav="${i.path}">${esc(i.label)}${i.badge ? `<span class="count hidden" data-badge="${i.badge}"></span>` : ''}</a></li>`).join('');
@@ -105,7 +110,7 @@ function renderShell() {
         <div class="side-bell"><button type="button" class="bell" data-bell aria-label="Notifications"><span aria-hidden="true">🔔</span><span class="bell-label">Notifications</span><span class="bell-n hidden" data-bell-count></span></button></div>
         <ul class="nav">${nav}</ul>
         <div class="side-foot">
-          <div class="who">${esc(me.name)}</div><div class="role">${esc(roleName(me.role))}</div>
+          <div class="who">${esc(me.name)}</div><div class="role">${esc(roleName(me.access_role))}</div>
           <a href="#/account">Change password</a> · <button class="linkbtn" type="button" id="logout">Sign out</button>
         </div>
       </nav>
@@ -123,7 +128,7 @@ function renderShell() {
 }
 
 export async function refreshBadges() {
-  if (!can('manager')) return;
+  if (!canView('admissions') || !canView('dashboard')) return;
   try {
     const d = await get('/api/dashboard');
     const n = d.metrics.awaiting_setup;
@@ -143,7 +148,12 @@ async function route() {
   document.querySelector(`[data-nav="${navName}"]`)?.setAttribute('aria-current', 'page');
   const fn = ROUTES[name];
   const seq = ++renderSeq;
+  const area = PAGE_AREA[name];
+  // View-only access: change buttons are hidden (the server refuses changes anyway). Teachers and Sales keep their own
+  // screens, which already show only what their role does (e.g. a teacher schedules classes from a student page).
+  document.body.toggleAttribute('data-ro', Boolean(area && can('manager') && access(area) === 'view' && !READ_ONLY_PAGES.has(area)));
   if (!fn) { page.innerHTML = stateBox('error', 'Page not found', 'Use the menu to find what you need.'); return; }
+  if ((area && !canView(area)) || (name === 'settings' && !isAdmin())) { page.innerHTML = stateBox('error', 'You do not have access to this page', 'Ask the Admin if you need it (Settings → Roles & access).'); return; }
   page.innerHTML = stateBox('loading');
   // Render into a detached container and swap it in only if this is still the latest navigation,
   // so a slow page can never overwrite the page the user moved on to.
@@ -151,12 +161,13 @@ async function route() {
   try {
     await fn(view, { id: parts[1], query, isCurrent: () => seq === renderSeq });
     if (seq !== renderSeq) return;
+    if (document.body.hasAttribute('data-ro')) view.insertAdjacentHTML('afterbegin', '<div class="notice info ro-note" role="status">You have view-only access to this page.</div>');
     page.replaceChildren(view);
     page.focus({ preventScroll: true });
     refreshBadges(); refreshBell();
   } catch (err) {
     if (seq !== renderSeq) return;
-    if (err.status === 403) page.innerHTML = stateBox('error', 'You do not have access to this page', 'Ask the Manager if you need it.');
+    if (err.status === 403) page.innerHTML = stateBox('error', 'You do not have access to this page', 'Ask the Admin if you need it (Settings → Roles & access).');
     else if (err.status === 404) page.innerHTML = stateBox('error', 'Not found', err.message);
     else page.innerHTML = stateBox('error', 'Could not load this page', err.message);
   }
@@ -180,5 +191,6 @@ window.addEventListener('hashchange', route);
 setInterval(() => { if (state.me && document.visibilityState === 'visible') refreshBell(); }, 60000);
 window.addEventListener('nm:signed-out', () => { if (state.me) { state.me = null; renderLogin('Your session has ended. Please sign in again.'); } });
 window.addEventListener('nm:changed', () => { loadLookups().catch(() => {}); refreshBadges(); });
+window.addEventListener('nm:rerender', () => route());
 window.addEventListener('unhandledrejection', e => { toast(e.reason?.message || 'Something went wrong', 'error'); });
 boot();

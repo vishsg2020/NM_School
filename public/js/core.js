@@ -76,7 +76,8 @@ const PILL = {
   'Student Absent': 'red', 'Teacher Absent': 'red', Rescheduled: '', Present: 'green', Late: 'amber', Absent: 'red',
 };
 export const pill = (text, cls) => raw(`<span class="pill ${cls ?? PILL[text] ?? ''}">${esc(text)}</span>`);
-export const roleName = r => ({ manager: 'Manager', sales: 'Sales Team', teacher: 'Teacher' }[r] || r);
+export const ROLE_OPTIONS = [['admin', 'Admin'], ['manager', 'Manager'], ['sales', 'Sales Team'], ['teacher', 'Teacher'], ['viewer', 'Report Viewer']];
+export const roleName = r => (Object.fromEntries(ROLE_OPTIONS)[r] || r);
 
 // ---------- Toasts ----------
 export function toast(msg, kind = '') {
@@ -210,11 +211,16 @@ export function setQuery(q) {
   history.replaceState(null, '', '#' + path + (qs ? '?' + qs : ''));
 }
 export const qs = obj => { const s = new URLSearchParams(Object.entries(obj).filter(([, v]) => v !== '' && v != null)).toString(); return s ? '?' + s : ''; };
-export const can = (...roles) => state.me && roles.includes(state.me.role);
+export const can = (...roles) => state.me && roles.includes(state.me.role); // role = whose records (Admin / Report Viewer see all, like the Manager)
+/** Access from Settings → Roles & access: 'none' | 'view' | 'edit'. The server checks the same grid. */
+export const access = area => (state.me && state.me.perms && state.me.perms[area]) || 'none';
+export const canView = area => access(area) !== 'none';
+export const canEdit = area => access(area) === 'edit';
+export const isAdmin = () => state.me && state.me.access_role === 'admin';
 
 export async function loadLookups() {
   state.teachers = await get('/api/teachers/options');
-  state.reps = can('manager', 'sales') ? await get('/api/users/sales-reps') : [];
+  state.reps = canView('calls') || canView('reports') ? await get('/api/users/sales-reps') : [];
 }
 export const teacherOptions = (selected, { activeOnly = true, blank = 'Select teacher', mode } = {}) =>
   options(state.teachers.filter(t => (!activeOnly || t.active || String(t.id) === String(selected)) &&

@@ -1,6 +1,24 @@
 import { api, get, esc, html, raw, pill, onSubmit, toast, fmtStamp, confirmBox, copyText, fmtMonth, todayLocal } from '../core.js';
+import * as users from './users.js';
+import * as accessPage from './access.js';
 
-export async function render(page, { query }) {
+const TABS = [['general', 'General'], ['users', 'Users'], ['access', 'Roles & access']];
+
+/** Settings (Admin only): General settings, Users (logins and roles) and Roles & access (what each role can do). */
+export async function render(page, ctx) {
+  const tab = TABS.some(([k]) => k === ctx.query.tab) ? ctx.query.tab : 'general';
+  const sub = document.createElement('div');
+  await ({ general: renderGeneral, users: users.render, access: accessPage.render })[tab](sub, ctx);
+  // The tab's own heading is replaced by the Settings heading; its action buttons move up with it.
+  const head = sub.querySelector('.page-head'); const actions = head?.querySelector('.actions'); const subline = head?.querySelector('.sub')?.textContent || '';
+  head?.remove();
+  page.innerHTML = html`<div class="page-head"><div><h1>Settings</h1><div class="sub">${subline}</div></div><div class="actions" id="set-actions"></div></div>
+    <nav class="tabs" aria-label="Settings">${raw(TABS.map(([k, l]) => `<a class="tab ${k === tab ? 'on' : ''}" href="#/settings?tab=${k}" ${k === tab ? 'aria-current="page"' : ''}>${esc(l)}</a>`).join(''))}</nav>`;
+  if (actions) page.querySelector('#set-actions').replaceWith(actions);
+  page.append(sub);
+}
+
+async function renderGeneral(page, { query }) {
   const [g, fb, terms, rem, pay, co, roy] = await Promise.all([get('/api/settings/google'), get('/api/settings/feedback'), get('/api/settings/terms'), get('/api/settings/reminders'), get('/api/settings/pay-rates'), get('/api/call-options'), get('/api/settings/royalty')]);
   const rate = (k, label) => html`<div class="field"><label for="pr-${k}">${label} (₹)</label><input id="pr-${k}" name="${k}" type="number" min="0" value="${pay.rates[k]}"></div>`;
   const account = g.account_email || g.suggested_account;

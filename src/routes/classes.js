@@ -1,5 +1,4 @@
 'use strict';
-const { requireRole } = require('../auth');
 const { audit, history } = require('../audit');
 const { refreshEndDate, activateRenewal } = require('../school-rules');
 const {
@@ -86,11 +85,12 @@ async function checkSlot(db, { enrollment, teacher, start, duration, excludeId =
   return { errors, warnings };
 }
 
-module.exports = (app, { db }) => {
+module.exports = (app, { db , access }) => {
+  const { perm, requireAdmin: admin } = access;
   const getClass = id => db.get(`${SELECT} WHERE cl.id = ?`, [id]);
   const own = (user, cl) => user.role === 'manager' || (user.role === 'teacher' && cl.teacher_id === user.teacher_id);
 
-  app.get('/api/classes', requireRole('manager', 'teacher'), async (req, res) => {
+  app.get('/api/classes', perm('classes'), async (req, res) => {
     const q = req.query; const where = []; const p = {};
     if (req.user.role === 'teacher') { where.push('cl.teacher_id = @me'); p.me = req.user.teacher_id; }
     if (q.student) { where.push('e.student_id = @sid'); p.sid = idParam(q.student); }
@@ -111,7 +111,7 @@ module.exports = (app, { db }) => {
     res.json(req.user.role === 'teacher' ? rows.map(forTeacher) : rows);
   });
 
-  app.get('/api/classes/:id', requireRole('manager', 'teacher'), async (req, res) => {
+  app.get('/api/classes/:id', perm('classes'), async (req, res) => {
     const cl = await getClass(idParam(req.params.id));
     if (!cl || !own(req.user, cl)) throw notFound('Class');
     res.json({ ...(req.user.role === 'teacher' ? forTeacher(cl) : cl), history: await history(db, 'class', cl.id) });
@@ -164,12 +164,12 @@ module.exports = (app, { db }) => {
     return { enrollment, teacher, duration, results, general };
   }
 
-  app.post('/api/classes/check', requireRole('manager', 'teacher'), async (req, res) => {
+  app.post('/api/classes/check', perm('classes'), async (req, res) => {
     const { results, general } = await plan(req, db);
     res.json({ results, general });
   });
 
-  app.post('/api/classes', requireRole('manager', 'teacher'), async (req, res) => {
+  app.post('/api/classes', perm('classes'), async (req, res) => {
     const ids = await db.tx(async t => {
       // Serialise bookings for the same teacher and student so two people can't take the same slot at once.
       const enr = await t.get('SELECT student_id, teacher_id FROM enrollments WHERE id = ?', [idParam(req.body.enrollment_id)]);
@@ -200,7 +200,7 @@ module.exports = (app, { db }) => {
 
   // Update schedule and/or record class activity.
   // Delete one class that has not happened yet (still Scheduled). Completed classes are the record and stay.
-  app.delete('/api/classes/:id', requireRole('manager', 'teacher'), async (req, res) => {
+  app.delete('/api/classes/:id', perm('classes'), async (req, res) => {
     const id = idParam(req.params.id);
     const first = await db.get('SELECT * FROM classes WHERE id = ?', [id]);
     if (!first || !own(req.user, first)) throw notFound('Class');
@@ -215,7 +215,7 @@ module.exports = (app, { db }) => {
   });
 
   // Reset schedule (Manager): remove every upcoming Scheduled class of an enrollment from a date, to schedule again.
-  app.post('/api/enrollments/:id/reset-schedule', requireRole('manager'), async (req, res) => {
+  app.post('/api/enrollments/:id/reset-schedule', perm('classes', { manager: true }), async (req, res) => {
     const e = await db.get('SELECT * FROM enrollments WHERE id = ?', [idParam(req.params.id)]);
     if (!e) throw notFound('Enrollment');
     const from = str(req.body.from, { required: true, name: 'From date', max: 10 });
@@ -235,7 +235,7 @@ module.exports = (app, { db }) => {
     res.json({ removed });
   });
 
-  app.patch('/api/classes/:id', requireRole('manager', 'teacher'), async (req, res) => {
+  app.patch('/api/classes/:id', perm('classes'), async (req, res) => {
     const id = idParam(req.params.id);
     const first = await db.get('SELECT * FROM classes WHERE id = ?', [id]);
     if (!first || !own(req.user, first)) throw notFound('Class');
@@ -328,7 +328,7 @@ module.exports = (app, { db }) => {
   });
 
   // Calendar: classes grouped into sessions, plus pre-tests and working hours.
-  app.get('/api/calendar', requireRole('manager', 'teacher'), async (req, res) => {
+  app.get('/api/calendar', perm('classes'), async (req, res) => {
     const q = req.query;
     const from = isValidDate(q.from) ? q.from : today();
     const to = isValidDate(q.to) ? q.to : addMinutes(`${from}T00:00`, 6 * 1440).slice(0, 10);

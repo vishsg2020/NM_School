@@ -1,6 +1,6 @@
 # Nalla Malayalam — School Management System
 
-A web app for running the online school: pre-test candidates, assessments, admissions, Advance/Final fees, teacher configuration, class scheduling, class activity and reports. It has three roles: **Manager**, **Sales Team** and **Teacher**.
+A web app for running the online school: pre-test candidates, assessments, admissions, Advance/Final fees, teacher configuration, class scheduling, class activity and reports. It has five roles: **Admin**, **Manager**, **Sales Team**, **Teacher** and **Report Viewer**; the Admin sets what each role can do (Settings → Roles & access).
 
 **How it runs (about ₹750/month, or ₹0 on Netlify's Free plan):**
 
@@ -31,21 +31,21 @@ You don't need to create tables. The first production deploy runs the migrations
 
 1. **Push this folder to a new private GitHub repository.** Don't commit `data/`, `.env` or any `*.db` file; `.gitignore` excludes them.
 2. In Netlify: **Add new project → Import an existing project →** pick the repository. Leave the build settings alone; they come from `netlify.toml`:
-   - Production deploys and branch deploys (such as `stage`) run `npm test && npm run migrate`. That's the 14 acceptance tests, then any new database migrations. A failure stops the deploy, so the live site never runs against the wrong database schema.
+   - Production deploys and branch deploys (such as `stage`) run `npm test && npm run migrate`. That's the acceptance tests (28), then any new database migrations. A failure stops the deploy, so the live site never runs against the wrong database schema.
    - Publish directory `public`; functions in `netlify/functions`.
 3. **Before the first deploy**, add these under *Project configuration → Environment variables*:
 
    | Variable | Value | Scopes |
    |---|---|---|
    | `DATABASE_URL` | the Supabase transaction-pooler URI from step 1.2 | Builds **and** Functions, in every deploy context you use (Production, Branch deploys) |
-   | `INITIAL_MANAGER_EMAIL` | the first Manager's email | Functions |
+   | `INITIAL_MANAGER_EMAIL` | the first Admin's email (full access, manages users and roles) | Functions |
    | `INITIAL_MANAGER_PASSWORD` | a strong temporary password (8+ characters) | Functions |
    | `INITIAL_MANAGER_NAME` | the Manager's name (optional) | Functions |
 
    - Mark `DATABASE_URL` and `INITIAL_MANAGER_PASSWORD` as **secret**.
    - **Don't set `NODE_ENV=production`.** It makes Netlify skip the packages the test step needs. The app detects Netlify itself and uses HTTPS-only cookies.
 4. **Deploy.** If something is misconfigured, the sign-in page shows the reason (for example a missing `DATABASE_URL` or tables not created) instead of an error code. The build log should end with `Applied 0001_init.sql`, `Applied 0002_lock_down_data_api.sql`.
-5. Open the site and sign in as the Manager. Change the password (**Change password** in the sidebar). Then **delete `INITIAL_MANAGER_PASSWORD`** from Netlify; it's only used while the database has no users.
+5. Open the site and sign in as the Admin. Change the password (**Change password** in the sidebar). Then **delete `INITIAL_MANAGER_PASSWORD`** from Netlify; it's only used while the database has no users.
 6. As the Manager, add teachers (**Teachers**), then logins for teachers and the Sales Team (**Users**).
 
 **Deploy previews share the live database.** Netlify builds a preview for every pull request, and with one `DATABASE_URL` that preview reads and writes real school data. Pick one:
@@ -65,7 +65,7 @@ To turn it on:
 1. In the GitHub repository, open **Settings → Secrets and variables → Actions** and add a secret named `DATABASE_URL` with the same value as in Netlify.
 2. To verify it, run the workflow once from the **Actions** tab. A green run shows an `nm-school-backup-N` file under Artifacts. If it fails with "Set DATABASE_URL", the secret is missing; if it fails with `ENETUNREACH`, use Supabase's **Session pooler** connection string (GitHub cannot reach the IPv6-only direct one).
 
-The weekly run also counts as activity, so the free Supabase project is never paused for a week of inactivity, for example over a holiday.
+The daily run also counts as activity, so the free Supabase project is never paused for a week of inactivity, for example over a holiday.
 
 ---
 
@@ -86,9 +86,9 @@ Browser ──► Netlify CDN: public/ (index.html, js/, styles.css, fonts/)
 | `src/` | The API: `db.js` (Postgres adapter and connection), `migrate.js`, `auth.js`, `audit.js`, `routes/*.js` |
 | `public/` | The web app (plain ES modules, self-hosted fonts, no build step) |
 | `server.js` | Local server for development (not used on Netlify) |
-| `scripts/` | `migrate.js`, `backup.js` (JSON export), `restore.js` (puts a backup back), `seed-demo.js` (sample data), `bootstrap.js` (first Manager) |
+| `scripts/` | `migrate.js`, `backup.js` (JSON export), `restore.js` (puts a backup back), `seed-demo.js` (sample data), `bootstrap.js` (first Admin) |
 | `.github/workflows/backup.yml` | Daily backup |
-| `test/acceptance.test.js` | 14 API acceptance tests on a real local Postgres |
+| `test/acceptance.test.js` | 28 API acceptance tests on a real local Postgres |
 
 **Security:**
 
@@ -107,10 +107,10 @@ Browser ──► Netlify CDN: public/ (index.html, js/, styles.css, fonts/)
 ```bash
 npm install
 npm start                 # http://localhost:3000 with a local Postgres stored in ./data/pg (nothing to install)
-npm test                  # 14 acceptance tests on a fresh in-memory Postgres
+npm test                  # 28 acceptance tests on a fresh in-memory Postgres
 npm run seed:demo         # sample data (fictional) in ./data/demo-pg, then:
 LOCAL_DB_DIR=./data/demo-pg npm start
-#   manager@demo.local / sales1@demo.local / teacher@demo.local — password: demo-password
+#   admin@demo.local / manager@demo.local / sales1@demo.local / teacher@demo.local / viewer@demo.local — password: demo-password
 ```
 
 For the first local Manager, put `INITIAL_MANAGER_EMAIL` and `INITIAL_MANAGER_PASSWORD` in `.env` (copy `.env.example`). To run locally against Supabase instead, set `DATABASE_URL` in `.env`.
@@ -128,7 +128,7 @@ account the Manager connected (currently `nmlflow@gmail.com`). No invitations ar
 WhatsApp or email. Moving the time moves the event; cancelling removes it. If Google is not connected or fails, the
 pre-test is still saved and the link can be created later with **Create meeting link**.
 
-Setup is done in the app: **Manager → Settings** lists the one-time Google Cloud steps (enable Google Calendar API,
+Setup is done in the app: **Admin → Settings** lists the one-time Google Cloud steps (enable Google Calendar API,
 consent screen published "In production", a Web OAuth client whose redirect URI is shown on the page), then
 **Connect Google account**. Add the redirect URI for every address the app runs on (stage and production).
 Optional: `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` environment variables are used if nothing is saved in Settings.
@@ -148,7 +148,7 @@ Supabase databases with the same code:
 3. `INITIAL_MANAGER_EMAIL` / `INITIAL_MANAGER_PASSWORD` can stay for all contexts: the production database is empty,
    so the first request creates the Manager there. Remove the password afterwards.
 4. **Deploys → Trigger deploy → Deploy site** on production. The build runs the migrations on the new, empty database.
-5. GitHub → Settings → Secrets → Actions: point `DATABASE_URL` (weekly backup) at the **production** database.
+5. GitHub → Settings → Secrets → Actions: point `DATABASE_URL` (daily backup) at the **production** database.
 
 Production then starts clean; stage keeps its test data. Each deploy only ever touches its own database.
 
@@ -277,10 +277,38 @@ times, so imported Call Later leads show as due now.
 
 ---
 
-## 5. Roles
+## 5. Roles and access
 
-| Module | Manager | Sales Team | Teacher |
-|---|---|---|---|
+Five roles; each person has one. The **Admin** decides what the other roles can do in **Settings → Roles & access**: for each
+area, — (hidden), **View** (see, no changes) or **Edit** (see and change). The server checks this grid on every request; the
+menu and buttons only follow it. Every change to the grid is in the audit history (with an optional reason).
+
+| Area | Admin | Manager | Sales Team | Teacher | Report Viewer |
+|---|---|---|---|---|---|
+| Dashboard | Edit | Edit | View (own) | View (own) | View |
+| Pre-Test Queue & candidates | Edit | Edit | Edit | View (assigned) | — |
+| Pre-test results | Edit | Edit | View | Edit (own) | — |
+| Calls & leads | Edit | Edit | Edit (own) | — | — |
+| Admissions | Edit | Edit | — | — | — |
+| Students | Edit | Edit | — | View (own, no fees) | — |
+| Payments & fees | Edit | Edit | — | — | — |
+| Calendar & Class Activity | Edit | Edit | — | Edit (own) | — |
+| Teachers & pay | Edit | Edit | — | — | — |
+| Reports (incl. trends, royalty, Excel) | Edit | View | — | — | View |
+| Users, Roles & access, Settings | Edit | — | — | — | — |
+
+These are the defaults (the access before roles could be changed, plus the two new roles); **Reset to defaults** restores them.
+
+- **Admin** always has full access, and only the Admin manages users, roles and settings. There must always be one active
+  Admin, and nobody can change their own role. When this was introduced, every existing Manager login became an Admin.
+- **"Own" is fixed by role:** a Teacher only sees their own students, classes and assigned pre-tests; a Sales rep their own
+  leads. The grid sets View/Edit, not whose records. Admin, Manager and Report Viewer see all records.
+- Some actions stay with the Manager level even when another role is given Edit: marking a result reviewed, pausing/terminating
+  a course, resetting a schedule, the calls import and targets.
+- Changing someone's role signs them out. A page a role may only view shows "You have view-only access" and hides its
+  change buttons.
+
+---|---|---|---|
 | Dashboard | Full, every number linked to its records | Own leads + queue | Own classes and pre-tests |
 | Pre-Test Queue | All; add/edit; assign teacher | All candidates; add/edit timing, confirmation, details | Assigned only, no phone numbers |
 | Pre-test result | Record/edit; mark reviewed | View | Record/edit own until reviewed |

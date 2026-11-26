@@ -44,7 +44,7 @@ test.before(async () => {
   await applyMigrations(pool);
   db = createDb(pool);
   const h = hashPassword(pw);
-  managerId = (await db.get(`INSERT INTO users (name,email,password_hash,role) VALUES ('Anasooya','m@x.in',?,'manager') RETURNING id`, [h])).id;
+  managerId = (await db.get(`INSERT INTO users (name,email,password_hash,role) VALUES ('Anasooya','m@x.in',?,'admin') RETURNING id`, [h])).id;
   salesId = (await db.get(`INSERT INTO users (name,email,password_hash,role) VALUES ('Sam Sales','s@x.in',?,'sales') RETURNING id`, [h])).id;
   server = createApp(db).listen(0);
   base = `http://127.0.0.1:${server.address().port}`;
@@ -1374,4 +1374,67 @@ test('Royalty, fee targets per rep, and ST-07 pause / restart / terminate', asyn
   const tok = (await M.post(`/api/enrollments/${e.id}/share-link`, {})).data.token;
   const pub = (await anon.get('/api/public/student/' + tok)).data;
   assert.equal(pub.status, 'Terminated'); assert.equal(pub.terminated_on, '2026-11-04');
+});
+
+test('Roles & access: Admin, Manager, Report Viewer and the access grid', async () => {
+  const Mg = client(), V = client();
+  // Only the Admin manages users; new roles can be given
+  let r = await M.post('/api/users', { name: 'Office Manager', email: 'mgr@x.in', password: pw, role: 'manager' });
+  assert.equal(r.status, 201, JSON.stringify(r.data)); const mgrId = r.data.id;
+  r = await M.post('/api/users', { name: 'Accountant', email: 'view@x.in', password: pw, role: 'viewer' });
+  assert.equal(r.status, 201); const viewerId = r.data.id;
+  await Mg.login('mgr@x.in'); await V.login('view@x.in');
+
+  // /api/me carries the role and its access
+  const me = (await V.get('/api/me')).data.user;
+  assert.equal(me.access_role, 'viewer'); assert.equal(me.role, 'manager', 'sees all records, like the Manager');
+  assert.deepEqual([me.perms.dashboard, me.perms.reports, me.perms.payments, me.perms.students], ['view', 'view', 'none', 'none']);
+  assert.equal((await M.get('/api/me')).data.user.perms.payments, 'edit');
+
+  // Report Viewer: figures only, no changes
+  for (const u of ['/api/dashboard', '/api/reports?month=2026-10', '/api/dashboard/trends', '/api/royalty?month=2026-10']) assert.equal((await V.get(u)).status, 200, u);
+  for (const u of ['/api/payments', '/api/students', '/api/candidates', '/api/classes', '/api/users', '/api/access', '/api/settings/royalty']) assert.equal((await V.get(u)).status, 403, u);
+  assert.equal((await V.post('/api/candidates', { student_name: 'X' })).status, 403);
+
+  // Manager: runs the school, but no users, roles or settings
+  for (const u of ['/api/payments', '/api/students', '/api/candidates', '/api/reports?month=2026-10']) assert.equal((await Mg.get(u)).status, 200, u);
+  for (const u of ['/api/users', '/api/access', '/api/settings/royalty', '/api/settings/terms', '/api/settings/google']) assert.equal((await Mg.get(u)).status, 403, u);
+  assert.equal((await Mg.put('/api/access', { grid: {} })).status, 403);
+  assert.equal((await Mg.patch(`/api/users/${viewerId}`, { role: 'admin' })).status, 403);
+  // Teacher and Sales keep their access (the defaults equal the old fixed roles)
+  assert.equal((await S.get('/api/users')).status, 403);
+  assert.equal((await T1.get('/api/payments')).status, 403);
+  assert.equal((await T1.get('/api/reports?month=2026-10')).status, 403);
+
+  // The Admin changes the grid: Report Viewer may now view payments, but not change them
+  const g = (await M.get('/api/access')).data;
+  assert.equal(g.customised, false); assert.equal(g.grid.viewer.payments, 'none');
+  assert.equal((await M.put('/api/access', { grid: { viewer: { payments: 'edit-all' } } })).status, 400);
+  r = await M.put('/api/access', { grid: { ...g.grid, viewer: { ...g.grid.viewer, payments: 'view' } }, reason: 'Accountant checks fees' });
+  assert.equal(r.status, 200); assert.equal(r.data.grid.viewer.payments, 'view'); assert.equal(r.data.grid.manager.payments, 'edit');
+  const saved = r.data.grid;
+  const pays = await V.get('/api/payments');
+  assert.equal(pays.status, 200);
+  const anyPay = pays.data.rows[0];
+  r = await V.patch(`/api/payments/${anyPay.id}`, { status: anyPay.status });
+  assert.equal(r.status, 403); assert.match(r.data.error, /view-only/);
+  assert.equal((await V.get('/api/me')).data.user.perms.payments, 'view');
+  assert.ok((await db.get(`SELECT 1 AS x FROM audit_events WHERE action = 'role_access_changed'`)), 'the change is audited');
+  // Taking Edit away from the Manager blocks Manager changes
+  await M.put('/api/access', { grid: { ...saved, manager: { ...saved.manager, payments: 'view' } } });
+  assert.equal((await Mg.patch(`/api/payments/${anyPay.id}`, { status: anyPay.status })).status, 403);
+  assert.equal((await M.patch(`/api/payments/${anyPay.id}`, { status: anyPay.status })).status, 200, 'Admin always has full access');
+  await M.put('/api/access', { grid: g.defaults });
+  assert.equal((await V.get('/api/payments')).status, 403, 'back to the defaults');
+
+  // Role changes: never your own; the person is signed out; a teacher role needs a teacher record
+  assert.equal((await M.patch(`/api/users/${managerId}`, { role: 'manager' })).status, 400);
+  assert.equal((await M.patch(`/api/users/${viewerId}`, { role: 'teacher' })).status, 400);
+  r = await M.patch(`/api/users/${viewerId}`, { role: 'sales' });
+  assert.equal(r.status, 200); assert.equal(r.data.role, 'sales');
+  assert.equal((await V.get('/api/me')).status, 401, 'signed out after a role change');
+  // An Admin added later can be demoted while another Admin remains
+  r = await M.post('/api/users', { name: 'Second Admin', email: 'a2@x.in', password: pw, role: 'admin' });
+  assert.equal((await M.patch(`/api/users/${r.data.id}`, { role: 'manager' })).status, 200);
+  assert.equal((await M.patch(`/api/users/${mgrId}`, { active: false })).status, 200);
 });
