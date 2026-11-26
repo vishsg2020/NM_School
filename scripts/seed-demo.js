@@ -53,7 +53,7 @@ const day = n => addMinutes(`${today()}T00:00`, n * 1440).slice(0, 10);
   const T = [];
   const tdefs = [
     { name: 'Demo Teacher Asha', supports_1to1: true, supports_3to1: true, monthly_capacity: 120, hours: wk.map(d => ({ weekday: d, start_time: '09:00', end_time: '15:00' })), slots: wk.map(d => ({ weekday: d, start_time: '10:00', end_time: '14:00', format: 'Any' })) },
-    { name: 'Demo Teacher Bindu', supports_1to1: true, supports_3to1: false, monthly_capacity: 80, employment_type: 'Freelance', hours: wk.map(d => ({ weekday: d, start_time: '16:00', end_time: '21:00' })) },
+    { name: 'Demo Teacher Bindu', supports_1to1: true, supports_3to1: false, monthly_capacity: 80, levels: ['Starter', 'Reader'], employment_type: 'Freelance', hours: wk.map(d => ({ weekday: d, start_time: '16:00', end_time: '21:00' })) },
     { name: 'Demo Teacher Chitra', supports_1to1: true, supports_3to1: true, monthly_capacity: 100, hours: wk.map(d => ({ weekday: d, start_time: '12:00', end_time: '18:00' })) },
     { name: 'Demo Teacher Deepa', supports_1to1: true, supports_3to1: true, monthly_capacity: 60, employment_type: 'Freelance', hours: [0, 6].map(d => ({ weekday: d, start_time: '08:00', end_time: '20:00' })) },
   ];
@@ -62,12 +62,13 @@ const day = n => addMinutes(`${today()}T00:00`, n * 1440).slice(0, 10);
 
   const kids = ['Aadhya', 'Ishaan', 'Nila', 'Vihaan', 'Meera', 'Arnav', 'Diya', 'Kabir', 'Tara', 'Rohan', 'Anika', 'Dev'];
   const places = ['Dubai', 'Texas', 'London', 'Toronto', 'Sydney', 'Doha'];
+  const zones = ['Asia/Dubai', 'America/Chicago', 'Europe/London', 'America/New_York', 'Australia/Sydney', 'Asia/Qatar'];
   const C = [];
   for (let i = 0; i < kids.length; i++) {
     const who = i % 3 === 0 ? 'm' : 's';
     const c = await call(who, 'POST', '/api/candidates', {
       first_name: kids[i], last_name: 'Demo', gender: i % 2 ? 'Male' : 'Female',
-      parent_name: `Parent of ${kids[i]}`, parent_relationship: i % 2 ? 'Father' : 'Mother', phone: `+97150000${String(100 + i)}`, location: places[i % places.length], age: 5 + (i % 7),
+      parent_name: `Parent of ${kids[i]}`, parent_relationship: i % 2 ? 'Father' : 'Mother', phone: `+97150000${String(100 + i)}`, location: places[i % places.length], family_tz: zones[i % zones.length], age: 5 + (i % 7),
       pretest_at: i % 4 === 3 ? '' : `${day((i % 6) - 2)}T${String(10 + (i % 5)).padStart(2, '0')}:00`,
       time_confirmation: i % 3 === 0 && i % 4 !== 3 ? 'Confirmed' : 'Not Confirmed', idempotency_key: 'demo-' + i,
     });
@@ -95,6 +96,9 @@ const day = n => addMinutes(`${today()}T00:00`, n * 1440).slice(0, 10);
       await call('m', 'PATCH', `/api/classes/${cl.id}`, { status: 'Completed', attendance: 'Present', topics: 'Letters അ–ഈ', homework: 'Practice sheet' });
     }
   }
+  // Class time wanted for the students still waiting: three want a 3:1 group at about the same time (a suggested group).
+  const wants = { 6: ['3:1', '1,2,3,4,5', '13:00'], 7: ['3:1', '1,2,3,4,5', '13:00'], 8: ['3:1', '1,2,3,4,5', '13:30'], 9: ['1:1', '1,2,3,4,5', '17:00'], 10: ['10:1', '0,6', '10:00'], 11: ['10:1', '0,6', '10:00'] };
+  for (const [i, [mode, days, time]] of Object.entries(wants)) await call('m', 'PATCH', `/api/candidates/${C[i].id}`, { wanted_mode: mode, pref_days: days, pref_time: time });
   // Demo onboarding: the sample candidates count as already arranged, so the Manager's Needs attention list starts empty.
   await db.run(`UPDATE candidates SET arranged_at = created_at, alerted_at = created_at`);
   await db.run(`DELETE FROM notifications WHERE kind IN ('onboarding_urgent', 'group_demo_due')`);

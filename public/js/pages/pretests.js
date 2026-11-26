@@ -1,9 +1,11 @@
 import {
   state, api, get, esc, html, raw, pill, fmtDT, fmtStamp, fmtTime, table, drawer, onSubmit, options, opt, teacherOptions,
   setQuery, can, toast, uid, go, ApiError, stateBox, copyText, todayLocal, fmtDate, confirmBox,
-  linkedFilters, wireLinked, clearLinked,
+  linkedFilters, wireLinked, clearLinked, WEEKDAYS,
 } from '../core.js';
 import { openAdmission } from './admissions.js';
+import { zoneOptions, guessZone, toZone, fromZone, familyAfter, familyLabel, shortName } from '../tz.js';
+import { wantPanel, wireWantPanel } from '../suggest.js';
 import { PROCESS, processPill, dueText, attentionCard, wireSteps, whatsappPanel, wireWhatsapp, doneLine, leftText, stepButtons } from '../onboarding.js';
 
 const STATUSES = ['Scheduled', 'Time Required', 'Needs Review', 'Completed', 'Cancelled', 'Follow-up', 'Direct Admission', 'Group Demo'];
@@ -138,7 +140,7 @@ const PRETEST_MINUTES = 30;
 
 /** Text staff paste into WhatsApp or email. */
 export function meetMessage(c) {
-  return `Nalla Malayalam Language Academy – Malayalam demo class\nStudent: ${c.student_name}\nWhen: ${fmtDT(c.pretest_at)} IST (${PRETEST_MINUTES} minutes)\nJoin on Google Meet: ${c.meet_link}`;
+  return `Nalla Malayalam Language Academy – Malayalam demo class\nStudent: ${c.student_name}\nWhen: ${fmtDT(c.pretest_at)} IST${familyAfter(c.pretest_at, c.family_tz)} (${PRETEST_MINUTES} minutes)\nJoin on Google Meet: ${c.meet_link}`;
 }
 function meetButtons(c) {
   return `<button class="btn small" type="button" data-copy-link="${esc(c.meet_link)}">Copy meeting link</button>
@@ -177,8 +179,8 @@ export function candidateForm(c, after, { prefill = null, callLead = null } = {}
   const isMgr = can('manager');
   const editing = !!c;
   const key = uid();
-  const date = src?.pretest_at ? c.pretest_at.slice(0, 10) : '';
-  const time = src?.pretest_at ? c.pretest_at.slice(11, 16) : '';
+  const date = src?.pretest_at ? src.pretest_at.slice(0, 10) : '';
+  const time = src?.pretest_at ? src.pretest_at.slice(11, 16) : '';
   const statusList = isMgr ? STATUSES : (editing && ['Completed', 'Needs Review'].includes(c.status) ? [c.status] : SALES_STATUSES);
   const repDefault = src?.sales_rep_id ?? (can('sales') ? state.me.id : '');
   const minor0 = src?.age != null && src.age < ADULT_AGE;
@@ -208,8 +210,8 @@ export function candidateForm(c, after, { prefill = null, callLead = null } = {}
           <label><input type="radio" name="timing" value="pending"><span>Not confirmed yet</span></label>
         </div>
         <div class="grid3">
-          <div class="field" data-when="confirmed"><label for="c-date">Date *</label><input id="c-date" name="date" type="date"></div>
-          <div class="field" data-when="confirmed"><label for="c-time">Time (IST) *</label><input id="c-time" name="time" type="time"></div>
+          <div class="field" data-when="confirmed"><label for="c-date">Date *</label><input id="c-date" name="date" type="date" value="${date}"></div>
+          <div class="field" data-when="confirmed"><label for="c-time">Time (IST) *</label><input id="c-time" name="time" type="time" value="${time}"></div>
           ${raw(teacherField)}
         </div>
         <p class="small muted hidden" data-when="pending">Status will be <b>Time Required</b>. Add the demo date and time later with Edit.</p>
@@ -264,6 +266,19 @@ export function candidateForm(c, after, { prefill = null, callLead = null } = {}
         ${raw(editing ? `<label class="check" data-proc-not-demo><input type="checkbox" name="cancelled" ${c.status === 'Cancelled' ? 'checked' : ''}> Cancelled (not joining)</label>` : '')}
         <p class="small muted" data-proc="demo">The Manager is alerted to arrange the demo with a teacher.</p>
       </fieldset>
+      <fieldset><legend>Class time wanted</legend>
+        <div class="grid2">
+          <div class="field"><label for="c-tz">Family time zone</label><select id="c-tz" name="family_tz">${raw(zoneOptions(src?.family_tz))}</select><div class="hint" id="c-tz-hint"></div></div>
+          <div class="field"><label for="c-mode">Class type wanted</label><select id="c-mode" name="wanted_mode">${raw(options([['1:1', '1:1'], ['3:1', '3:1 group'], ['10:1', '10:1 batch']], src?.wanted_mode ?? '', 'Not sure yet'))}</select></div>
+        </div>
+        <div class="field"><span class="label">Days</span><div class="chips" role="group" aria-label="Preferred days">
+          ${raw(WEEKDAYS.map((d, i) => `<label class="chip"><input type="checkbox" name="pd${i}" ${(src?.pref_days ?? '1,2,3,4,5').split(',').includes(String(i)) ? 'checked' : ''}><span>${d}</span></label>`).join(''))}</div></div>
+        <div class="grid3">
+          <div class="field"><label for="c-ptime">Time (IST)</label><input id="c-ptime" name="pref_time" type="time" value="${src?.pref_time}"></div>
+          <div class="field" id="c-ftime-f"><label for="c-ftime">Family's time</label><input id="c-ftime" type="time"></div>
+        </div>
+        <p class="small muted">Used for free times, suggested teachers and groups. Leave the time empty if the family hasn't said.</p>
+      </fieldset>
       ${raw(timing)}
       ${raw(editing ? `<div class="field"><label for="c-wa">WhatsApp group invite link <span class="muted small">(optional)</span></label><input id="c-wa" name="whatsapp_link" type="url" maxlength="300" value="${esc(c.whatsapp_link || '')}" placeholder="https://chat.whatsapp.com/…"></div>` : '')}
       <div class="field"><label for="c-notes">Notes</label><textarea id="c-notes" name="notes" maxlength="2000">${src?.notes}</textarea></div>
@@ -285,6 +300,28 @@ export function candidateForm(c, after, { prefill = null, callLead = null } = {}
       };
       $('#c-age').addEventListener('input', syncAge);
       syncAge();
+
+      // Family time zone: guessed from the phone's country code until someone picks one; family time ⇄ IST.
+      let tzTouched = !!src?.family_tz;
+      const tzSel = $('#c-tz'); const pT = $('#c-ptime'); const fT = $('#c-ftime');
+      const india = () => tzSel.value === 'Asia/Kolkata';
+      const syncFamily = () => {
+        $('#c-ftime-f').classList.toggle('hidden', india());
+        $('#c-ftime-f label').textContent = india() ? "Family's time" : `Time in ${tzSel.selectedOptions[0].textContent.replace(/ \(.*\)/, '')}`;
+        fT.value = pT.value && !india() ? toZone(pT.value, tzSel.value).time : '';
+      };
+      const guess = () => {
+        if (tzTouched) return;
+        const phone = (isMinor() ? $('#c-pphone') : $('#c-phone')).value;
+        const g = guessZone(phone);
+        $('#c-tz-hint').textContent = g && g.ask ? `${g.ask} number: choose the zone.` : g && g.zone ? 'Guessed from the phone number.' : '';
+        if (g && g.zone) { tzSel.value = g.zone; syncFamily(); }
+      };
+      tzSel.addEventListener('change', () => { tzTouched = true; $('#c-tz-hint').textContent = ''; syncFamily(); });
+      ['#c-phone', '#c-pphone'].forEach(sel => $(sel).addEventListener('input', guess));
+      pT.addEventListener('input', syncFamily);
+      fT.addEventListener('input', () => { if (fT.value && !india()) pT.value = fromZone(fT.value, tzSel.value); });
+      syncFamily(); guess();
 
       const proc = () => form.querySelector('[name=onboarding]:checked')?.value || 'demo';
       const syncProc = () => {
@@ -341,7 +378,10 @@ export function candidateForm(c, after, { prefill = null, callLead = null } = {}
           first_name: v.first_name, last_name: v.last_name, age: v.age, gender: v.gender, location: v.location, phone: v.phone,
           parent_name: minor ? v.parent_name : '', parent_relationship: minor ? v.parent_relationship : '', student_phone: minor ? v.student_phone : '',
           sales_rep_id: v.sales_rep_id, notes: v.notes, confirm_duplicate: confirmDup, address: v.address, onboarding: proc(),
+          family_tz: v.family_tz, wanted_mode: v.wanted_mode || null, pref_time: v.pref_time || '',
+          pref_days: WEEKDAYS.map((_, i) => (v['pd' + i] ? i : -1)).filter(i => i >= 0).join(','),
         };
+        if (v.pref_time && !body.pref_days) throw new Error('Choose the days for the class time wanted');
         if (proc() === 'direct') body.target_at = `${v.adm_date}T${v.adm_time}`;
         if (proc() === 'group') body.target_at = v.inform_by;
         if (editing) body.whatsapp_link = v.whatsapp_link || '';
@@ -413,6 +453,7 @@ export async function renderCandidate(page, { id }) {
           <div class="row">${raw(c.onboarding === 'group' ? '' : stepButtons(c, { open: false }))}</div>
           ${raw(c.onboarding === 'direct' ? '<p class="small muted">Direct admission: no demo. Set up the admission; the first class is an evaluation.</p>' : '')}
         </section>
+        ${raw(can('teacher') ? '' : wantPanel(c))}
         ${raw(whatsappPanel(c))}
         ${raw(c.onboarding === 'demo' ? meetPanel(c) : '')}
         <section class="panel" id="result-panel"></section>
@@ -427,7 +468,8 @@ export async function renderCandidate(page, { id }) {
         <dt>Location</dt><dd>${c.location || '—'}</dd>
         <dt>Address</dt><dd>${c.address || '—'}</dd>
         <dt>Sales rep</dt><dd>${c.sales_rep_name}</dd>
-        <dt>Demo</dt><dd>${c.onboarding !== 'demo' ? '—' : c.pretest_at ? fmtDT(c.pretest_at) : 'Not set'}</dd>
+        <dt>Family time zone</dt><dd>${c.family_tz ? shortName(c.family_tz) : 'India'}</dd>
+        <dt>Demo</dt><dd>${c.onboarding !== 'demo' ? '—' : c.pretest_at ? fmtDT(c.pretest_at) + ' IST' + familyAfter(c.pretest_at, c.family_tz) : 'Not set'}</dd>
         <dt>Time</dt><dd>${raw(pill(c.time_confirmation).__raw)}</dd>
         <dt>Teacher</dt><dd>${c.teacher_name || 'Not assigned'}</dd>
         <dt>Notes</dt><dd>${c.notes || '—'}</dd>
@@ -435,13 +477,16 @@ export async function renderCandidate(page, { id }) {
     </div>`;
   const reload = () => renderCandidate(page, { id });
   wireMeetButtons(page, c); wireWhatsapp(page, c); wireSteps(page, reload);
+  wireWantPanel(page, c, { isMgr, reload, assignDemo: async t => {
+    await api('PATCH', `/api/candidates/${c.id}`, { pretest_teacher_id: t.id }); toast(`${t.name} assigned to the demo`); reload();
+  } });
   page.querySelector('#make-meet')?.addEventListener('click', async ev => {
     ev.target.disabled = true; ev.target.textContent = 'Creating…';
     try { await api('POST', `/api/candidates/${c.id}/meet`); toast('Meeting link created'); reload(); }
     catch (e) { toast(e.message, 'error'); ev.target.disabled = false; ev.target.textContent = 'Create meeting link'; }
   });
   page.querySelector('#edit')?.addEventListener('click', () => candidateForm(c, reload));
-  page.querySelector('#setup')?.addEventListener('click', () => openAdmission({ student_id: c.onboarding === 'direct' ? null : c.student_id, student_code: c.student_code, candidate_id: c.id, student_name: c.student_name, lead_id: c.lead_id, sales_rep_name: c.sales_rep_name, recommended_course: r ? r.recommended_course : '', address: c.address }, saved => go('/student/' + (saved?.student_id || c.student_id))));
+  page.querySelector('#setup')?.addEventListener('click', () => openAdmission({ student_id: c.onboarding === 'direct' ? null : c.student_id, student_code: c.student_code, candidate_id: c.id, student_name: c.student_name, lead_id: c.lead_id, sales_rep_name: c.sales_rep_name, recommended_course: r ? r.recommended_course : '', address: c.address, pref_days: c.pref_days, pref_time: c.pref_time, wanted_mode: c.wanted_mode, family_tz: c.family_tz, plan_format: c.plan_format, plan_teacher_id: c.plan_teacher_id, plan_days: c.plan_days, plan_time: c.plan_time }, saved => go('/student/' + (saved?.student_id || c.student_id))));
 
   const panel = page.querySelector('#result-panel');
   const showForm = () => resultForm(panel, c, reload);

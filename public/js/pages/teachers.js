@@ -1,6 +1,7 @@
 import { api, get, esc, html, raw, pill, table, drawer, onSubmit, options, toast, fmtTime, WEEKDAYS, confirmBox, ApiError } from '../core.js';
 import { shrinkImage, guessType, toBase64 } from './pretests.js';
 
+const LEVELS = ['Starter', 'Reader', 'Writer', 'Malayalam Master'];
 const summarize = list => {
   if (!list.length) return '<span class="muted">Not set</span>';
   const byDay = new Map();
@@ -25,7 +26,7 @@ export async function render(page) {
     <div id="t-list"></div>`;
   page.querySelector('#t-list').innerHTML = table([
     { label: 'Teacher', cell: t => `<strong>${esc(t.name)}</strong><span class="sub">${esc(t.employment_type)}${t.phone ? ' · ' + esc(t.phone) : ''}</span>` },
-    { label: 'Formats', cell: t => [t.supports_1to1 && '1:1', t.supports_3to1 && '3:1 / 10:1'].filter(Boolean).join(', ') },
+    { label: 'Formats', cell: t => [t.supports_1to1 && '1:1', t.supports_3to1 && '3:1 / 10:1'].filter(Boolean).join(', ') + `<span class="sub">${esc(t.levels ? t.levels.split(',').join(', ') : 'All levels')}</span>` },
     { label: 'Working hours', cell: t => summarize(t.hours) },
     { label: 'Availability slots', cell: t => summarize(t.slots) },
     { label: 'This month', cell: t => `${t.sessions_this_month} sessions${t.monthly_capacity != null ? ` of ${t.monthly_capacity}` : ''}<span class="sub">${t.active_enrollments} active students</span>` },
@@ -61,8 +62,12 @@ function teacherForm(t, after) {
       </div>
       <fieldset><legend>Class formats</legend>
         <label class="check"><input type="checkbox" name="supports_1to1" ${!t || t.supports_1to1 ? 'checked' : ''}> 1:1 (one student per class)</label>
-        <label class="check"><input type="checkbox" name="supports_3to1" ${t?.supports_3to1 ? 'checked' : ''}> 3:1 (up to three students per class)</label>
+        <label class="check"><input type="checkbox" name="supports_3to1" ${t?.supports_3to1 ? 'checked' : ''}> Groups: 3:1 and 10:1 batches</label>
         <div class="field"></div>
+      </fieldset>
+      <fieldset><legend>Levels taught</legend>
+        <div class="chips" role="group" aria-label="Levels taught">${raw(LEVELS.map(l => `<label class="chip"><input type="checkbox" data-level="${l}" ${!t?.levels || t.levels.split(',').includes(l) ? 'checked' : ''}><span>${l}</span></label>`).join(''))}</div>
+        <p class="small muted">Used to suggest teachers for a student's level. Tick all if the teacher can teach any level.</p>
       </fieldset>
       <div class="field ${(t?.employment_type || 'Regular') === 'Regular' ? '' : 'hidden'}" id="t-sal-f"><label for="t-sal">Monthly salary (₹, Regular)</label><input id="t-sal" name="monthly_salary" type="number" min="0" value="${t?.monthly_salary}">
         <div class="hint">For the Teacher pay statement. Leave blank to use the default in Settings.</div></div>
@@ -107,7 +112,9 @@ function teacherForm(t, after) {
       form.querySelector('#t-type').addEventListener('change', ev => form.querySelector('#t-sal-f').classList.toggle('hidden', ev.target.value !== 'Regular'));
       onSubmit(form, async v => {
         if (!v.name.trim()) throw Object.assign(new Error('Name is required'), { data: { field: 'Name *' } });
-        const body = { ...v, hours: collect('#hours'), slots: collect('#slots') };
+        const levels = [...d.querySelectorAll('[data-level]')].filter(x => x.checked).map(x => x.dataset.level);
+        if (!levels.length) throw new Error('Tick at least one level taught');
+        const body = { ...v, levels, hours: collect('#hours'), slots: collect('#slots') };
         if (editing) {
           if (t.active && !v.active) {
             const impact = await get(`/api/teachers/${t.id}/impact`);

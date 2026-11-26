@@ -72,6 +72,7 @@ function createApp(db) {
   require('./routes/student-page')(app, ctx);
   require('./routes/student-actions')(app, ctx);
   require('./routes/email-settings')(app, ctx);
+  require('./routes/slots')(app, ctx);
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
   app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html', maxAge: '1h' }));

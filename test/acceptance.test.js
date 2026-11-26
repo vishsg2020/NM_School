@@ -1629,3 +1629,105 @@ test('PT-03 Students: flag, remove (archive) and restore, monitor link, email se
   assert.equal((await Mg.get('/api/settings/email')).status, 403);
   await M.put('/api/settings/email', { enabled: false });
 });
+
+test('Round 1: free class times, suggested teachers, suggested and planned groups, family time zone', async () => {
+  // A teacher who works early mornings, Mon–Fri, and teaches Writer only.
+  let r = await M.post('/api/teachers', { name: 'Zara Early', supports_1to1: true, supports_3to1: true, levels: ['Writer'],
+    hours: [1, 2, 3, 4, 5].map(d => ({ weekday: d, start_time: '06:00', end_time: '09:00' })) });
+  assert.equal(r.status, 201, JSON.stringify(r.data)); const Z = r.data.id;
+  assert.equal((await db.get('SELECT levels FROM teachers WHERE id = ?', [Z])).levels, 'Writer');
+  assert.equal((await M.post('/api/teachers', { name: 'Bad Lv', levels: ['Expert'] })).status, 400);
+
+  const freeAt = async (time, format = '1:1', days = '1,2,3,4,5') => {
+    const x = await M.get(`/api/slots/free?days=${days}&format=${format}`); assert.equal(x.status, 200);
+    return x.data.rows.find(row => row.time === time) || { teachers: [], seats: [] };
+  };
+  assert.ok((await freeAt('06:00')).teachers.some(t => t.id === Z), 'free at 6 AM on all five days');
+  assert.ok((await freeAt('07:00')).teachers.some(t => t.id === Z));
+  assert.ok(!(await freeAt('06:00', '1:1', '1,2,3,4,5,6')).teachers.some(t => t.id === Z), 'does not work Saturdays');
+  assert.equal((await S.get('/api/slots/free?days=1,2,3,4,5')).status, 200, 'the tele team can view free times');
+
+  // A running course at 7 AM Mon–Fri takes that time.
+  const base = { last_name: 'Slot', age: 30, sales_rep_id: salesId, onboarding: 'direct', target_at: '2026-10-16T17:00' };
+  const run = (await S.post('/api/candidates', { ...base, first_name: 'Run', phone: '+91 90000 91001' })).data;
+  r = await M.post('/api/admissions', { candidate_id: run.id, course: 'Writer', class_mode: '1:1', teacher_id: Z, start_date: '2026-10-19',
+    slot_days: [1, 2, 3, 4, 5], slot_time: '07:00', total_classes: 20, total_fee: 5000, idempotency_key: 'r1-run',
+    advance: { amount: 2500, status: 'Paid', date: '2026-10-15', method: 'UPI' }, final: { amount: 2500, status: 'Pending', date: '2026-11-15' } });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  assert.ok(!(await freeAt('07:00')).teachers.some(t => t.id === Z), 'busy at 7 AM now');
+  assert.ok((await freeAt('06:00')).teachers.some(t => t.id === Z), 'still free at 6 AM');
+
+  // Suggested teachers: free on all days, teaches the level; for one date (a demo) the booked class counts.
+  let sug = (await S.get('/api/slots/teachers?days=1,2,3,4,5&time=06:00&format=1:1&course=Writer')).data;
+  const z = sug.find(t => t.id === Z); assert.ok(z && z.all_free && z.teaches && z.weekly_load === 5, JSON.stringify(sug));
+  sug = (await M.get('/api/slots/teachers?days=1,2,3,4,5&time=06:00&format=1:1&course=Starter')).data;
+  assert.equal(sug.find(t => t.id === Z).teaches, false);
+  sug = (await M.get('/api/slots/teachers?date=2026-10-19&time=07:00&format=1:1')).data;
+  assert.ok(!sug.some(t => t.id === Z), 'busy on that Monday at 7 AM');
+  assert.equal((await M.get('/api/slots/teachers?days=1&time=25:00')).status, 400);
+
+  // Class time wanted on candidates (with the family's time zone).
+  const want = { pref_days: '1,2,3,4,5', wanted_mode: '3:1', family_tz: 'Asia/Dubai' };
+  assert.equal((await S.post('/api/candidates', { ...base, first_name: 'Bad', phone: '+91 90000 91009', ...want, pref_time: '06:00', family_tz: 'Mars/Base' })).status, 400);
+  assert.equal((await S.post('/api/candidates', { ...base, first_name: 'Bad', phone: '+91 90000 91009', ...want, pref_days: '', pref_time: '06:00' })).status, 400);
+  const g = [];
+  for (const [i, t] of ['06:00', '06:00', '06:20'].entries()) {
+    r = await S.post('/api/candidates', { ...base, first_name: 'Grp' + i, phone: `+971 50 000 91${10 + i}`, ...want, pref_time: t });
+    assert.equal(r.status, 201, JSON.stringify(r.data)); g.push(r.data.id);
+  }
+  const c0 = (await S.get(`/api/candidates/${g[0]}`)).data;
+  assert.equal(c0.family_tz, 'Asia/Dubai'); assert.equal(c0.pref_days, '1,2,3,4,5'); assert.equal(c0.wanted_mode, '3:1');
+  let groups = (await M.get('/api/slots/groups')).data;
+  let mine = groups.find(x => x.key === [...g].sort((a, b) => a - b).join(','));
+  assert.ok(mine && mine.format === '3:1' && mine.full && mine.teachers.some(t => t.id === Z), JSON.stringify(groups));
+
+  // "Not a match" hides a suggestion (Manager only).
+  const w = [];
+  for (const i of [0, 1]) w.push((await S.post('/api/candidates', { ...base, first_name: 'Wk' + i, phone: `+91 90000 912${i}`, pref_days: '0,6', pref_time: '08:00', wanted_mode: '10:1' })).data.id);
+  const wkKey = w.sort((a, b) => a - b).join(',');
+  assert.ok((await M.get('/api/slots/groups')).data.some(x => x.key === wkKey));
+  assert.equal((await S.post('/api/slots/groups/dismiss', { key: wkKey })).status, 403, 'view only for the tele team');
+  assert.equal((await M.post('/api/slots/groups/dismiss', { key: wkKey })).status, 200);
+  assert.ok(!(await M.get('/api/slots/groups')).data.some(x => x.key === wkKey));
+
+  // Plan the 3:1 group with Zara at 6 AM.
+  const plan = { candidate_ids: g, teacher_id: Z, slot_days: '1,2,3,4,5', slot_time: '06:00', format: '3:1' };
+  assert.equal((await S.post('/api/group-plans', plan)).status, 403);
+  assert.equal((await M.post('/api/group-plans', { ...plan, candidate_ids: [...g, w[0]] })).status, 400, 'a 3:1 group holds three');
+  r = await M.post('/api/group-plans', plan); assert.equal(r.status, 201, JSON.stringify(r.data)); const planId = r.data.id;
+  assert.equal((await M.post('/api/group-plans', { ...plan, candidate_ids: [g[0]] })).status, 409, 'already in a group');
+  assert.ok(!(await M.get('/api/slots/groups')).data.some(x => x.members.some(m => g.includes(m.id))), 'no longer suggested');
+  const c1 = (await M.get(`/api/candidates/${g[2]}`)).data;
+  assert.equal(c1.plan_teacher_id, Z); assert.equal(c1.pref_time, '06:00', 'the plan sets the time'); assert.ok(c1.plan_others.includes('Grp0'));
+  const pend = (await M.get('/api/admissions/pending')).data.find(p => p.candidate_id === g[1]);
+  assert.equal(pend.plan_teacher_id, Z); assert.equal(pend.plan_format, '3:1'); assert.equal(pend.plan_days, '1,2,3,4,5');
+  assert.ok(!(await freeAt('06:00')).teachers.some(t => t.id === Z), 'the planned group takes the time');
+  assert.ok(!(await M.get('/api/slots/seats')).data.some(s => s.teacher_id === Z && s.time === '06:00'), 'full group: no seat');
+
+  // Take one out: a seat opens (planned), shown on Free times for 3:1.
+  assert.equal((await M.del(`/api/group-plans/${planId}/members/${g[0]}`)).status, 200);
+  const seat = (await M.get('/api/slots/seats')).data.find(s => s.teacher_id === Z && s.time === '06:00');
+  assert.ok(seat && seat.filled === 2 && seat.cap === 3 && seat.planned && seat.plan_id === planId, JSON.stringify(seat));
+  const row3 = await freeAt('06:00', '3:1');
+  assert.ok(row3.seats.some(s => s.teacher_id === Z && s.filled === 2) && !row3.teachers.some(t => t.id === Z));
+  assert.ok((await M.get('/api/group-plans')).data.some(p => p.id === planId && p.members.length === 2));
+  // Add back; a fourth student does not fit.
+  assert.equal((await M.post(`/api/group-plans/${planId}/members`, { candidate_id: g[0] })).status, 200);
+  assert.equal((await M.post(`/api/group-plans/${planId}/members`, { candidate_id: w[0] })).status, 409, 'group is full');
+  // Removing everyone removes the plan.
+  for (const id of g) await M.del(`/api/group-plans/${planId}/members/${id}`);
+  assert.ok(!(await db.get('SELECT 1 AS x FROM group_plans WHERE id = ?', [planId])));
+
+  // Family times
+  const tz = require('../src/tz');
+  assert.equal(tz.familyLabel('2026-10-19T19:00', 'Asia/Dubai'), '5:30 PM Dubai');
+  assert.equal(tz.familyLabel('2026-10-19T19:00', 'Europe/London'), '2:30 PM London', 'summer time');
+  assert.equal(tz.familyLabel('2026-11-19T19:00', 'Europe/London'), '1:30 PM London', 'winter time');
+  assert.equal(tz.familyLabel('2026-10-19T06:00', 'America/New_York'), '8:30 PM New York (Sun)', 'the day before');
+  assert.equal(tz.familyLabel('2026-10-19T06:00', 'Asia/Kolkata'), '');
+
+  // Access: Report Viewer has no Free class times by default; the grid lists the new area.
+  const grid = (await M.get('/api/access')).data;
+  assert.ok(grid.areas.some(a => a.key === 'slots'));
+  assert.equal(grid.grid.sales.slots, 'view'); assert.equal(grid.grid.manager.slots, 'edit'); assert.equal(grid.grid.viewer.slots, 'none');
+});

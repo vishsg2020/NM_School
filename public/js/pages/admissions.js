@@ -3,6 +3,8 @@ import {
   setQuery, toast, uid, todayLocal, stateBox, addDays, linkedFilters, wireLinked, clearLinked,
 } from '../core.js';
 import { historyList, shrinkImage, guessType, toBase64 } from './pretests.js';
+import { suggestTeachers } from '../suggest.js';
+import { familyLabel } from '../tz.js';
 
 const METHODS = ['UPI', 'Bank Transfer', 'Cash', 'Card', 'Other'];
 const COURSES = ['Starter', 'Reader', 'Writer', 'Malayalam Master'];
@@ -74,7 +76,11 @@ export function openAdmission(s, after, { renew = null } = {}) {
   const t = todayLocal();
   const COURSE_NEXT = renew && COURSES.includes(renew.next_level) ? renew.next_level : renew ? renew.course : s.recommended_course;
   const startDefault = renew ? (renew.end_date && renew.end_date >= t ? addDays(renew.end_date, 1) : t) : t;
-  const daysDefault = renew && renew.slot_days ? renew.slot_days.split(',').map(Number) : [1, 3, 5];
+  // Defaults: the renewed course, else a planned group, else what the family asked for, else Mon–Fri (most students take 5 classes a week).
+  const daysDefault = (renew && renew.slot_days ? renew.slot_days : s.plan_days || s.pref_days || '1,2,3,4,5').split(',').map(Number);
+  const mode0 = renew ? renew.class_mode : s.plan_format || s.wanted_mode || '1:1';
+  const teacher0 = renew ? renew.teacher_id : s.plan_teacher_id || '';
+  const time0 = renew?.slot_time || s.plan_time || s.pref_time || '17:00';
   const direct = !renew && !s.student_id; // Direct admission (PT-03): no demo; the first class is an evaluation
   const plat = renew?.platform || 'Google Meet';
   const platform0 = plat.startsWith('Other: ') ? { base: 'Other', other: plat.slice(7) } : { base: PLATFORMS.includes(plat) ? plat : 'Google Meet', other: '' };
@@ -102,10 +108,11 @@ export function openAdmission(s, after, { renew = null } = {}) {
         <div class="grid3">
           <div class="field"><label for="a-course">Course *</label><select id="a-course" name="course">${raw(options(COURSES, COURSE_NEXT, 'Select'))}</select>
             <div class="hint">${renew ? (renew.next_level ? `Teacher's recommendation: ${renew.next_level}` : 'No end-of-course report yet') : direct ? 'Direct admission: the evaluation class can change it.' : `Demo recommended: ${s.recommended_course}`}</div></div>
-          <div class="field"><label for="a-mode">Class mode *</label><select id="a-mode" name="class_mode">${raw(options(MODES, renew ? renew.class_mode : '1:1'))}</select></div>
-          <div class="field"><label for="a-teacher">Teaching teacher *</label><select id="a-teacher" name="teacher_id">${raw(teacherOptions(renew ? renew.teacher_id : '', { mode: renew ? renew.class_mode : '1:1' }))}</select>
-            <div class="hint">${renew ? 'The same teacher is filled in; you can change it.' : 'Can differ from the demo teacher.'}</div></div>
+          <div class="field"><label for="a-mode">Class mode *</label><select id="a-mode" name="class_mode">${raw(options(MODES, mode0))}</select></div>
+          <div class="field"><label for="a-teacher">Teaching teacher *</label><select id="a-teacher" name="teacher_id">${raw(teacherOptions(teacher0, { mode: mode0 }))}</select>
+            <div class="hint">${renew ? 'The same teacher is filled in; you can change it.' : s.plan_teacher_id ? 'From the planned group.' : 'Can differ from the demo teacher.'}</div></div>
         </div>
+        <div id="a-sugg"></div>
         <div class="grid3">
           <div class="field"><label for="a-plat">Class held on *</label><select id="a-plat" name="platform">${raw(options(PLATFORMS, platform0.base))}</select></div>
           <div class="field ${platform0.base === 'Other' ? '' : 'hidden'}" id="a-plat-o-f"><label for="a-plat-o">App name *</label><input id="a-plat-o" name="platform_other" maxlength="40" value="${platform0.other}" placeholder="e.g. Zoom"></div>
@@ -116,7 +123,7 @@ export function openAdmission(s, after, { renew = null } = {}) {
           ${raw(DAYS.map((d, i) => `<label class="chip"><input type="checkbox" name="d${i}" ${daysDefault.includes(i) ? 'checked' : ''}><span>${d}</span></label>`).join(''))}
         </div></div>
         <div class="grid3">
-          <div class="field"><label for="a-time">Time (IST) *</label><input id="a-time" name="slot_time" type="time" value="${renew?.slot_time || '17:00'}"></div>
+          <div class="field"><label for="a-time">Time (IST) *</label><input id="a-time" name="slot_time" type="time" value="${time0}"><div class="hint" id="a-fam">${familyLabel(time0, s.family_tz) ? '= ' + familyLabel(time0, s.family_tz) : ''}</div></div>
           <div class="field"><label for="a-start">Start date *</label><input id="a-start" name="start_date" type="date" value="${startDefault}"></div>
           <div class="field"><label for="a-classes">Total classes *</label><input id="a-classes" name="total_classes" type="number" min="1" max="1000" inputmode="numeric" value="${renew ? renew.total_classes : 30}"></div>
         </div>
@@ -242,6 +249,19 @@ export function openAdmission(s, after, { renew = null } = {}) {
         suggest(); checkSlot();
       };
       $('#a-mode').addEventListener('change', syncMode);
+
+      // --- suggested teachers for the chosen days, time, mode and course
+      let sugTimer;
+      const drawSuggest = () => {
+        clearTimeout(sugTimer);
+        sugTimer = setTimeout(() => suggestTeachers($('#a-sugg'), { days: slotDays().join(','), time: $('#a-time').value, format: $('#a-mode').value, course: $('#a-course').value },
+          { selected: $('#a-teacher').value, onUse: t => { $('#a-teacher').value = t.id; $('#a-teacher').dispatchEvent(new Event('change')); } }), 300);
+      };
+      ['#a-time', '#a-mode', '#a-course', '#a-teacher'].forEach(x => $(x).addEventListener('change', drawSuggest));
+      $('#a-time').addEventListener('input', () => { const f = familyLabel($('#a-time').value, s.family_tz); $('#a-fam').textContent = f ? '= ' + f : ''; drawSuggest(); });
+      form.querySelectorAll('.chip input').forEach(x => x.addEventListener('change', drawSuggest));
+      if (mode0 !== '1:1') syncMode();
+      drawSuggest();
       ['#a-rate', '#a-out'].forEach(x => $(x).addEventListener('input', suggest));
       $('#a-use').addEventListener('click', () => { $('#a-fee').value = suggest(); drawSum(); });
 

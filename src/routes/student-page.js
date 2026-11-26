@@ -2,7 +2,8 @@
 // AD-02: a public page for the parent (no login) — teacher, weekly slot, class calendar, end date and terms.
 const crypto = require('crypto');
 const { audit } = require('../audit');
-const { notFound, str, idParam, bool } = require('../util');
+const { notFound, str, idParam, bool, today } = require('../util');
+const tz = require('../tz');
 
 const DEFAULT_TERMS = [
   'Classes run at the agreed weekly time (IST).',
@@ -47,7 +48,7 @@ module.exports = (app, { db , access }) => {
 
 /** Public routes (no login): registered before the login check. */
 module.exports.publicRoutes = (app, { db }) => {
-  const load = token => db.get(`SELECT e.*, c.first_name, c.last_name, c.student_name, t.name AS teacher_name, t.about AS teacher_about,
+  const load = token => db.get(`SELECT e.*, c.first_name, c.last_name, c.student_name, c.family_tz, t.name AS teacher_name, t.about AS teacher_about,
       (t.photo IS NOT NULL) AS teacher_has_photo
     FROM enrollments e JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id
     JOIN teachers t ON t.id = e.teacher_id WHERE e.share_token = ?`, [String(token || '').slice(0, 64)]);
@@ -66,10 +67,13 @@ module.exports.publicRoutes = (app, { db }) => {
       course: e.course, class_mode: e.class_mode, status: e.status,
       teacher: { name: e.teacher_name, about: e.teacher_about || null, photo: !!e.teacher_has_photo },
       slot_days: e.slot_days, slot_time: e.slot_time, start_date: e.start_date, end_date: e.end_date,
+      // The family's own time, when they live outside India.
+      slot_local: e.slot_time ? tz.familyLabel(`${today()}T${e.slot_time}`, e.family_tz) || null : null,
       paused_from: pause ? pause.paused_from : null, terminated_on: e.status === 'Terminated' ? e.terminated_on : null,
       total_classes: e.total_classes, completed_classes: e.completed_classes,
       missed: classes.filter(c => c.status === 'Student Absent').length,
-      classes: classes.map(c => ({ at: c.scheduled_at, minutes: c.duration_min, kind: kind(c.status), substitute: c.teacher !== e.teacher_name ? c.teacher : undefined })),
+      classes: classes.map(c => ({ at: c.scheduled_at, minutes: c.duration_min, kind: kind(c.status), substitute: c.teacher !== e.teacher_name ? c.teacher : undefined,
+        local: c.status === 'Scheduled' ? tz.familyLabel(c.scheduled_at, e.family_tz) || undefined : undefined })),
       terms: (await termsText(db)).split('\n').map(x => x.trim()).filter(Boolean),
     });
   });

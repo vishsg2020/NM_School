@@ -5,7 +5,7 @@ const {
   bad, notFound, forbidden, conflict, str, int, oneOf, bool, isValidDate, isValidDateTime, isValidTime,
   weekdayOf, addMinutes, today, idParam,
 } = require('../util');
-const { isGroup } = require('../util');
+const { isGroup, GROUP_CAP } = require('../util');
 
 const STATUSES = ['Scheduled', 'Completed', 'Cancelled', 'Student Absent', 'Teacher Absent', 'Rescheduled'];
 const INACTIVE = `('Cancelled','Rescheduled')`;
@@ -56,7 +56,7 @@ async function checkSlot(db, { enrollment, teacher, start, duration, excludeId =
     else {
       const sameGroup = teacherOverlaps.every(r => r.format === fmt && isGroup(fmt) && r.scheduled_at === start && r.duration_min === duration);
       if (!sameGroup) errors.push(`${teacher.name} has a different class overlapping ${start.slice(11)} on ${start.slice(0, 10)}`);
-      else if (teacherOverlaps.length >= 3) errors.push(`The 3:1 group at ${start.slice(11)} on ${start.slice(0, 10)} already has 3 students`);
+      else if (teacherOverlaps.length >= GROUP_CAP[fmt]) errors.push(`The ${fmt} group at ${start.slice(11)} on ${start.slice(0, 10)} already has ${GROUP_CAP[fmt]} students`);
     }
   }
 

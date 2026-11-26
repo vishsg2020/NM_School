@@ -2,6 +2,7 @@ import { isAdmin, api, get, esc, html, raw, pill, inr, fmtDate, fmtDT, fmtTime, 
 import { paymentForm, feePlanForm, enrollmentForm, openAdmission } from './admissions.js';
 import { scheduleForm } from './classes.js';
 import { historyList, shrinkImage, guessType, toBase64 } from './pretests.js';
+import { familyLabel } from '../tz.js';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const slotText = e => (e.slot_days ? `${e.slot_days.split(',').map(d => DAYS[d]).join(', ')} at ${fmtTime(e.slot_time)} IST` : '—');
@@ -134,7 +135,7 @@ export async function renderProfile(page, { id }) {
         ${raw(isMgr ? '<button class="btn small" type="button" data-act="edit">Edit</button>' : '')}</div>
       <dl class="facts">
         <dt>Teacher</dt><dd>${e.teacher_name}</dd>
-        <dt>Preferred slot</dt><dd>${slotText(e)}</dd>
+        <dt>Preferred slot</dt><dd>${slotText(e)}${e.slot_time && familyLabel(e.slot_time, s.family_tz) ? ` (${familyLabel(e.slot_time, s.family_tz)})` : ''}</dd>
         <dt>Classes held on</dt><dd>${e.platform || '—'}</dd>
         ${raw(e.material_status ? `<dt>Study material</dt><dd>${pill(e.material_status === 'Sent' ? 'Sent' : 'To send', e.material_status === 'Sent' ? 'green' : 'amber').__raw}${e.material_ref ? ' · ' + esc(e.material_ref) : ''}${isMgr && e.material_status === 'Pending' ? ' <button class="btn small" type="button" data-act="material">Mark sent</button>' : ''}</dd>` : '')}
         <dt>Start date</dt><dd>${fmtDate(e.start_date)}</dd>

@@ -4,6 +4,7 @@ const { isUniqueViolation } = require('../db');
 const google = require('../google');
 const { notify, fmtWhen } = require('../notify');
 const onboarding = require('../onboarding');
+const tz = require('../tz');
 const {
   bad, notFound, forbidden, conflict, str, int, oneOf, bool, isValidDateTime, isValidDate, normPhone, normName, idParam,
   addMinutes, weekdayOf, today, isValidTime, istDay,
@@ -39,7 +40,10 @@ const SELECT = `
          (SELECT COUNT(*) FROM pretest_files f WHERE f.candidate_id = c.id AND f.kind = 'test_paper') AS file_count,
          s.id AS student_id, s.student_code,
          tcu.name AS teacher_contacted_by_name, aru.name AS arranged_by_name, wgu.name AS whatsapp_group_by_name,
-         (SELECT COUNT(*) FROM enrollments e WHERE e.student_id = s.id) AS enrollment_count
+         (SELECT COUNT(*) FROM enrollments e WHERE e.student_id = s.id) AS enrollment_count,
+         gp.format AS plan_format, gp.course AS plan_course, gp.slot_days AS plan_days, gp.slot_time AS plan_time, gp.teacher_id AS plan_teacher_id,
+         gpt.name AS plan_teacher_name,
+         (SELECT string_agg(o.student_name, ', ' ORDER BY o.student_name) FROM candidates o WHERE o.group_plan_id = c.group_plan_id AND o.id <> c.id) AS plan_others
   FROM candidates c
   JOIN users r ON r.id = c.sales_rep_id
   LEFT JOIN teachers t ON t.id = c.pretest_teacher_id
@@ -47,7 +51,9 @@ const SELECT = `
   LEFT JOIN students s ON s.candidate_id = c.id
   LEFT JOIN users tcu ON tcu.id = c.teacher_contacted_by
   LEFT JOIN users aru ON aru.id = c.arranged_by
-  LEFT JOIN users wgu ON wgu.id = c.whatsapp_group_by`;
+  LEFT JOIN users wgu ON wgu.id = c.whatsapp_group_by
+  LEFT JOIN group_plans gp ON gp.id = c.group_plan_id
+  LEFT JOIN teachers gpt ON gpt.id = gp.teacher_id`;
 const withUrgency = c => ({ ...c, urgency: onboarding.urgency(c), whatsapp_group_name: onboarding.groupName(c) });
 
 /** Onboarding process fields from a request (PT-03). Returns the fields that were sent. */
@@ -58,6 +64,20 @@ function readOnboarding(b, c) {
   if (b.whatsapp_link !== undefined) {
     c.whatsapp_link = str(b.whatsapp_link, { name: 'Group invite link', max: 300 });
     if (c.whatsapp_link && !/^https:\/\/\S+$/.test(c.whatsapp_link)) throw bad('The group invite link should start with https://', { field: 'Group invite link (optional)' });
+  }
+  // What the family wants (round 1): days, time (IST), class mode, time zone.
+  if (b.pref_days !== undefined || b.pref_time !== undefined) {
+    const time = str(b.pref_time ?? c.pref_time, { name: 'Preferred time', max: 5 });
+    if (time && !isValidTime(time)) throw bad('Preferred time is not valid', { field: 'Preferred time (IST)' });
+    const days = [...new Set(String(b.pref_days ?? c.pref_days ?? '').split(',').filter(x => x !== '').map(Number))].sort();
+    if (days.some(d => !Number.isInteger(d) || d < 0 || d > 6)) throw bad('Preferred days are not valid');
+    if (time && !days.length) throw bad('Choose the preferred days', { field: 'Preferred days' });
+    c.pref_time = time || null; c.pref_days = time && days.length ? days.join(',') : null;
+  }
+  if (b.wanted_mode !== undefined) c.wanted_mode = b.wanted_mode ? oneOf(b.wanted_mode, ['1:1', '3:1', '10:1'], { name: 'Class type wanted' }) : null;
+  if (b.family_tz !== undefined) {
+    c.family_tz = b.family_tz && b.family_tz !== 'Asia/Kolkata' ? str(b.family_tz, { max: 60, name: 'Family time zone' }) : null;
+    if (c.family_tz && !tz.isZone(c.family_tz)) throw bad('Choose the family time zone from the list', { field: 'Family time zone' });
   }
   if (c.onboarding === 'direct') {
     if (!c.target_at || !isValidDateTime(c.target_at)) throw bad('Choose the admission date and time', { field: 'Admission date *' });
@@ -275,6 +295,7 @@ module.exports = (app, { db , access }) => {
       pretest_teacher_id: null,
       notes: str(b.notes, { name: 'Notes', max: 2000 }),
       onboarding: 'demo', target_at: null, address: null, whatsapp_link: null,
+      pref_days: null, pref_time: null, wanted_mode: null, family_tz: null,
     };
     readPerson(b, c, { creating: true });
     readOnboarding(b, c);
@@ -315,10 +336,10 @@ module.exports = (app, { db , access }) => {
         const r = await t.get(`INSERT INTO candidates (lead_id, student_name, first_name, last_name, gender, parent_name,
           parent_relationship, phone, phone_norm, student_phone, location, age,
           sales_rep_id, pretest_at, time_confirmation, pretest_teacher_id, status, notes, idempotency_key, created_by,
-          onboarding, target_at, address, whatsapp_link)
+          onboarding, target_at, address, whatsapp_link, pref_days, pref_time, wanted_mode, family_tz)
           VALUES (@lead_id, @student_name, @first_name, @last_name, @gender, @parent_name,
           @parent_relationship, @phone, @phone_norm, @student_phone, @location, @age, @sales_rep_id, @pretest_at,
-          @time_confirmation, @pretest_teacher_id, @status, @notes, @key, @by, @onboarding, @target_at, @address, @whatsapp_link) RETURNING id`, { ...c, key, by: req.user.id });
+          @time_confirmation, @pretest_teacher_id, @status, @notes, @key, @by, @onboarding, @target_at, @address, @whatsapp_link, @pref_days, @pref_time, @wanted_mode, @family_tz) RETURNING id`, { ...c, key, by: req.user.id });
         await audit(t, req.user, 'candidate', r.id, 'created', null, c);
         // Started from a call lead ("Demo requested" / "Direct admission"): link the lead so its call history stays with the candidate.
         if (b.call_lead_id) {
@@ -392,7 +413,8 @@ module.exports = (app, { db , access }) => {
         student_phone=@student_phone, location=@location, age=@age, sales_rep_id=@sales_rep_id, pretest_at=@pretest_at, time_confirmation=@time_confirmation,
         pretest_teacher_id=@pretest_teacher_id, status=@status, notes=@notes, onboarding=@onboarding, target_at=@target_at,
         address=@address, whatsapp_link=@whatsapp_link, arranged_at=@arranged_at, arranged_by=@arranged_by, alerted_at=@alerted_at,
-        reminded_at=@reminded_at, updated_at=now_iso() WHERE id=@id`, c);
+        reminded_at=@reminded_at, pref_days=@pref_days, pref_time=@pref_time, wanted_mode=@wanted_mode, family_tz=@family_tz,
+        updated_at=now_iso() WHERE id=@id`, c);
       await audit(t, req.user, 'candidate', before.id, 'updated', before, c, str(b.reason, { max: 500 }));
     });
     const meet = await syncMeet(db, before, c);

@@ -6,7 +6,7 @@ const {
   bad, notFound, conflict, unprocessable, str, int, oneOf, isValidDate, isValidTime, today, inr, idParam,
   projectDates, isValidAadhaar, addMinutes, weekdayOf, bool,
 } = require('../util');
-const { isGroup } = require('../util');
+const { isGroup, GROUP_CAP } = require('../util');
 const { notify } = require('../notify');
 const { emailHooks } = require('../email');
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
@@ -173,8 +173,10 @@ module.exports = (app, { db , access }) => {
     res.json(await db.all(`
       SELECT s.id AS student_id, s.student_code, s.aadhaar_last4, c.id AS candidate_id, c.lead_id, c.student_name, c.parent_name, c.age, c.location,
              r.name AS sales_rep_name, c.sales_rep_id, pr.recommended_course, pr.submitted_at, pr.recommendation,
-             t.name AS pretest_teacher_name, c.address
+             t.name AS pretest_teacher_name, c.address,
+             c.pref_days, c.pref_time, c.wanted_mode, c.family_tz, gp.format AS plan_format, gp.teacher_id AS plan_teacher_id, gp.slot_days AS plan_days, gp.slot_time AS plan_time
       FROM students s JOIN candidates c ON c.id = s.candidate_id
+      LEFT JOIN group_plans gp ON gp.id = c.group_plan_id
       JOIN pretest_results pr ON pr.candidate_id = c.id AND pr.admission_status = 'Confirmed'
       JOIN users r ON r.id = c.sales_rep_id
       JOIN teachers t ON t.id = pr.teacher_id
@@ -182,8 +184,9 @@ module.exports = (app, { db , access }) => {
       UNION ALL
       -- Direct admissions (PT-03): no demo, no Student yet; the admission creates it.
       SELECT NULL, NULL, NULL, c.id, c.lead_id, c.student_name, c.parent_name, c.age, c.location,
-             r.name, c.sales_rep_id, NULL, c.target_at, 'Direct admission', NULL, c.address
-      FROM candidates c JOIN users r ON r.id = c.sales_rep_id
+             r.name, c.sales_rep_id, NULL, c.target_at, 'Direct admission', NULL, c.address,
+             c.pref_days, c.pref_time, c.wanted_mode, c.family_tz, gp.format, gp.teacher_id, gp.slot_days, gp.slot_time
+      FROM candidates c JOIN users r ON r.id = c.sales_rep_id LEFT JOIN group_plans gp ON gp.id = c.group_plan_id
       WHERE c.onboarding = 'direct' AND c.status = 'Direct Admission'
         AND NOT EXISTS (SELECT 1 FROM students s2 JOIN enrollments e2 ON e2.student_id = s2.id WHERE s2.candidate_id = c.id)
       ORDER BY 13`));
@@ -866,8 +869,8 @@ module.exports = (app, { db , access }) => {
       if (isGroup(mode) && o.class_mode === mode && o.slot_time === st) { group.push(o); continue; }
       warnings.push(`${teacher.name} already teaches ${o.student_name} on ${od.map(d => DAY[d]).join('/')} at ${o.slot_time} (${o.class_mode})`);
     }
-    if (group.length >= 3) warnings.push(`The 3:1 group at ${st} already has ${group.length} students (${group.map(g => g.student_name).join(', ')})`);
-    else if (group.length) info.push(`Joins the 3:1 group with ${group.map(g => g.student_name).join(', ')} (${group.length + 1}/3)`);
+    if (group.length >= GROUP_CAP[mode]) warnings.push(`The ${mode} group at ${st} already has ${group.length} students (${group.map(g => g.student_name).join(', ')})`);
+    else if (group.length) info.push(`Joins the ${mode} group with ${group.map(g => g.student_name).join(', ')} (${group.length + 1}/${GROUP_CAP[mode]})`);
 
     // 2. Booked classes and pre-tests on the projected dates.
     if (dates.length) {

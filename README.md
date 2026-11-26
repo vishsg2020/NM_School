@@ -278,6 +278,31 @@ period is a single month (for example This month).
 - Each step shows what will happen before it is saved, and is recorded in the course history. The parent's student page shows
   "Classes are paused" or "This course ended on …".
 
+## Free class times, suggested groups and teachers
+
+**Onboarding → Free class times** helps the tele team offer a time before booking a demo or admission.
+
+- **Free times.** Choose the class days (Mon–Fri by default, since most students take 5 classes a week), the class type
+  (1:1, 3:1 group, 10:1 batch) and where the family lives. Each hour shows how many teachers are free **on every one of
+  those days**. A teacher counts as free when the time is inside their working hours (and their availability slots for
+  that class type, if they set any), and it doesn't overlap a running course, a class booked in the next two weeks or a
+  planned group. Full times are greyed out. Tap a time to see the teachers (with **Book demo**, which opens Add candidate
+  filled in) and any group with a free seat. **Copy message for WhatsApp** gives a ready list of free times with the
+  family's own time next to IST.
+- **Suggested groups.** Students still waiting (no course yet) who asked for the same class type, the same days, a time
+  within 30 minutes and the same level (an untested level fits any). Two or three make a 3:1 group, and up to ten make a
+  10:1 batch. **Plan this group** (Manager) picks the teacher, days and time. The students' admissions are then filled in
+  with that teacher, class type, days and time. **Not a match** hides that suggestion.
+- **Group seats open.** Running and planned groups with room for more students.
+- **Suggested teachers.** These appear on the candidate page (for the demo date, where **Assign** sets the demo teacher)
+  and in **Set up admission** (for the weekly days and time, where **Use** fills in the teacher). They are ranked by:
+  free on all the days, then a group seat, then teaches the level, then the lightest week, then the best feedback.
+- **Class time wanted** on Add candidate: family time zone (guessed from the phone's country code, e.g. +971 → Dubai;
+  for +1 and +61 you choose), class type wanted, days and time. The time can be typed in IST or in the family's time.
+- **Levels taught** on each teacher (Teachers → Edit). Tick all if the teacher can teach any level.
+- The family's local time is shown next to IST on the candidate page, the demo invite, the student profile and the
+  parent's student page.
+
 ## Calls (tele team)
 
 **Pre-tests → Calls** replaces the Sales Management Google Sheet. Sales Team members see their own leads and unassigned
@@ -347,6 +372,7 @@ menu and buttons only follow it. Every change to the grid is in the audit histor
 | Pre-Test Queue & candidates | Edit | Edit | Edit | View (assigned) | — |
 | Pre-test results | Edit | Edit | View | Edit (own) | — |
 | Calls & leads | Edit | Edit | Edit (own) | — | — |
+| Free class times & groups | Edit | Edit | View | — | — |
 | Admissions | Edit | Edit | — | — | — |
 | Students | Edit | Edit | — | View (own, no fees) | — |
 | Payments & fees | Edit | Edit | — | — | — |
@@ -424,7 +450,7 @@ These are the defaults (the access before roles could be changed, plus the two n
 
 ## 8. What was tested before handover
 
-- **Acceptance tests:** all 14 pass on PostgreSQL 17, including the concurrent class-completion test.
+- **Acceptance tests:** all 32 pass on PostgreSQL 17 (local PGlite), including the concurrent class-completion test.
 - **Migration runner:** applies `0001` and `0002` once, and a second run changes nothing.
 - **Data API lock-down:** row-level security is on for all 14 tables. A Supabase-style API role sees 0 rows, while the app's own connection sees all of them.
 - **Netlify's bundler:** it packaged the function (1.4 MB) with the optional certificate file. The packaged function ran from an unrelated folder using only `DATABASE_URL`: first Manager created, Secure cookie, Dashboard, Reports, Teachers, Pre-Test Queue, and adding a candidate.

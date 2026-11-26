@@ -10,6 +10,7 @@ import * as users from './pages/users.js';
 import * as settings from './pages/settings.js';
 import * as pay from './pages/pay.js';
 import * as calls from './pages/calls.js';
+import * as slots from './pages/slots.js';
 import { openNotifications, refreshBell } from './pages/notifications.js';
 
 const app = document.getElementById('app');
@@ -20,6 +21,7 @@ const NAV = [
   { group: 'Onboarding', items: [
     { path: 'pretests', label: 'Student Onboarding', area: 'pretests', badge: 'onboarding_attention' },
     { path: 'calls', label: 'Calls', area: 'calls' },
+    { path: 'slots', label: 'Free class times', area: 'slots' },
   ] },
   { group: 'Students', items: [
     { path: 'admissions', label: 'Admissions', area: 'admissions', badge: 'awaiting_setup' },
@@ -38,7 +40,7 @@ const NAV = [
   ] },
 ];
 // Area of each page, for view-only mode (pages a role may only view hide their change buttons).
-const PAGE_AREA = { dashboard: 'dashboard', pretests: 'pretests', candidate: 'pretests', calls: 'calls', lead: 'calls', admissions: 'admissions',
+const PAGE_AREA = { dashboard: 'dashboard', pretests: 'pretests', candidate: 'pretests', calls: 'calls', lead: 'calls', slots: 'slots', admissions: 'admissions',
   payments: 'payments', students: 'students', student: 'students', calendar: 'classes', classes: 'classes', teachers: 'teachers', pay: 'teachers', reports: 'reports' };
 const READ_ONLY_PAGES = new Set(['dashboard', 'reports']); // nothing to change there anyway
 const showItem = i => (i.admin ? isAdmin() : canView(i.area));
@@ -59,6 +61,7 @@ const ROUTES = {
   settings: settings.render,
   pay: pay.render,
   calls: calls.render,
+  slots: slots.render,
   lead: calls.renderLead,
   account: users.renderAccount,
 };

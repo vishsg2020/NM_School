@@ -48,6 +48,13 @@ function teacherInput(b, existing = {}) {
   if (b.supports_1to1 !== undefined || !existing.id) t.supports_1to1 = bool(b.supports_1to1 ?? true) ? 1 : 0;
   if (b.supports_3to1 !== undefined || !existing.id) t.supports_3to1 = bool(b.supports_3to1) ? 1 : 0;
   if (!t.supports_1to1 && !t.supports_3to1) throw bad('Select at least one supported class format');
+  // Courses taught (for suggested teachers). All or none = all levels.
+  if (b.levels !== undefined) {
+    const all = ['Starter', 'Reader', 'Writer', 'Malayalam Master'];
+    const list = [...new Set((Array.isArray(b.levels) ? b.levels : String(b.levels || '').split(',')).filter(Boolean))];
+    if (list.some(l => !all.includes(l))) throw bad('Levels taught are not valid');
+    t.levels = list.length && list.length < all.length ? all.filter(l => list.includes(l)).join(',') : null;
+  } else if (!existing.id) t.levels = null;
   if (b.monthly_capacity !== undefined) t.monthly_capacity = int(b.monthly_capacity, { min: 0, max: 2000, name: 'Monthly class capacity' });
   if (b.notes !== undefined) t.notes = str(b.notes, { name: 'Notes', max: 1000 });
   // Short introduction shown to parents on the student page.
@@ -121,8 +128,8 @@ module.exports = (app, { db , access }) => {
     const slots = parseWindows(req.body.slots || [], { label: 'Availability slots', withFormat: true });
     checkSlotsInsideHours(hours, slots);
     const id = await db.tx(async tx => {
-      const r = await tx.get(`INSERT INTO teachers (name, phone, email, employment_type, supports_1to1, supports_3to1, monthly_capacity, notes, about, monthly_salary)
-        VALUES (@name, @phone, @email, @employment_type, @supports_1to1, @supports_3to1, @monthly_capacity, @notes, @about, @monthly_salary) RETURNING id`, t);
+      const r = await tx.get(`INSERT INTO teachers (name, phone, email, employment_type, supports_1to1, supports_3to1, monthly_capacity, notes, about, monthly_salary, levels)
+        VALUES (@name, @phone, @email, @employment_type, @supports_1to1, @supports_3to1, @monthly_capacity, @notes, @about, @monthly_salary, @levels) RETURNING id`, t);
       await saveWindows(tx, r.id, hours, slots);
       await audit(tx, req.user, 'teacher', r.id, 'created', null, { ...t, hours, slots });
       return r.id;
@@ -157,7 +164,7 @@ module.exports = (app, { db , access }) => {
     await db.tx(async tx => {
       await tx.run(`UPDATE teachers SET name=@name, phone=@phone, email=@email, employment_type=@employment_type,
         supports_1to1=@supports_1to1, supports_3to1=@supports_3to1, monthly_capacity=@monthly_capacity,
-        notes=@notes, about=@about, monthly_salary=@monthly_salary, active=@active, updated_at=now_iso() WHERE id=@id`, t);
+        notes=@notes, about=@about, monthly_salary=@monthly_salary, levels=@levels, active=@active, updated_at=now_iso() WHERE id=@id`, t);
       if (req.body.hours !== undefined || req.body.slots !== undefined) await saveWindows(tx, before.id, hours, slots);
       if (t.active === 0) {
         const u = await tx.get('SELECT id FROM users WHERE teacher_id = ?', [before.id]);
