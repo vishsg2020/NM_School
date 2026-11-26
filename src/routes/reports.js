@@ -146,7 +146,7 @@ module.exports = (app, { db , access }) => {
       SELECT t.id, t.name, t.active, t.employment_type, t.monthly_capacity,
         (SELECT COUNT(DISTINCT scheduled_at) FROM classes WHERE teacher_id=t.id AND (@month = 'all' OR substr(scheduled_at,1,7) = @month) AND status NOT IN ('Cancelled','Rescheduled')) AS planned_sessions,
         (SELECT COUNT(*) FROM classes WHERE teacher_id=t.id AND format='1:1' AND counted=1 AND (@month = 'all' OR substr(scheduled_at,1,7) = @month)) AS completed_1to1_classes,
-        (SELECT COUNT(DISTINCT scheduled_at) FROM classes WHERE teacher_id=t.id AND format='3:1' AND counted=1 AND (@month = 'all' OR substr(scheduled_at,1,7) = @month)) AS completed_3to1_sessions,
+        (SELECT COUNT(DISTINCT scheduled_at) FROM classes WHERE teacher_id=t.id AND format IN ('3:1','10:1') AND counted=1 AND (@month = 'all' OR substr(scheduled_at,1,7) = @month)) AS completed_3to1_sessions,
         (SELECT COUNT(*) FROM classes WHERE teacher_id=t.id AND status='Teacher Absent' AND (@month = 'all' OR substr(scheduled_at,1,7) = @month)) AS teacher_absences,
         (SELECT COUNT(*) FROM enrollments WHERE teacher_id=t.id AND status='Active') AS active_enrollments
       FROM teachers t ORDER BY t.active DESC, t.name`, { month }));

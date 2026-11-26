@@ -6,6 +6,9 @@ const {
   bad, notFound, conflict, unprocessable, str, int, oneOf, isValidDate, isValidTime, today, inr, idParam,
   projectDates, isValidAadhaar, addMinutes, weekdayOf, bool,
 } = require('../util');
+const { isGroup } = require('../util');
+const { notify } = require('../notify');
+const { emailHooks } = require('../email');
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const { PRETEST_MINUTES } = require('./candidates');
 const { endDateFor, refreshEndDate, plannedEndDate, missedSummary } = require('../school-rules');
@@ -20,7 +23,7 @@ const STUDENT_SORTS = {
   teacher: 't.name ASC NULLS LAST, c.student_name',
 };
 const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const DURATION = { '1:1': 30, '3:1': 40 };
+const DURATION = { '1:1': 30, '3:1': 40, '10:1': 40 };
 
 /** Preferred weekly slot: { slot_days: '1,3,5', slot_time: '17:00' } from the request. */
 function parseSlot(b, { required }) {
@@ -54,7 +57,52 @@ async function parseIdentity(db, b, studentId) {
 }
 
 const METHODS = ['UPI', 'Bank Transfer', 'Cash', 'Card', 'Other'];
-const MODES = ['1:1', '3:1'];
+const PLATFORMS = ['Google Meet', 'WhatsApp call', 'Botim', 'Other'];
+
+/**
+ * PT-03 admission options: how classes are held, discount / special price, study material.
+ * The fee charged stays total_fee; the rate-card fee and the reason are kept so reports can show the discount.
+ */
+function readOptions(b, totalFee) {
+  const o = {};
+  if (b.platform !== undefined) {
+    const p = oneOf(b.platform, PLATFORMS, { required: true, name: 'Class held on' });
+    const other = str(b.platform_other, { name: 'App name', max: 40 });
+    if (p === 'Other' && !other) throw bad('Type the app used for classes', { field: 'App name' });
+    o.platform = p === 'Other' ? `Other: ${other}` : p;
+  }
+  o.price_type = oneOf(b.price_type || 'standard', ['standard', 'discount', 'special'], { name: 'Price' });
+  o.rate_card_fee = b.rate_card_fee === undefined || b.rate_card_fee === '' || b.rate_card_fee === null ? null : int(b.rate_card_fee, { min: 0, max: 10_000_000, name: 'Rate card fee' });
+  o.discount_kind = null; o.discount_value = null; o.price_reason = null;
+  if (o.price_type !== 'standard') {
+    o.price_reason = str(b.price_reason, { required: true, name: 'Reason', max: 300 });
+    if (o.price_type === 'discount') {
+      o.discount_kind = oneOf(b.discount_kind, ['percent', 'amount'], { required: true, name: 'Discount type' });
+      o.discount_value = int(b.discount_value, { min: 1, max: o.discount_kind === 'percent' ? 100 : 10_000_000, required: true, name: 'Discount' });
+      if (o.rate_card_fee !== null) {
+        const expect = o.discount_kind === 'percent' ? Math.round(o.rate_card_fee * (100 - o.discount_value) / 100) : o.rate_card_fee - o.discount_value;
+        if (Math.max(expect, 0) !== totalFee) throw bad(`With this discount the fee should be ₹${Math.max(expect, 0)}`, { field: 'Total course fee (₹)' });
+      }
+    }
+  }
+  if (b.send_material) {
+    o.material_status = 'Pending';
+    o.material_address = str(b.material_address, { required: true, name: 'Postal address', max: 300 });
+  }
+  return o;
+}
+async function saveOptions(t, id, o) {
+  const keys = Object.keys(o); if (!keys.length) return;
+  await t.run(`UPDATE enrollments SET ${keys.map(k => `${k} = @${k}`).join(', ')} WHERE id = @id`, { ...o, id });
+}
+/** Study material: tell the Managers (bell, and email when it is switched on). */
+async function announceMaterial(t, db, user, enrollmentId, address) {
+  const s = await t.get(`SELECT st.student_code, c.student_name FROM enrollments e JOIN students st ON st.id = e.student_id JOIN candidates c ON c.id = st.candidate_id WHERE e.id = ?`, [enrollmentId]);
+  const managers = await t.all(`SELECT id, email FROM users WHERE role IN ('manager','admin') AND active = 1`);
+  await notify(t, managers.map(m => m.id), { kind: 'study_material', title: `Send study material: ${s.student_name}`, body: address, link: '#/students?material=Pending' }, user.id);
+  return () => emailHooks(db).studyMaterial(s, address, managers).catch(() => {});
+}
+const MODES = ['1:1', '3:1', '10:1'];
 
 /** Money summary for one enrollment, derived from payment rows only. */
 function moneySummary(fee, payments, onDate = today()) {
@@ -111,7 +159,7 @@ const ENROLL_SELECT = `
   JOIN users r ON r.id = e.sales_rep_id`;
 
 function teacherSafe(e) {
-  const { total_fee, phone, idempotency_key, ...rest } = e;
+  const { total_fee, phone, idempotency_key, rate_card_fee, discount_kind, discount_value, price_reason, price_type, material_address, material_ref, ...rest } = e;
   return rest;
 }
 
@@ -125,13 +173,20 @@ module.exports = (app, { db , access }) => {
     res.json(await db.all(`
       SELECT s.id AS student_id, s.student_code, s.aadhaar_last4, c.id AS candidate_id, c.lead_id, c.student_name, c.parent_name, c.age, c.location,
              r.name AS sales_rep_name, c.sales_rep_id, pr.recommended_course, pr.submitted_at, pr.recommendation,
-             t.name AS pretest_teacher_name
+             t.name AS pretest_teacher_name, c.address
       FROM students s JOIN candidates c ON c.id = s.candidate_id
       JOIN pretest_results pr ON pr.candidate_id = c.id AND pr.admission_status = 'Confirmed'
       JOIN users r ON r.id = c.sales_rep_id
       JOIN teachers t ON t.id = pr.teacher_id
       WHERE NOT EXISTS (SELECT 1 FROM enrollments e WHERE e.student_id = s.id)
-      ORDER BY pr.submitted_at`));
+      UNION ALL
+      -- Direct admissions (PT-03): no demo, no Student yet; the admission creates it.
+      SELECT NULL, NULL, NULL, c.id, c.lead_id, c.student_name, c.parent_name, c.age, c.location,
+             r.name, c.sales_rep_id, NULL, c.target_at, 'Direct admission', NULL, c.address
+      FROM candidates c JOIN users r ON r.id = c.sales_rep_id
+      WHERE c.onboarding = 'direct' AND c.status = 'Direct Admission'
+        AND NOT EXISTS (SELECT 1 FROM students s2 JOIN enrollments e2 ON e2.student_id = s2.id WHERE s2.candidate_id = c.id)
+      ORDER BY 13`));
   });
 
   app.post('/api/admissions', perm('admissions'), async (req, res) => {
@@ -144,11 +199,23 @@ module.exports = (app, { db , access }) => {
     const earlier = await replay();
     if (earlier) return res.status(200).json(earlier);
 
-    const studentId = int(b.student_id, { min: 1, required: true, name: 'Student' });
-    const st = await db.get(`SELECT s.*, c.lead_id, c.sales_rep_id, pr.admission_status FROM students s
-      JOIN candidates c ON c.id = s.candidate_id LEFT JOIN pretest_results pr ON pr.candidate_id = c.id WHERE s.id = ?`, [studentId]);
-    if (!st) throw notFound('Student');
-    if (st.admission_status !== 'Confirmed') throw bad('Admission requires a Confirmed pre-test assessment');
+    // A Direct admission (PT-03) has no demo result and no Student yet: it is created with the admission.
+    let studentId = b.student_id ? int(b.student_id, { min: 1, name: 'Student' }) : null;
+    let st;
+    if (studentId) {
+      st = await db.get(`SELECT s.*, c.lead_id, c.sales_rep_id, c.onboarding, c.id AS cand_id, pr.admission_status FROM students s
+        JOIN candidates c ON c.id = s.candidate_id LEFT JOIN pretest_results pr ON pr.candidate_id = c.id WHERE s.id = ?`, [studentId]);
+      if (!st) throw notFound('Student');
+    } else {
+      const candId = int(b.candidate_id, { min: 1, required: true, name: 'Candidate' });
+      st = await db.get(`SELECT c.lead_id, c.sales_rep_id, c.onboarding, c.id AS cand_id, c.status AS cand_status, NULL AS admission_status FROM candidates c WHERE c.id = ?`, [candId]);
+      if (!st) throw notFound('Candidate');
+      if (st.onboarding !== 'direct') throw bad('Only a Direct admission can be admitted without a demo result');
+      if (st.cand_status === 'Cancelled') throw bad('This candidate is cancelled');
+      const existing = await db.get('SELECT id FROM students WHERE candidate_id = ?', [candId]);
+      if (existing) studentId = existing.id;
+    }
+    if (st.admission_status !== 'Confirmed' && st.onboarding !== 'direct') throw bad('Admission requires a Confirmed demo result (or a Direct admission)');
 
     const e = {
       student_id: studentId,
@@ -163,12 +230,14 @@ module.exports = (app, { db , access }) => {
     };
     if (!isValidDate(e.start_date)) throw bad('Start date is not valid', { field: 'Start date' });
     e.end_date = endDateOf(e);
-    const identity = await parseIdentity(db, b, studentId);
+    const identity = await parseIdentity(db, { ...b, aadhaar: undefined }, studentId || 0); // Aadhaar is no longer asked at admission
+    const opts = readOptions(b, e.total_fee);
+    if (st.onboarding === 'direct' && !(studentId && await db.get('SELECT 1 AS x FROM enrollments WHERE student_id = ?', [studentId]))) opts.evaluation = 'pending';
     const t = await db.get('SELECT * FROM teachers WHERE id = ?', [e.teacher_id]);
     if (!t) throw bad('Teaching teacher not found');
     if (!t.active) throw bad('Teaching teacher is inactive');
     if (e.class_mode === '1:1' && !t.supports_1to1) throw bad(`${t.name} is not configured for 1:1 classes`);
-    if (e.class_mode === '3:1' && !t.supports_3to1) throw bad(`${t.name} is not configured for 3:1 classes`);
+    if (isGroup(e.class_mode) && !t.supports_3to1) throw bad(`${t.name} is not configured for group classes (3:1 / 10:1)`);
 
     const adv = parsePayment(b.advance, 'Advance');
     const fin = parsePayment(b.final, 'Final');
@@ -178,13 +247,15 @@ module.exports = (app, { db , access }) => {
         code: 'FEE_MISMATCH', difference: e.total_fee - (adv.amount + fin.amount),
       });
     }
-    if (await db.get(`SELECT 1 AS x FROM enrollments WHERE student_id = ? AND status = 'Active'`, [studentId])) {
+    if (studentId && await db.get(`SELECT 1 AS x FROM enrollments WHERE student_id = ? AND status = 'Active'`, [studentId])) {
       throw conflict('This student already has an active enrollment', { code: 'ALREADY_ENROLLED' });
     }
 
-    let id;
+    let id; let afterSave = null;
     try {
       id = await db.tx(async tx => {
+        if (!studentId) studentId = (await tx.get('INSERT INTO students (candidate_id) VALUES (?) RETURNING id', [st.cand_id])).id;
+        e.student_id = studentId;
         const r = await tx.get(`INSERT INTO enrollments (student_id, course, class_mode, total_classes, teacher_id, start_date,
           admission_date, total_fee, lead_id, sales_rep_id, notes, slot_days, slot_time, end_date, idempotency_key, created_by)
           VALUES (@student_id, @course, @class_mode, @total_classes, @teacher_id, @start_date, @admission_date, @total_fee,
@@ -199,7 +270,13 @@ module.exports = (app, { db , access }) => {
           const sets = Object.keys(identity).map(k => `${k} = @${k}`).join(', ');
           await tx.run(`UPDATE students SET ${sets} WHERE id = @id`, { ...identity, id: studentId });
         }
-        await audit(tx, req.user, 'enrollment', r.id, 'admitted', null, { ...e, ...identity, advance: adv, final: fin });
+        await saveOptions(tx, r.id, opts);
+        if (opts.material_address) {
+          await tx.run(`UPDATE candidates SET address = COALESCE(address, ?) WHERE id = ?`, [opts.material_address, st.cand_id]);
+          afterSave = await announceMaterial(tx, db, req.user, r.id, opts.material_address);
+        }
+        if (st.onboarding === 'direct') await tx.run(`UPDATE candidates SET arranged_at = COALESCE(arranged_at, now_iso()), arranged_by = COALESCE(arranged_by, ?) WHERE id = ?`, [req.user.id, st.cand_id]);
+        await audit(tx, req.user, 'enrollment', r.id, 'admitted', null, { ...e, ...identity, ...opts, advance: adv, final: fin });
         return r.id;
       });
     } catch (err) {
@@ -210,7 +287,62 @@ module.exports = (app, { db , access }) => {
       }
       throw err;
     }
+    if (afterSave) await afterSave();
     res.status(201).json({ ...(await enrollmentById(id)), payments: await paymentsOf(id) });
+  });
+
+  // ---------- Evaluation class of a Direct admission (PT-03) ----------
+  // The teacher records the level and the classes needed after the first class; the Manager applies it.
+  app.put('/api/enrollments/:id/evaluation', perm('classes'), async (req, res) => {
+    const e = await db.get('SELECT * FROM enrollments WHERE id = ?', [idParam(req.params.id)]);
+    if (!e || (req.user.role === 'teacher' && e.teacher_id !== req.user.teacher_id)) throw notFound('Enrollment');
+    if (!e.evaluation || e.evaluation === 'done') throw bad('This course has no evaluation waiting');
+    const v = { eval_course: oneOf(req.body.course, COURSES, { required: true, name: 'Level after evaluation' }),
+      eval_classes: int(req.body.classes, { min: 1, max: 1000, required: true, name: 'Classes needed' }),
+      eval_notes: str(req.body.notes, { name: 'Notes', max: 1000 }) };
+    await db.tx(async t => {
+      await t.run(`UPDATE enrollments SET evaluation = 'submitted', eval_course = @eval_course, eval_classes = @eval_classes, eval_notes = @eval_notes,
+        evaluated_by = @by, evaluated_at = now_iso(), updated_at = now_iso() WHERE id = @id`, { ...v, by: req.user.id, id: e.id });
+      await audit(t, req.user, 'enrollment', e.id, 'evaluated', null, v);
+      const managers = await t.all(`SELECT id FROM users WHERE role IN ('manager','admin') AND active = 1`);
+      const s = await t.get(`SELECT c.student_name, st.id AS student_id FROM students st JOIN candidates c ON c.id = st.candidate_id WHERE st.id = ?`, [e.student_id]);
+      await notify(t, managers.map(m => m.id), { kind: 'evaluation', title: `Evaluation done: ${s.student_name}`,
+        body: `${v.eval_course}, ${v.eval_classes} classes${v.eval_notes ? ' · ' + v.eval_notes : ''}`, link: `#/student/${s.student_id}` }, req.user.id);
+    });
+    res.json(await enrollmentById(e.id));
+  });
+  app.post('/api/enrollments/:id/evaluation/apply', perm('admissions'), async (req, res) => {
+    const e = await db.get('SELECT * FROM enrollments WHERE id = ?', [idParam(req.params.id)]);
+    if (!e) throw notFound('Enrollment');
+    if (e.evaluation !== 'submitted') throw bad('The teacher has not recorded the evaluation yet');
+    const course = oneOf(req.body.course || e.eval_course, COURSES, { required: true, name: 'Course' });
+    const total = int(req.body.total_classes ?? e.eval_classes, { min: 1, max: 1000, required: true, name: 'Total classes' });
+    if (total < e.completed_classes) throw bad(`Total classes cannot be less than the ${e.completed_classes} already completed`);
+    await db.tx(async t => {
+      await t.run(`UPDATE enrollments SET course = ?, total_classes = ?, evaluation = 'done', updated_at = now_iso() WHERE id = ?`, [course, total, e.id]);
+      await refreshEndDate(t, e.id);
+      await audit(t, req.user, 'enrollment', e.id, 'evaluation_applied', { course: e.course, total_classes: e.total_classes }, { course, total_classes: total });
+    });
+    res.json(await enrollmentById(e.id));
+  });
+
+  // ---------- Study material to send (PT-03) ----------
+  app.get('/api/study-material', perm('admissions'), async (req, res) => {
+    const status = oneOf(req.query.status || 'Pending', ['Pending', 'Sent'], { name: 'Status' });
+    res.json(await db.all(`${ENROLL_SELECT} WHERE e.material_status = ? ORDER BY e.admission_date, e.id`, [status]));
+  });
+  app.patch('/api/enrollments/:id/material', perm('admissions'), async (req, res) => {
+    const e = await db.get('SELECT * FROM enrollments WHERE id = ?', [idParam(req.params.id)]);
+    if (!e || !e.material_status) throw notFound('Study material');
+    const v = { material_status: oneOf(req.body.status, ['Pending', 'Sent'], { required: true, name: 'Status' }),
+      material_ref: str(req.body.reference, { name: 'Courier / tracking', max: 120 }),
+      material_address: req.body.address !== undefined ? str(req.body.address, { required: true, name: 'Postal address', max: 300 }) : e.material_address };
+    await db.tx(async t => {
+      await t.run(`UPDATE enrollments SET material_status = @material_status, material_ref = @material_ref, material_address = @material_address,
+        material_sent_at = ${v.material_status === 'Sent' ? 'now_iso()' : 'NULL'}, updated_at = now_iso() WHERE id = @id`, { ...v, id: e.id });
+      await audit(t, req.user, 'enrollment', e.id, 'study_material', { material_status: e.material_status }, v);
+    });
+    res.json(await enrollmentById(e.id));
   });
 
   // ---------- Enrollments ----------
@@ -250,7 +382,7 @@ module.exports = (app, { db , access }) => {
       e.teacher_id = int(b.teacher_id, { min: 1, required: true, name: 'Teaching teacher' });
       const t = await db.get('SELECT * FROM teachers WHERE id = ?', [e.teacher_id]);
       if (!t || !t.active) throw bad('Teaching teacher must be active');
-      if ((e.class_mode === '1:1' && !t.supports_1to1) || (e.class_mode === '3:1' && !t.supports_3to1)) throw bad(`${t.name} is not configured for ${e.class_mode}`);
+      if ((e.class_mode === '1:1' && !t.supports_1to1) || (isGroup(e.class_mode) && !t.supports_3to1)) throw bad(`${t.name} is not configured for ${e.class_mode}`);
     }
     if (b.total_classes !== undefined) {
       e.total_classes = int(b.total_classes, { min: 1, max: 1000, required: true, name: 'Total classes' });
@@ -318,7 +450,7 @@ module.exports = (app, { db , access }) => {
     if (!t) throw bad('Teaching teacher not found');
     if (!t.active) throw bad('Teaching teacher is inactive');
     if (mode === '1:1' && !t.supports_1to1) throw bad(`${t.name} is not configured for 1:1 classes`);
-    if (mode === '3:1' && !t.supports_3to1) throw bad(`${t.name} is not configured for 3:1 classes`);
+    if (isGroup(mode) && !t.supports_3to1) throw bad(`${t.name} is not configured for group classes (3:1 / 10:1)`);
   }
 
   // The next course for a student. Saved as 'Upcoming' while the current course still has classes left;
@@ -375,7 +507,10 @@ module.exports = (app, { db , access }) => {
           await tx.run(`INSERT INTO payments (enrollment_id, stage, amount, status, date, method, reference)
             VALUES (@eid, @stage, @amount, @status, @date, @method, @reference)`, { ...p, eid: r.id });
         }
-        await audit(tx, req.user, 'enrollment', r.id, 'renewed', null, { ...e, renewal_of: prev.id, advance: adv, final: fin });
+        const ropts = readOptions(req.body, e.total_fee);
+        if (!ropts.platform && prev.platform) ropts.platform = prev.platform; // classes held the same way unless changed
+        await saveOptions(tx, r.id, ropts);
+        await audit(tx, req.user, 'enrollment', r.id, 'renewed', null, { ...e, ...ropts, renewal_of: prev.id, advance: adv, final: fin });
         await audit(tx, req.user, 'enrollment', prev.id, 'renewal_added', null, { renewal_id: r.id, course: e.course });
         return r.id;
       });
@@ -533,7 +668,7 @@ module.exports = (app, { db , access }) => {
     if (q.date_to && isValidDate(q.date_to)) { where.push('p.date <= @dt'); p.dt = q.date_to; }
     if (q.sales_rep) { where.push('e.sales_rep_id = @rep'); p.rep = idParam(q.sales_rep); }
     if (q.teacher) { where.push('e.teacher_id = @tid'); p.tid = idParam(q.teacher); }
-    if (q.format === '1:1' || q.format === '3:1') { where.push('e.class_mode = @fmt'); p.fmt = q.format; }
+    if (MODES.includes(q.format)) { where.push('e.class_mode = @fmt'); p.fmt = q.format; }
     if (q.q) { where.push('(c.student_name ILIKE @q OR c.lead_id ILIKE @q OR p.reference ILIKE @q)'); p.q = `%${q.q}%`; }
     const rows = await db.all(`
       SELECT p.*, e.student_id, e.course, e.total_fee, e.lead_id, c.student_name, c.parent_name, c.phone,
@@ -631,7 +766,7 @@ module.exports = (app, { db , access }) => {
     if (q.admitted_to && isValidDate(q.admitted_to)) { ex.push('x.admission_date <= @at'); p.at = q.admitted_to; }
     if (q.teacher && req.user.role === 'manager') { ex.push('x.teacher_id = @xt'); p.xt = idParam(q.teacher); }
     if (q.sales_rep && req.user.role === 'manager') { ex.push('x.sales_rep_id = @xr'); p.xr = idParam(q.sales_rep); }
-    if (q.format === '1:1' || q.format === '3:1') { ex.push('x.class_mode = @xf'); p.xf = q.format; }
+    if (MODES.includes(q.format)) { ex.push('x.class_mode = @xf'); p.xf = q.format; }
     if (ex.length) where.push(`EXISTS (SELECT 1 FROM enrollments x WHERE x.student_id = s.id AND ${ex.join(' AND ')})`);
     const rows = await db.all(`
       SELECT s.id, s.student_code, s.created_at, c.id AS candidate_id, c.lead_id, c.student_name, c.parent_name, c.age, c.location,
@@ -722,7 +857,7 @@ module.exports = (app, { db , access }) => {
       const od = o.slot_days.split(',').map(Number).filter(d => days.includes(d));
       const oet = addMinutes(`2000-01-01T${o.slot_time}`, DURATION[o.class_mode]).slice(11);
       if (!od.length || !overlap(st, et, o.slot_time, oet) || (o.end_date && o.end_date < start) || o.start_date > end) continue;
-      if (mode === '3:1' && o.class_mode === '3:1' && o.slot_time === st) { group.push(o); continue; }
+      if (isGroup(mode) && o.class_mode === mode && o.slot_time === st) { group.push(o); continue; }
       warnings.push(`${teacher.name} already teaches ${o.student_name} on ${od.map(d => DAY[d]).join('/')} at ${o.slot_time} (${o.class_mode})`);
     }
     if (group.length >= 3) warnings.push(`The 3:1 group at ${st} already has ${group.length} students (${group.map(g => g.student_name).join(', ')})`);
@@ -735,7 +870,7 @@ module.exports = (app, { db , access }) => {
         WHERE cl.teacher_id = ? AND substr(cl.scheduled_at,1,10) = ANY(?::text[]) AND cl.status NOT IN ('Cancelled','Rescheduled') AND e.id <> ?`,
       [teacherId, dates, excludeEnrollment]);
       const clash = booked.filter(c => overlap(st, et, c.scheduled_at.slice(11), addMinutes(c.scheduled_at, c.duration_min).slice(11))
-        && !(mode === '3:1' && c.format === '3:1' && c.scheduled_at.slice(11) === st && group.some(g => g.id === c.enrollment_id)));
+        && !(isGroup(mode) && c.format === mode && c.scheduled_at.slice(11) === st && group.some(g => g.id === c.enrollment_id)));
       if (clash.length) warnings.push(`${clash.length} booked class${clash.length === 1 ? '' : 'es'} at that time, first: ${clash[0].student_name} on ${clash[0].scheduled_at.slice(0, 10)}`);
       const pre = await db.all(`SELECT pretest_at, student_name FROM candidates WHERE pretest_teacher_id = ? AND substr(pretest_at,1,10) = ANY(?::text[]) AND status <> 'Cancelled'`, [teacherId, dates]);
       const pclash = pre.filter(p => overlap(st, et, p.pretest_at.slice(11), addMinutes(p.pretest_at, PRETEST_MINUTES).slice(11)));

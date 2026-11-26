@@ -16,7 +16,7 @@ export async function renderList(page, { query }) {
       <div class="field grow"><label for="s-q">Search</label><input id="s-q" name="q" type="search" value="${f.q}" placeholder="Student, parent, Lead ID, Student ID"></div>
       ${raw(can('manager') ? `<div class="field"><label for="s-st">Enrollment</label><select id="s-st" name="status">${options([['active', 'Active enrollment'], ['finishing', 'Finishing soon (3 or fewer classes left)'], ['renewed', 'Renewed'], ['enrolled', 'Admitted (any enrollment)'], ['awaiting', 'Awaiting admission setup']], f.status, 'All')}</select></div>` : '')}
       <div class="field"><label for="s-sort">Sort by</label><select id="s-sort" name="sort">${raw(options([['newest', 'Newest admission first'], ['oldest', 'Oldest first'], ['name', 'Name A–Z'], ['remaining', 'Fewest classes remaining'], ['end_date', 'End date (soonest)'], ['teacher', 'Teacher']], f.sort))}</select></div>
-      <input type="hidden" name="admitted" value="${f.admitted}">${raw(linked.hidden)}
+      <input type="hidden" name="admitted" value="${f.admitted}"><input type="hidden" name="material" value="${query.material || ''}">${raw(linked.hidden)}
       <button class="btn" type="button" id="s-clear">Clear filters</button>
     </form>
     ${raw(linked.note)}
@@ -24,6 +24,26 @@ export async function renderList(page, { query }) {
     ${raw(f.status === 'finishing' ? '<p class="notice info">Active courses with 3 or fewer classes left and no renewal yet. Use <b>Renew</b> to set up the next course before this one ends.</p>' : '')}
     <p class="result-count" id="s-count" aria-live="polite"></p>
     <div id="s-list">${raw(stateBox('loading'))}</div>`;
+  // Study material to send (PT-03), from Admissions or a notification.
+  if (query.material && can('manager')) {
+    const box = document.createElement('section'); box.className = 'panel'; page.querySelector('#sf').before(box);
+    const drawMat = async () => {
+      const st = query.material === 'Sent' ? 'Sent' : 'Pending';
+      const rows = await get('/api/study-material?status=' + st);
+      box.innerHTML = `<div class="row"><h2>Study material ${st === 'Sent' ? 'sent' : 'to send'} <span class="qcount">${rows.length}</span></h2><span class="spacer"></span>
+        <a class="btn small" href="#/students?material=${st === 'Sent' ? 'Pending' : 'Sent'}">${st === 'Sent' ? 'Show to send' : 'Show sent'}</a></div>` + table([
+        { label: 'Student', cell: r => `<a href="#/student/${r.student_id}">${esc(r.student_name)}</a><span class="sub">${esc(r.course)} · admitted ${esc(fmtDate(r.admission_date))}</span>` },
+        { label: 'Postal address', cell: r => esc(r.material_address) },
+        { label: st === 'Sent' ? 'Sent' : '', cls: 'cell-actions', cell: r => (st === 'Sent' ? esc([fmtStamp(r.material_sent_at), r.material_ref].filter(Boolean).join(' · ')) : `<button class="btn small" type="button" data-copy-addr="${r.id}">Copy address</button> <button class="btn small primary" type="button" data-mat="${r.id}">Mark sent</button>`) },
+      ], rows, { empty: st === 'Sent' ? 'Nothing sent yet' : 'Nothing to send', emptyHint: '' });
+      box.onclick = ev => {
+        const m = ev.target.closest('[data-mat]'); const c = ev.target.closest('[data-copy-addr]');
+        if (m) materialForm(rows.find(r => String(r.id) === m.dataset.mat), drawMat);
+        if (c) { const r = rows.find(x => String(x.id) === c.dataset.copyAddr); copyText(`${r.student_name}\n${r.material_address}`, 'Address copied'); }
+      };
+    };
+    drawMat().catch(e => { box.innerHTML = stateBox('error', 'Could not load', e.message); });
+  }
   const form = page.querySelector('#sf'); const list = page.querySelector('#s-list');
   let seq = 0;
   async function load() {
@@ -107,6 +127,8 @@ export async function renderProfile(page, { id }) {
       <dl class="facts">
         <dt>Teacher</dt><dd>${e.teacher_name}</dd>
         <dt>Preferred slot</dt><dd>${slotText(e)}</dd>
+        <dt>Classes held on</dt><dd>${e.platform || '—'}</dd>
+        ${raw(e.material_status ? `<dt>Study material</dt><dd>${pill(e.material_status === 'Sent' ? 'Sent' : 'To send', e.material_status === 'Sent' ? 'green' : 'amber').__raw}${e.material_ref ? ' · ' + esc(e.material_ref) : ''}${isMgr && e.material_status === 'Pending' ? ' <button class="btn small" type="button" data-act="material">Mark sent</button>' : ''}</dd>` : '')}
         <dt>Start date</dt><dd>${fmtDate(e.start_date)}</dd>
         ${raw(e.pause ? `<dt>Paused</dt><dd>Since ${esc(fmtDate(e.pause.paused_from))} · ${esc(e.pause.reason)}</dd>` : '')}
         ${raw(e.status === 'Terminated' ? `<dt>Terminated</dt><dd>Last day ${esc(fmtDate(e.terminated_on))}${e.termination_reason ? ' · ' + esc(e.termination_reason) : ''}</dd>` : '')}
@@ -117,6 +139,7 @@ export async function renderProfile(page, { id }) {
           <div class="small">${e.completed_classes} completed · <strong>${e.remaining_classes} remaining</strong> of ${e.total_classes}</div></dd>
       </dl>
       ${raw(e.money ? html`<h3>Fees</h3>
+        ${raw(e.price_type && e.price_type !== 'standard' ? `<p class="small muted">${e.price_type === 'discount' ? `Discount ${e.discount_kind === 'percent' ? e.discount_value + '%' : esc(inr(e.discount_value))}` : 'Special price'}${e.rate_card_fee ? ` (rate card ${esc(inr(e.rate_card_fee))})` : ''} · ${esc(e.price_reason || '')}</p>` : '')}
         <p>Total ${inr(e.money.total_fee)}${raw(e.money.extra_charges ? ` + extra classes ${esc(inr(e.money.extra_charges))}` : '')} · Paid ${inr(e.money.total_paid)} · Outstanding <strong>${inr(e.money.outstanding)}</strong>
         ${raw(e.money.overdue_amount ? ` · ${pill('Overdue ' + inr(e.money.overdue_amount), 'red').__raw}` : '')}</p>
         ${raw(table([
@@ -130,6 +153,7 @@ export async function renderProfile(page, { id }) {
         ], e.payments))}
         ${raw(e.money.waived ? `<p class="small muted">Waived: ${esc(inr(e.money.waived))} (no longer owed).</p>` : '')}
         <p></p><div class="row"><button class="btn small" type="button" data-act="fee">Edit fee plan</button><button class="btn small" type="button" data-act="hist">Enrollment history</button></div>` : '')}
+      ${raw(evaluationBlock(e, isMgr))}
       ${raw(missedBlock(e, isMgr))}
       ${raw(endOfCourse(e))}
     </section>`).join('') + html`<section class="panel"><h2>Recent classes</h2>${raw(table([
@@ -164,6 +188,9 @@ export async function renderProfile(page, { id }) {
     if (act === 'edit') enrollmentForm(e, reload);
     if (act === 'fee') feePlanForm(e, reload);
     if (act === 'schedule') scheduleForm({ ...e, student_name: s.student_name }, reload);
+    if (act === 'eval') evaluationForm(e, reload);
+    if (act === 'eval-apply') applyEvaluation(e, s, reload);
+    if (act === 'material') materialForm(e, reload);
     if (act === 'reset') resetSchedule(e, s, reload);
     if (act === 'renew') openAdmission(s, reload, { renew: e });
     if (act === 'start') confirmBox({ title: 'Start this course now?', message: 'The current course will be marked Completed and this one becomes Active.', confirmLabel: 'Start now' })
@@ -412,6 +439,51 @@ function waiveForm(p, after) {
     foot: '<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="wv-form">Waive fee</button>',
     onMount: (d, close) => onSubmit(d.querySelector('#wv-form'), async v => {
       await api('POST', `/api/payments/${p.id}/waive`, v); close(); toast('Fee waived'); after && after();
+    }),
+  });
+}
+
+// ---------- Direct admission: evaluation class (PT-03) ----------
+const COURSE_LIST = ['Starter', 'Reader', 'Writer', 'Malayalam Master'];
+function evaluationBlock(e, isMgr) {
+  if (!e.evaluation || e.evaluation === 'done') return '';
+  if (e.evaluation === 'pending') {
+    return `<div class="notice info"><b>Evaluation class.</b> Direct admission: after the first class the teacher records the level and how many classes are needed.
+      ${['Active', 'Upcoming'].includes(e.status) ? ' <button class="btn small primary" type="button" data-act="eval">Record evaluation</button>' : ''}</div>`;
+  }
+  return `<div class="notice warn"><b>Teacher's evaluation:</b> ${esc(e.eval_course)}, ${esc(e.eval_classes)} classes${e.eval_notes ? ' · ' + esc(e.eval_notes) : ''}.
+    ${isMgr ? ' <button class="btn small primary" type="button" data-act="eval-apply">Apply and schedule the rest</button> <button class="btn small" type="button" data-act="eval">Change</button>' : ' Waiting for the Manager to apply it.'}</div>`;
+}
+function evaluationForm(e, after) {
+  drawer({
+    title: 'Record evaluation',
+    body: html`<form id="ev-form" novalidate><p class="muted small">${e.course} · ${e.class_mode} · package so far ${e.total_classes} classes</p>
+      <div class="grid2"><div class="field"><label for="ev-c">Level after evaluation *</label><select id="ev-c" name="course">${raw(options(COURSE_LIST, e.eval_course || e.course))}</select></div>
+      <div class="field"><label for="ev-n">Classes needed *</label><input id="ev-n" name="classes" type="number" min="1" max="1000" value="${e.eval_classes || e.total_classes}"></div></div>
+      <div class="field"><label for="ev-t">Notes</label><textarea id="ev-t" name="notes" rows="3" maxlength="1000">${e.eval_notes || ''}</textarea></div></form>`,
+    foot: '<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="ev-form">Save evaluation</button>',
+    onMount: (d, close) => onSubmit(d.querySelector('#ev-form'), async v => {
+      await api('PUT', `/api/enrollments/${e.id}/evaluation`, v); close(); toast('Evaluation saved; the Manager is notified'); after && after();
+    }),
+  });
+}
+async function applyEvaluation(e, s, after) {
+  const ok = await confirmBox({ title: 'Apply the evaluation?', message: `Course becomes ${e.eval_course} with ${e.eval_classes} classes in total. Then schedule the remaining classes.`, confirmLabel: 'Apply' });
+  if (!ok) return;
+  try {
+    const r = await api('POST', `/api/enrollments/${e.id}/evaluation/apply`, {});
+    toast('Evaluation applied'); after && after();
+    scheduleForm({ ...r, student_name: s.student_name }, after);
+  } catch (err) { toast(err.message, 'error'); }
+}
+function materialForm(e, after) {
+  drawer({
+    title: 'Study material sent',
+    body: html`<form id="mt-form" novalidate><p class="small">${e.material_address}</p>
+      <div class="field"><label for="mt-r">Courier / tracking</label><input id="mt-r" name="reference" maxlength="120"></div></form>`,
+    foot: '<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="mt-form">Mark sent</button>',
+    onMount: (d, close) => onSubmit(d.querySelector('#mt-form'), async v => {
+      await api('PATCH', `/api/enrollments/${e.id}/material`, { status: 'Sent', reference: v.reference }); close(); toast('Marked as sent'); after && after();
     }),
   });
 }

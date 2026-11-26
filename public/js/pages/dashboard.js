@@ -166,7 +166,7 @@ async function renderTrends(box, today) {
       <div class="field"><label for="t-group">Show by</label><select id="t-group" name="group">${raw(options([['day', 'Day'], ['week', 'Week'], ['month', 'Month']], q.group || '', 'Automatic'))}</select></div>
       <div class="field"><label for="t-teacher">Teacher</label><select id="t-teacher" name="teacher">${raw(opt('', 'All teachers', q.teacher || '') + teacherOptions(q.teacher || '', { activeOnly: false, blank: null }))}</select></div>
       <div class="field"><label for="t-rep">Sales rep</label><select id="t-rep" name="sales_rep">${raw(options(state.reps.map(r => [r.id, r.name]), q.sales_rep || '', 'Everyone'))}</select></div>
-      <div class="field"><label for="t-format">Format</label><select id="t-format" name="format">${raw(options([['1:1', '1:1'], ['3:1', '3:1']], q.format || '', '1:1 and 3:1'))}</select></div>
+      <div class="field"><label for="t-format">Format</label><select id="t-format" name="format">${raw(options([['1:1', '1:1'], ['3:1', '3:1'], ['10:1', '10:1']], q.format || '', 'All formats'))}</select></div>
     </form><div id="t-body" aria-live="polite">${raw(stateBox('loading'))}</div>`;
   const form = box.querySelector('#t-filters'); const body = box.querySelector('#t-body');
   let seq = 0; let last = null;

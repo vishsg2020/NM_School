@@ -223,6 +223,24 @@ The Pre-Test Queue is now **Student Onboarding**. Every candidate follows one of
   process chosen; **Group demo suggested** asks for the inform-by date.
 - The app's name is **Nalla Malayalam Language Academy**.
 
+## Admission options (PT-03)
+
+- **Direct admission:** listed on Admissions (and Set up admission on the candidate page) without a demo; the Student is
+  created with the admission. The course starts with an **evaluation class**: after it the teacher presses
+  **Record evaluation** (level and classes needed) on the student page, the Manager is notified and presses
+  **Apply and schedule the rest**.
+- **Class mode 10:1** (batch of up to 10): a group format like 3:1 (one session for the teacher, same group clash rules);
+  the teacher needs the group (3:1 / 10:1) format.
+- **Class held on:** Google Meet, WhatsApp call, Botim or Other (type the app). Shown on the student page.
+- **Price:** Standard (rate card), **Discount** (% or ₹ off) or **Special price**, with a required reason. The rate-card
+  fee is kept so the discount can be seen later; the charged fee is the total course fee as before. Teachers never see it.
+- **Send study material:** needs a postal address (filled from the candidate's address). The student goes on
+  **Study material to send** (Admissions → button, or Students?material=Pending) until marked **Sent** with the courier
+  reference; the Manager gets a notification (and an email if email is switched on).
+- **Schedule all classes now** (ticked by default): books the classes right after saving, with the usual clash and
+  teacher-hours checks; anything to look at opens the Schedule form. For a Direct admission only the first class is booked.
+- Aadhaar is no longer asked at admission (it can still be added on the student page).
+
 ## Royalty, fee targets, and pausing or ending a course (ST-07)
 
 **Royalty (Manager).** Settings → Royalty sets the rate (a % of fees) and who it is paid to, from a chosen month. Earlier

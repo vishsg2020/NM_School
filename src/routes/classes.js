@@ -5,11 +5,12 @@ const {
   bad, notFound, forbidden, conflict, str, int, oneOf, bool, isValidDate, isValidDateTime, isValidTime,
   weekdayOf, addMinutes, today, idParam,
 } = require('../util');
+const { isGroup } = require('../util');
 
 const STATUSES = ['Scheduled', 'Completed', 'Cancelled', 'Student Absent', 'Teacher Absent', 'Rescheduled'];
 const INACTIVE = `('Cancelled','Rescheduled')`;
 const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const DEFAULT_DURATION = { '1:1': 30, '3:1': 40 };
+const DEFAULT_DURATION = { '1:1': 30, '3:1': 40, '10:1': 40 };
 
 const SELECT = `
   SELECT cl.*, t.name AS teacher_name, e.course, e.student_id, e.total_classes, e.completed_classes,
@@ -37,7 +38,7 @@ async function checkSlot(db, { enrollment, teacher, start, duration, excludeId =
   const fmt = enrollment.class_mode;
   if (!teacher.active) errors.push(`${teacher.name} is inactive`);
   if (fmt === '1:1' && !teacher.supports_1to1) errors.push(`${teacher.name} is not configured for 1:1 classes`);
-  if (fmt === '3:1' && !teacher.supports_3to1) errors.push(`${teacher.name} is not configured for 3:1 classes`);
+  if (isGroup(fmt) && !teacher.supports_3to1) errors.push(`${teacher.name} is not configured for group classes (3:1 / 10:1)`);
 
   const rows = await db.all(`SELECT cl.id, cl.enrollment_id, cl.teacher_id, cl.scheduled_at, cl.duration_min, cl.format, e.student_id
     FROM classes cl JOIN enrollments e ON e.id = cl.enrollment_id
@@ -53,7 +54,7 @@ async function checkSlot(db, { enrollment, teacher, start, duration, excludeId =
   if (teacherOverlaps.length) {
     if (fmt === '1:1') errors.push(`${teacher.name} already has a class overlapping ${start.slice(11)} on ${start.slice(0, 10)} (1:1 allows one student)`);
     else {
-      const sameGroup = teacherOverlaps.every(r => r.format === '3:1' && r.scheduled_at === start && r.duration_min === duration);
+      const sameGroup = teacherOverlaps.every(r => r.format === fmt && isGroup(fmt) && r.scheduled_at === start && r.duration_min === duration);
       if (!sameGroup) errors.push(`${teacher.name} has a different class overlapping ${start.slice(11)} on ${start.slice(0, 10)}`);
       else if (teacherOverlaps.length >= 3) errors.push(`The 3:1 group at ${start.slice(11)} on ${start.slice(0, 10)} already has 3 students`);
     }
@@ -73,7 +74,7 @@ async function checkSlot(db, { enrollment, teacher, start, duration, excludeId =
   }
   if (teacher.monthly_capacity != null) {
     const month = start.slice(0, 7);
-    const joinsExistingGroup = fmt === '3:1' && teacherOverlaps.length > 0;
+    const joinsExistingGroup = isGroup(fmt) && teacherOverlaps.length > 0;
     const existing = (await db.get(`SELECT COUNT(DISTINCT scheduled_at) n FROM classes
       WHERE teacher_id = ? AND substr(scheduled_at,1,7) = ? AND status NOT IN ${INACTIVE} AND id <> ?`, [teacher.id, month, excludeId])).n;
     const pendingSessions = new Set(pending.filter(p => p.teacher_id === teacher.id && p.scheduled_at.slice(0, 7) === month).map(p => p.scheduled_at)).size;
@@ -104,7 +105,7 @@ module.exports = (app, { db , access }) => {
     if (q.date_from && isValidDate(q.date_from)) { where.push('substr(cl.scheduled_at,1,10) >= @df'); p.df = q.date_from; }
     if (q.date_to && isValidDate(q.date_to)) { where.push('substr(cl.scheduled_at,1,10) <= @dt'); p.dt = q.date_to; }
     if (q.sales_rep && req.user.role === 'manager') { where.push('e.sales_rep_id = @rep'); p.rep = idParam(q.sales_rep); }
-    if (q.format === '1:1' || q.format === '3:1') { where.push('cl.format = @fmt'); p.fmt = q.format; }
+    if (['1:1', '3:1', '10:1'].includes(q.format)) { where.push('cl.format = @fmt'); p.fmt = q.format; }
     if (q.q) { where.push('(c.student_name ILIKE @q OR cl.class_code ILIKE @q OR c.lead_id ILIKE @q)'); p.q = `%${q.q}%`; }
     const order = q.order === 'asc' ? 'ASC' : 'DESC';
     const rows = await db.all(`${SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY cl.scheduled_at ${order}, cl.id LIMIT 2000`, p);

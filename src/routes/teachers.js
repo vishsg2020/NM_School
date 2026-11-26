@@ -28,7 +28,7 @@ function parseWindows(list, { withFormat, label }) {
     if (!isValidTime(w.start_time) || !isValidTime(w.end_time)) throw bad(`${label} row ${i + 1}: enter start and end times as HH:MM`);
     if (w.start_time >= w.end_time) throw bad(`${label} row ${i + 1}: end time must be after start time`);
     const r = { weekday, start_time: w.start_time, end_time: w.end_time };
-    if (withFormat) r.format = oneOf(w.format || 'Any', ['Any', '1:1', '3:1'], { name: `${label} row ${i + 1} format` });
+    if (withFormat) r.format = oneOf(w.format || 'Any', ['Any', '1:1', '3:1', '10:1'], { name: `${label} row ${i + 1} format` });
     return r;
   });
   // Reject overlapping windows on the same day.
@@ -141,7 +141,7 @@ module.exports = (app, { db , access }) => {
     checkSlotsInsideHours(hours, slots);
 
     // Removing a format must not strand active enrollments.
-    for (const [flag, mode] of [['supports_1to1', '1:1'], ['supports_3to1', '3:1']]) {
+    for (const [flag, mode] of [['supports_1to1', '1:1'], ['supports_3to1', '3:1'], ['supports_3to1', '10:1']]) {
       if (before[flag] && !t[flag]) {
         const n = (await db.get(`SELECT COUNT(*) n FROM enrollments WHERE teacher_id = ? AND status='Active' AND class_mode = ?`, [before.id, mode])).n;
         if (n) throw bad(`Cannot remove ${mode}: this teacher has ${n} active ${mode} enrollment(s). Reassign them first.`);

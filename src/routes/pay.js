@@ -1,4 +1,5 @@
 'use strict';
+const { isGroup } = require('../util');
 // Monthly teacher pay statement, worked out from the class records (the app does not pay anyone).
 // Rules from the teacher notices:
 //  Regular   – monthly salary + ₹10 per completed 1:1 class + ₹45 per conducted 3:1 session;
@@ -30,10 +31,10 @@ async function statement(db, month) {
     const mine = rows.filter(r => r.teacher_id === t.id);
     const one = mine.filter(r => r.format === '1:1' && r.status === 'Completed');
     // Sessions: one per 3:1 time slot with a Completed row; absences: one per 1:1 class or 3:1 time slot.
-    const groupKeys = [...new Set(mine.filter(r => r.format === '3:1' && r.status === 'Completed').map(r => r.scheduled_at))];
+    const groupKeys = [...new Set(mine.filter(r => isGroup(r.format) && r.status === 'Completed').map(r => r.scheduled_at))];
     const absMap = new Map();
     for (const r of mine.filter(x => x.status === 'Teacher Absent')) {
-      const k = r.format === '3:1' ? 'g' + r.scheduled_at : 'c' + r.id;
+      const k = isGroup(r.format) ? 'g' + r.scheduled_at : 'c' + r.id;
       const a = absMap.get(k) || { scheduled_at: r.scheduled_at, format: r.format, notice: false, classes: [] };
       if (r.absence_notice === 'Yes') a.notice = true;
       a.classes.push(r.class_code); absMap.set(k, a);
@@ -53,7 +54,7 @@ async function statement(db, month) {
       absences: absences.length, fines, total: salary + classPay - fines,
       details: {
         classes_1to1: one.map(r => ({ class_code: r.class_code, at: r.scheduled_at, student: r.student_name })),
-        sessions_3to1: groupKeys.map(k => ({ at: k, students: mine.filter(r => r.format === '3:1' && r.scheduled_at === k && r.status === 'Completed').map(r => r.student_name) })),
+        sessions_3to1: groupKeys.map(k => ({ at: k, students: mine.filter(r => isGroup(r.format) && r.scheduled_at === k && r.status === 'Completed').map(r => r.student_name) })),
         absences,
       },
     };

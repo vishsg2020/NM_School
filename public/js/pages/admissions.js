@@ -12,26 +12,30 @@ const RATES = [
   ['350', 'Weekend special 1:1 — ₹350 per class', '1:1'],
   ['150', '3:1 small group — ₹150 per student per class', '3:1'],
 ];
+const MODES = [['1:1', '1:1 (one student)'], ['3:1', '3:1 (group of up to 3)'], ['10:1', '10:1 (batch of up to 10)']];
+const PLATFORMS = ['Google Meet', 'WhatsApp call', 'Botim', 'Other'];
+const isGroupMode = m => m === '3:1' || m === '10:1';
 
 export async function renderPending(page) {
   const rows = await get('/api/admissions/pending');
   page.innerHTML = `<div class="page-head"><div><h1>Admissions</h1>
-    <div class="sub">Students with a Confirmed pre-test who still need admission setup. Setup creates the enrollment and the Advance and Final payments.</div></div></div>
+    <div class="sub">Students with a Confirmed demo, and Direct admissions, who still need admission setup. Setup creates the enrollment and the Advance and Final payments.</div></div>
+    <div class="actions"><a class="btn" href="#/students?material=Pending">Study material to send</a></div></div>
     <div id="list"></div>`;
   page.querySelector('#list').innerHTML = table([
-    { label: 'Lead / Student ID', cell: r => `${esc(r.lead_id)}<span class="sub">${esc(r.student_code)}</span>` },
+    { label: 'Lead / Student ID', cell: r => `${esc(r.lead_id)}<span class="sub">${esc(r.student_code || 'ID given at admission')}</span>` },
     { label: 'Student', cell: r => `<a href="#/candidate/${r.candidate_id}">${esc(r.student_name)}</a><span class="sub">${esc([r.parent_name, r.age ? 'age ' + r.age : '', r.location].filter(Boolean).join(' · '))}</span>` },
-    { label: 'Recommended', cell: r => esc(r.recommended_course) + (r.recommendation ? `<span class="sub">${esc(r.recommendation)}</span>` : '') },
-    { label: 'Pre-test teacher', cell: r => esc(r.pretest_teacher_name) },
+    { label: 'Recommended', cell: r => (r.student_id ? esc(r.recommended_course) : '<span class="tagp tagp-direct">Direct admission</span>') + (r.recommendation && r.student_id ? `<span class="sub">${esc(r.recommendation)}</span>` : '') },
+    { label: 'Demo teacher', cell: r => esc(r.pretest_teacher_name || '—') },
     { label: 'Sales rep', cell: r => esc(r.sales_rep_name) },
-    { label: 'Confirmed', cell: r => esc(fmtStamp(r.submitted_at)) },
-    { label: 'Actions', cls: 'cell-actions', cell: r => `<button class="btn small primary" type="button" data-setup="${r.student_id}">Set up admission</button>` },
+    { label: 'Confirmed / admission date', cell: r => esc(r.student_id ? fmtStamp(r.submitted_at) : (r.submitted_at || '').replace('T', ' ')) },
+    { label: 'Actions', cls: 'cell-actions', cell: r => `<button class="btn small primary" type="button" data-setup="${r.candidate_id}">Set up admission</button>` },
   ], rows, { empty: 'No students are waiting for admission setup', emptyHint: ' Confirmed pre-test results appear here.' });
   page.querySelector('#list').addEventListener('click', e => {
     const b = e.target.closest('[data-setup]');
     if (!b) return;
-    const r = rows.find(x => String(x.student_id) === b.dataset.setup);
-    openAdmission(r, () => { window.dispatchEvent(new Event('nm:changed')); location.hash = '#/student/' + r.student_id; });
+    const r = rows.find(x => String(x.candidate_id) === b.dataset.setup);
+    openAdmission(r, saved => { window.dispatchEvent(new Event('nm:changed')); location.hash = '#/student/' + (saved?.student_id || r.student_id); });
   });
 }
 
@@ -71,6 +75,9 @@ export function openAdmission(s, after, { renew = null } = {}) {
   const COURSE_NEXT = renew && COURSES.includes(renew.next_level) ? renew.next_level : renew ? renew.course : s.recommended_course;
   const startDefault = renew ? (renew.end_date && renew.end_date >= t ? addDays(renew.end_date, 1) : t) : t;
   const daysDefault = renew && renew.slot_days ? renew.slot_days.split(',').map(Number) : [1, 3, 5];
+  const direct = !renew && !s.student_id; // Direct admission (PT-03): no demo; the first class is an evaluation
+  const plat = renew?.platform || 'Google Meet';
+  const platform0 = plat.startsWith('Other: ') ? { base: 'Other', other: plat.slice(7) } : { base: PLATFORMS.includes(plat) ? plat : 'Google Meet', other: '' };
   drawer({
     title: renew ? `Renew ${s.student_name.split(' ')[0]}'s course` : `Admission: ${s.student_name}`,
     wide: true,
@@ -83,8 +90,7 @@ export function openAdmission(s, after, { renew = null } = {}) {
             <input id="a-photo" class="sr-only" type="file" accept="image/*"><div class="small muted center">Tap to add</div></div>
           <div>
             <div class="grid2">
-              <div class="field"><label for="a-code">Student ID *</label><input id="a-code" name="student_code" maxlength="30" value="${s.student_code}"><div class="hint">Generated; you can type your own.</div></div>
-              <div class="field"><label for="a-aadhaar">Aadhaar number</label><input id="a-aadhaar" name="aadhaar" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="12 digits (optional)"><div class="hint">Only the last 4 digits are saved.</div></div>
+              <div class="field"><label for="a-code">Student ID${s.student_id ? ' *' : ''}</label><input id="a-code" name="student_code" maxlength="30" value="${s.student_code}" placeholder="${s.student_id ? '' : 'Leave blank to generate'}"><div class="hint">${s.student_id ? 'Generated; you can type your own.' : 'Generated when you save, or type your own.'}</div></div>
             </div>
             <div class="field"><label for="a-idproof">ID proof photo (optional)</label>
               <input id="a-idproof" type="file" accept="image/*,application/pdf">
@@ -96,9 +102,13 @@ export function openAdmission(s, after, { renew = null } = {}) {
         <div class="grid3">
           <div class="field"><label for="a-course">Course *</label><select id="a-course" name="course">${raw(options(COURSES, COURSE_NEXT, 'Select'))}</select>
             <div class="hint">${renew ? (renew.next_level ? `Teacher's recommendation: ${renew.next_level}` : 'No end-of-course report yet') : `Pre-test recommended: ${s.recommended_course}`}</div></div>
-          <div class="field"><label for="a-mode">Class mode *</label><select id="a-mode" name="class_mode">${raw(options([['1:1', '1:1 (one student)'], ['3:1', '3:1 (group of up to 3)']], renew ? renew.class_mode : '1:1'))}</select></div>
+          <div class="field"><label for="a-mode">Class mode *</label><select id="a-mode" name="class_mode">${raw(options(MODES, renew ? renew.class_mode : '1:1'))}</select></div>
           <div class="field"><label for="a-teacher">Teaching teacher *</label><select id="a-teacher" name="teacher_id">${raw(teacherOptions(renew ? renew.teacher_id : '', { mode: renew ? renew.class_mode : '1:1' }))}</select>
-            <div class="hint">${renew ? 'The same teacher is filled in; you can change it.' : 'Can differ from the pre-test teacher.'}</div></div>
+            <div class="hint">${renew ? 'The same teacher is filled in; you can change it.' : 'Can differ from the demo teacher.'}</div></div>
+        </div>
+        <div class="grid3">
+          <div class="field"><label for="a-plat">Class held on *</label><select id="a-plat" name="platform">${raw(options(PLATFORMS, platform0.base))}</select></div>
+          <div class="field ${platform0.base === 'Other' ? '' : 'hidden'}" id="a-plat-o-f"><label for="a-plat-o">App name *</label><input id="a-plat-o" name="platform_other" maxlength="40" value="${platform0.other}" placeholder="e.g. Zoom"></div>
         </div>
       </fieldset>
       <fieldset><legend>Preferred time slot &amp; dates</legend>
@@ -118,6 +128,11 @@ export function openAdmission(s, after, { renew = null } = {}) {
           <div class="field"><label for="a-rate">Rate card</label><select id="a-rate" name="rate">${raw(options(RATES.map(r => [r[0], r[1]]), '250'))}</select></div>
           <div class="field"><label class="check top-gap"><input type="checkbox" name="outside" id="a-out"> Outside 9 AM–9 PM (+₹50 per class, 1:1 only)</label></div>
         </div>
+        <div class="grid3">
+          <div class="field"><label for="a-ptype">Price</label><select id="a-ptype" name="price_type">${raw(options([['standard', 'Standard (rate card)'], ['discount', 'Discount'], ['special', 'Special price']], 'standard'))}</select></div>
+          <div class="field hidden" id="a-disc-f"><label for="a-disc">Discount</label><div class="row nowrap"><input id="a-disc" name="discount_value" type="number" min="1" step="1" inputmode="numeric"><select id="a-dkind" name="discount_kind" aria-label="Discount type">${raw(options([['percent', '%'], ['amount', '₹ off']], 'percent'))}</select></div></div>
+          <div class="field hidden" id="a-reason-f"><label for="a-reason">Reason *</label><input id="a-reason" name="price_reason" maxlength="300" placeholder="e.g. Sibling joining"></div>
+        </div>
         <div class="calc"><span id="a-suggest"></span><button class="btn small" type="button" id="a-use">Use this fee</button></div>
         <div class="field"><label for="a-fee">Total course fee (₹) *</label><div class="money"><span aria-hidden="true">₹</span><input id="a-fee" name="total_fee" type="number" min="0" step="1" inputmode="numeric"></div></div>
       </fieldset>
@@ -125,6 +140,15 @@ export function openAdmission(s, after, { renew = null } = {}) {
         <div class="pays">${raw(renew ? payCard('Advance', { status: 'Pending', date: startDefault > t ? addDays(startDefault, -2) : t }) + payCard('Final', { status: 'Pending', date: addDays(startDefault, 30) })
           : payCard('Advance', { status: 'Paid', date: t, method: 'UPI' }) + payCard('Final', { status: 'Pending', date: addDays(t, 30) }))}</div>
         <div class="sum" id="a-sum"></div>
+      </fieldset>
+      <fieldset ${raw(renew ? 'class="hidden" disabled' : '')}><legend>Study material</legend>
+        <label class="check"><input type="checkbox" name="send_material" id="a-mat"> Send study material</label>
+        <div class="field hidden" id="a-mat-f"><label for="a-addr">Postal address *</label><textarea id="a-addr" name="material_address" rows="2" maxlength="300" placeholder="House, street, city, PIN / postcode, country">${s.address}</textarea>
+          <div class="hint">It goes on the "Study material to send" list and the Manager is notified (and emailed, if email is on).</div></div>
+      </fieldset>
+      <fieldset><legend>Classes</legend>
+        <label class="check"><input type="checkbox" name="auto_schedule" id="a-auto" checked> <span id="a-auto-l">${direct ? 'Book the first (evaluation) class now' : 'Schedule all classes now'}</span></label>
+        <p class="small muted">${direct ? 'Direct admission: only the first class is booked. After it, the teacher records the level and classes needed; then schedule the rest.' : 'Uses the days, time and start date above, with the usual clash checks. Untick to schedule later.'}</p>
       </fieldset>
       <div class="field"><label for="a-notes">Notes</label><textarea id="a-notes" name="notes" maxlength="2000"></textarea></div>
     </form>`,
@@ -147,10 +171,6 @@ export function openAdmission(s, after, { renew = null } = {}) {
         const p = await shrinkImage(f, guessType(f));
         if (p.blob.size > 4 * 1024 * 1024) { toast('ID proof must be under 4 MB', 'error'); ev.target.value = ''; return; }
         files.id_proof = p; $('#a-idproof-info').textContent = `${p.name} · ${Math.max(1, Math.round(p.blob.size / 1024))} KB · uploads when you save`;
-      });
-      $('#a-aadhaar').addEventListener('input', ev => { // group as 1234 5678 9012
-        const v = ev.target.value.replace(/\D/g, '').slice(0, 12);
-        ev.target.value = v.replace(/(\d{4})(?=\d)/g, '$1 ');
       });
 
       // --- slot, end date, teacher clash warning
@@ -192,19 +212,32 @@ export function openAdmission(s, after, { renew = null } = {}) {
       $('#a-teacher').addEventListener('change', checkSlot);
 
       // --- fee
-      const suggest = () => {
-        const n = Number($('#a-classes').value) || 0;
-        const rate = Number($('#a-rate').value);
+      const rateCard = () => {
+        const n = Number($('#a-classes').value) || 0; const rate = Number($('#a-rate').value);
         const surcharge = $('#a-out').checked && rate !== 150 ? 50 : 0;
-        const fee = n * (rate + surcharge);
-        $('#a-suggest').innerHTML = `${n} classes × ${esc(inr(rate + surcharge))} = <b>${esc(inr(fee))}</b>`;
-        return fee;
+        return { n, per: rate + surcharge, fee: n * (rate + surcharge) };
       };
+      const suggest = () => {
+        const { n, per, fee } = rateCard(); const type = $('#a-ptype').value;
+        $('#a-disc-f').classList.toggle('hidden', type !== 'discount'); $('#a-reason-f').classList.toggle('hidden', type === 'standard');
+        $('#a-use').classList.toggle('hidden', type === 'special');
+        let out = fee; let words = `${n} classes × ${esc(inr(per))} = <b>${esc(inr(fee))}</b>`;
+        if (type === 'discount') {
+          const dv = Number($('#a-disc').value) || 0; const pct = $('#a-dkind').value === 'percent';
+          out = Math.max(0, pct ? Math.round(fee * (100 - dv) / 100) : fee - dv);
+          words = `Rate card ${esc(inr(fee))} − ${pct ? dv + '%' : esc(inr(dv))} = <b>${esc(inr(out))}</b>`;
+        } else if (type === 'special') words = `Rate card ${esc(inr(fee))} · type the special total below`;
+        $('#a-suggest').innerHTML = words;
+        return out;
+      };
+      ['#a-ptype', '#a-disc', '#a-dkind'].forEach(x => $(x).addEventListener('input', () => { const f = suggest(); if ($('#a-ptype').value === 'discount') { $('#a-fee').value = f; drawSum(); } }));
+      $('#a-plat').addEventListener('change', () => $('#a-plat-o-f').classList.toggle('hidden', $('#a-plat').value !== 'Other'));
+      $('#a-mat')?.addEventListener('change', () => $('#a-mat-f').classList.toggle('hidden', !$('#a-mat').checked));
       const syncMode = () => {
         const mode = $('#a-mode').value;
         const cur = $('#a-teacher').value;
         $('#a-teacher').innerHTML = teacherOptions(cur, { mode });
-        if (mode === '3:1') $('#a-rate').value = '150';
+        if (isGroupMode(mode)) $('#a-rate').value = '150';
         else if ($('#a-rate').value === '150') $('#a-rate').value = '250';
         suggest(); checkSlot();
       };
@@ -248,25 +281,31 @@ export function openAdmission(s, after, { renew = null } = {}) {
           .filter(([k]) => v[k] === '' || v[k] === undefined).map(([, l]) => l);
         if (!slotDays().length) missing.push('Days');
         for (const st of ['Advance', 'Final']) if (v[st + '_status'] === 'Paid' && !v[st + '_method']) missing.push(`${st} method`);
+        if (v.platform === 'Other' && !v.platform_other) missing.push('App name');
+        if (v.price_type !== 'standard' && !v.price_reason) missing.push('Reason for the price');
+        if (v.price_type === 'discount' && !v.discount_value) missing.push('Discount');
+        if (v.send_material && !String(v.material_address || '').trim()) missing.push('Postal address');
         if (missing.length) throw new Error('Please fill in: ' + missing.join(', '));
         const fee = Number(v.total_fee), adv = Number(v.Advance_amount), fin = Number(v.Final_amount);
         if (adv + fin !== fee) {
           const diff = Math.abs(fee - adv - fin);
           throw new Error(`Advance ${inr(adv)} + Final ${inr(fin)} = ${inr(adv + fin)}, which is ${inr(diff)} ${adv + fin < fee ? 'less' : 'more'} than the Total Course Fee of ${inr(fee)}. Adjust the amounts so they add up exactly.`);
         }
+        const opts = { platform: v.platform, platform_other: v.platform_other, price_type: v.price_type, rate_card_fee: rateCard().fee,
+          discount_kind: v.discount_kind, discount_value: v.discount_value, price_reason: v.price_reason };
         const pay = st => ({ amount: v[st + '_amount'], status: v[st + '_status'], date: v[st + '_date'], method: v[st + '_status'] === 'Paid' ? (v[st + '_method'] || null) : null, reference: v[st + '_status'] === 'Paid' ? v[st + '_reference'] : '' });
         if (renew) {
           await api('POST', `/api/enrollments/${renew.id}/renew`, {
             course: v.course, class_mode: v.class_mode, teacher_id: v.teacher_id, start_date: v.start_date, slot_days: slotDays(), slot_time: v.slot_time,
-            total_classes: v.total_classes, total_fee: v.total_fee, notes: v.notes, advance: pay('Advance'), final: pay('Final'), idempotency_key: key,
+            total_classes: v.total_classes, total_fee: v.total_fee, notes: v.notes, advance: pay('Advance'), final: pay('Final'), idempotency_key: key, ...opts,
           });
           close(); toast('Renewal saved: the next course is Upcoming'); after && after();
           return;
         }
-        await api('POST', '/api/admissions', {
-          student_id: s.student_id, student_code: v.student_code, aadhaar: v.aadhaar,
+        const saved = await api('POST', '/api/admissions', {
+          ...(s.student_id ? { student_id: s.student_id } : { candidate_id: s.candidate_id }), student_code: v.student_code,
           course: v.course, class_mode: v.class_mode, teacher_id: v.teacher_id, start_date: v.start_date,
-          slot_days: slotDays(), slot_time: v.slot_time,
+          slot_days: slotDays(), slot_time: v.slot_time, ...opts, send_material: Boolean(v.send_material), material_address: v.material_address,
           total_classes: v.total_classes, total_fee: v.total_fee, notes: v.notes, advance: pay('Advance'), final: pay('Final'), idempotency_key: key,
         });
         // Photos after the admission is saved; a failed photo does not undo the admission.
@@ -277,7 +316,8 @@ export function openAdmission(s, after, { renew = null } = {}) {
         }
         close();
         toast('Admission saved: enrollment and payments created');
-        after && after();
+        if (v.auto_schedule) await autoSchedule(saved, { days: slotDays(), time: v.slot_time, count: direct ? 1 : Number(v.total_classes) });
+        after && after(saved);
       });
     },
   });
@@ -527,4 +567,20 @@ export function enrollmentForm(e, after) {
       close(); toast('Enrollment saved'); after && after();
     }),
   });
+}
+
+/**
+ * After admission: book the classes straight away (PT-03). Any clash or warning opens the usual Schedule form,
+ * filled in, so the Manager can look and decide.
+ */
+async function autoSchedule(e, { days, time, count }) {
+  const body = { enrollment_id: e.id, start_date: e.start_date, time, weekdays: days, count };
+  try {
+    const r = await api('POST', '/api/classes', body);
+    toast(count === 1 ? 'First (evaluation) class booked' : `${r.length} classes scheduled`);
+  } catch (err) {
+    toast(`Classes not booked yet: ${err.message}`, 'error');
+    const { scheduleForm } = await import('./classes.js');
+    scheduleForm({ ...e, slot_days: days.join(','), slot_time: time }, () => window.dispatchEvent(new Event('nm:changed')));
+  }
 }

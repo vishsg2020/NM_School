@@ -7,7 +7,7 @@ const { bad, oneOf, idParam, isValidDate, today, istDay } = require('../util');
 const RESULTS = ['Confirmed', 'Follow-up', 'Not Interested'];
 const RESULT_DAY = istDay('pr.submitted_at');
 // A 3:1 group is stored as one class row per student; it counts as one session (same teacher, same start time).
-const SESSION_KEY = `CASE WHEN cl.format = '3:1' THEN 'g' || cl.teacher_id || '@' || cl.scheduled_at ELSE 'c' || cl.id END`;
+const SESSION_KEY = `CASE WHEN cl.format IN ('3:1','10:1') THEN 'g' || cl.teacher_id || '@' || cl.scheduled_at ELSE 'c' || cl.id END`;
 const BUCKET = {
   day: col => col,
   week: col => `to_char(date_trunc('week', (${col})::date), 'YYYY-MM-DD')`, // the Monday that starts the week
@@ -44,7 +44,7 @@ module.exports = (app, { db , access }) => {
     if (from && to && from > to) throw bad('From date is after To date');
     const teacher = q.teacher ? idParam(q.teacher) : null;
     const rep = q.sales_rep ? idParam(q.sales_rep) : null;
-    const format = q.format ? oneOf(q.format, ['1:1', '3:1'], { name: 'Format' }) : null;
+    const format = q.format ? oneOf(q.format, ['1:1', '3:1', '10:1'], { name: 'Format' }) : null;
     const p = { from: from || null, to: to || null, teacher, rep, format, t };
 
     // Filters for each kind of record. Fees and admissions belong to the student's regular teacher;

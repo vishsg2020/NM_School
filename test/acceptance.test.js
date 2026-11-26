@@ -589,8 +589,6 @@ test('AD-02: student ID, Aadhaar last 4 only, photos, preferred slot with end da
   // Slot is required; Aadhaar is checked; duplicate student ID refused
   let r = await M.post('/api/admissions', { ...base, idempotency_key: 'ad02-a' });
   assert.equal(r.status, 400); assert.equal(r.data.field, 'Days');
-  r = await M.post('/api/admissions', { ...base, slot_days: [1, 3, 5], slot_time: '17:00', aadhaar: '2345 6789 0123', idempotency_key: 'ad02-b' });
-  assert.equal(r.status, 400); assert.equal(r.data.field, 'Aadhaar number');
   const other = (await db.get('SELECT student_code FROM students WHERE id <> ? ORDER BY id LIMIT 1', [c1.student_id])).student_code;
   r = await M.post('/api/admissions', { ...base, slot_days: [1, 3, 5], slot_time: '17:00', student_code: other, idempotency_key: 'ad02-c' });
   assert.equal(r.status, 409);
@@ -604,7 +602,7 @@ test('AD-02: student ID, Aadhaar last 4 only, photos, preferred slot with end da
   assert.equal(r.status, 201, JSON.stringify(r.data));
   assert.equal(r.data.end_date, '2027-01-01'); assert.equal(r.data.slot_days, '1,3,5'); assert.equal(r.data.slot_time, '17:00');
   const stu = await db.get('SELECT * FROM students WHERE id = ?', [c1.student_id]);
-  assert.equal(stu.student_code, 'NM-STU-777'); assert.equal(stu.aadhaar_last4, '0124');
+  assert.equal(stu.student_code, 'NM-STU-777'); assert.equal(stu.aadhaar_last4, null, 'PT-03: Aadhaar is no longer taken at admission');
   // The full Aadhaar number is stored nowhere (not even in the audit trail)
   const leak = await db.get(`SELECT COUNT(*) n FROM audit_events WHERE after_json LIKE '%234567890124%' OR before_json LIKE '%234567890124%'`);
   assert.equal(leak.n, 0);
@@ -1526,4 +1524,55 @@ test('PT-03 Student Onboarding: processes, Needs attention, colours, alerts, ste
     const opts = (await S.get('/api/call-options')).data;
     assert.ok(!opts.responses.includes('Pre Test Booked')); assert.equal(opts.to_candidate['Direct admission'], 'direct');
   } finally { delete process.env.NOW_OVERRIDE; }
+});
+
+test('PT-03 Admission: direct admission, 10:1 batch, class platform, discount, study material, evaluation', async () => {
+  const base = { last_name: 'Adm', age: 30, sales_rep_id: salesId };
+  // A Direct admission is admitted without a demo; the Student is created with the admission
+  let r = await S.post('/api/candidates', { ...base, first_name: 'Dia', phone: '+91 90000 81001', onboarding: 'direct', target_at: '2026-10-16T17:00', address: 'Villa 2, Sharjah' });
+  assert.equal(r.status, 201); const cand = r.data;
+  const pending = (await M.get('/api/admissions/pending')).data;
+  const row = pending.find(p => p.candidate_id === cand.id);
+  assert.ok(row && row.student_id === null && row.address === 'Villa 2, Sharjah', 'listed for setup without a demo');
+  const adm = (extra = {}) => ({ candidate_id: cand.id, course: 'Starter', class_mode: '1:1', teacher_id: teacherA, start_date: '2026-10-19',
+    slot_days: [1, 3, 5], slot_time: '17:00', total_classes: 20, total_fee: 4500,
+    advance: { amount: 2000, status: 'Paid', date: '2026-10-15', method: 'UPI' }, final: { amount: 2500, status: 'Pending', date: '2026-11-15' },
+    platform: 'Botim', price_type: 'discount', rate_card_fee: 5000, discount_kind: 'percent', discount_value: 10, price_reason: 'Sibling joining',
+    send_material: true, material_address: 'Villa 2, Sharjah', idempotency_key: 'adm-' + Math.random(), ...extra });
+  assert.equal((await M.post('/api/admissions', adm({ price_reason: '' }))).status, 400, 'a discount needs a reason');
+  assert.equal((await M.post('/api/admissions', adm({ total_fee: 4000, final: { amount: 2000, status: 'Pending', date: '2026-11-15' } }))).status, 400, 'fee must match the discount');
+  assert.equal((await M.post('/api/admissions', adm({ send_material: true, material_address: '' }))).status, 400, 'address needed');
+  assert.equal((await M.post('/api/admissions', adm({ platform: 'Other', platform_other: '' }))).status, 400);
+  r = await M.post('/api/admissions', adm());
+  assert.equal(r.status, 201, JSON.stringify(r.data)); const e = r.data;
+  assert.equal(e.platform, 'Botim'); assert.equal(e.price_type, 'discount'); assert.equal(e.rate_card_fee, 5000);
+  assert.equal(e.material_status, 'Pending'); assert.equal(e.evaluation, 'pending');
+  const cnow = (await M.get(`/api/candidates/${cand.id}`)).data;
+  assert.ok(cnow.student_id && cnow.arranged_at && !cnow.urgency, 'admitted: leaves Needs attention');
+  assert.ok(await db.get(`SELECT 1 AS x FROM notifications WHERE kind = 'study_material'`), 'Manager told to send material');
+  assert.ok((await M.get('/api/study-material')).data.some(x => x.id === e.id));
+  // Teachers do not see price details
+  const te = (await T1.get(`/api/enrollments/${e.id}`)).data;
+  assert.equal(te.rate_card_fee, undefined); assert.equal(te.material_address, undefined); assert.equal(te.platform, 'Botim');
+  // Auto-schedule books just the evaluation class (the client sends count 1)
+  r = await M.post('/api/classes', { enrollment_id: e.id, start_date: e.start_date, time: '17:00', weekdays: [1, 3, 5], count: 1, acknowledge_warnings: true });
+  assert.equal(r.status, 201); assert.equal(r.data.length, 1);
+  // Evaluation: the teacher records it, the Manager applies it
+  assert.equal((await M.post(`/api/enrollments/${e.id}/evaluation/apply`, {})).status, 400, 'nothing recorded yet');
+  r = await T1.put(`/api/enrollments/${e.id}/evaluation`, { course: 'Reader', classes: 36, notes: 'Knows letters' });
+  assert.equal(r.status, 200, JSON.stringify(r.data)); assert.equal(r.data.evaluation, 'submitted');
+  assert.equal((await S.post(`/api/enrollments/${e.id}/evaluation/apply`, {})).status, 403);
+  r = await M.post(`/api/enrollments/${e.id}/evaluation/apply`, {});
+  assert.equal(r.data.course, 'Reader'); assert.equal(r.data.total_classes, 36); assert.equal(r.data.evaluation, 'done');
+  // Study material sent
+  r = await M.patch(`/api/enrollments/${e.id}/material`, { status: 'Sent', reference: 'DHL 123' });
+  assert.equal(r.data.material_status, 'Sent'); assert.ok(r.data.material_sent_at);
+  assert.ok(!(await M.get('/api/study-material')).data.some(x => x.id === e.id));
+  // 10:1 batch: a group format (teacher must take group classes)
+  r = await S.post('/api/candidates', { ...base, first_name: 'Ten', phone: '+91 90000 81002', onboarding: 'direct', target_at: '2026-10-16T18:00' });
+  r = await M.post('/api/admissions', adm({ candidate_id: r.data.id, class_mode: '10:1', send_material: false, price_type: 'special', discount_kind: undefined, discount_value: undefined, price_reason: 'Batch offer', total_fee: 4500 }));
+  assert.equal(r.status, 201, JSON.stringify(r.data)); assert.equal(r.data.class_mode, '10:1'); assert.equal(r.data.price_type, 'special');
+  // A Demo requested candidate without a result still cannot be admitted directly
+  const demo = (await S.post('/api/candidates', { ...base, first_name: 'Nod', phone: '+91 90000 81003', onboarding: 'demo' })).data;
+  assert.equal((await M.post('/api/admissions', adm({ candidate_id: demo.id }))).status, 400);
 });

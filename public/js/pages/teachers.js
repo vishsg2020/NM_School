@@ -25,7 +25,7 @@ export async function render(page) {
     <div id="t-list"></div>`;
   page.querySelector('#t-list').innerHTML = table([
     { label: 'Teacher', cell: t => `<strong>${esc(t.name)}</strong><span class="sub">${esc(t.employment_type)}${t.phone ? ' · ' + esc(t.phone) : ''}</span>` },
-    { label: 'Formats', cell: t => [t.supports_1to1 && '1:1', t.supports_3to1 && '3:1'].filter(Boolean).join(', ') },
+    { label: 'Formats', cell: t => [t.supports_1to1 && '1:1', t.supports_3to1 && '3:1 / 10:1'].filter(Boolean).join(', ') },
     { label: 'Working hours', cell: t => summarize(t.hours) },
     { label: 'Availability slots', cell: t => summarize(t.slots) },
     { label: 'This month', cell: t => `${t.sessions_this_month} sessions${t.monthly_capacity != null ? ` of ${t.monthly_capacity}` : ''}<span class="sub">${t.active_enrollments} active students</span>` },
@@ -45,7 +45,7 @@ const windowRow = (w = {}, withFormat) => `<div class="windows-row ${withFormat 
   <div class="field"><label>Day</label><select data-k="weekday">${options(WEEKDAYS.map((d, i) => [i, d]), w.weekday ?? 1)}</select></div>
   <div class="field"><label>From</label><input type="time" data-k="start_time" value="${esc(w.start_time || '09:00')}"></div>
   <div class="field"><label>To</label><input type="time" data-k="end_time" value="${esc(w.end_time || '15:00')}"></div>
-  ${withFormat ? `<div class="field"><label>Format</label><select data-k="format">${options(['Any', '1:1', '3:1'], w.format || 'Any')}</select></div>` : ''}
+  ${withFormat ? `<div class="field"><label>Format</label><select data-k="format">${options(['Any', '1:1', '3:1', '10:1'], w.format || 'Any')}</select></div>` : ''}
   <div class="field"><button class="btn small danger" type="button" data-remove aria-label="Remove row">Remove</button></div></div>`;
 
 function teacherForm(t, after) {

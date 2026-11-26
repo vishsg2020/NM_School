@@ -115,7 +115,12 @@ function inr(n) {
   return '₹' + Number(n || 0).toLocaleString('en-IN');
 }
 
+// Group class formats: one class shared by several students (counted as one session for the teacher).
+const GROUP_FORMATS = ['3:1', '10:1'];
+const isGroup = f => GROUP_FORMATS.includes(f);
+
 module.exports = {
+  GROUP_FORMATS, isGroup,
   HttpError, bad, notFound, forbidden, conflict, unprocessable,
   TZ, nowParts, today, thisMonth, isValidDate, isValidDateTime, isValidTime, weekdayOf,
   addMinutes, minutesOf, str, int, oneOf, bool, idParam, normPhone, normName, inr, istDay, projectDates, isValidAadhaar,

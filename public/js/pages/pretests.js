@@ -395,7 +395,7 @@ export async function renderCandidate(page, { id }) {
   const isMgr = can('manager');
   const r = c.result;
   const canEditResult = (isMgr || (can('teacher') && c.pretest_teacher_id === state.me.teacher_id)) && (!r || !r.reviewed_at || isMgr);
-  const canSetup = isMgr && r && r.admission_status === 'Confirmed' && c.student_id && !c.enrollment_count;
+  const canSetup = isMgr && !c.enrollment_count && ((r && r.admission_status === 'Confirmed' && c.student_id) || (c.onboarding === 'direct' && c.status === 'Direct Admission'));
   page.innerHTML = html`
     <div class="page-head"><div><h1>${c.student_name}</h1>
       <div class="sub">${c.lead_id} · ${raw(pill(c.status).__raw)}</div></div>
@@ -441,7 +441,7 @@ export async function renderCandidate(page, { id }) {
     catch (e) { toast(e.message, 'error'); ev.target.disabled = false; ev.target.textContent = 'Create meeting link'; }
   });
   page.querySelector('#edit')?.addEventListener('click', () => candidateForm(c, reload));
-  page.querySelector('#setup')?.addEventListener('click', () => openAdmission({ student_id: c.student_id, student_code: c.student_code, candidate_id: c.id, student_name: c.student_name, lead_id: c.lead_id, sales_rep_name: c.sales_rep_name, recommended_course: r.recommended_course }, () => go('/student/' + c.student_id)));
+  page.querySelector('#setup')?.addEventListener('click', () => openAdmission({ student_id: c.onboarding === 'direct' ? null : c.student_id, student_code: c.student_code, candidate_id: c.id, student_name: c.student_name, lead_id: c.lead_id, sales_rep_name: c.sales_rep_name, recommended_course: r ? r.recommended_course : '', address: c.address }, saved => go('/student/' + (saved?.student_id || c.student_id))));
 
   const panel = page.querySelector('#result-panel');
   const showForm = () => resultForm(panel, c, reload);
