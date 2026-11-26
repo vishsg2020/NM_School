@@ -9,7 +9,7 @@ const progress = $('st-progress');
 const backBtn = $('st-back');
 const nextBtn = $('st-next');
 const countEl = $('st-count');
-const total = STORIES.length + 1; // the stories, then the "book a pre-assessment" screen
+const total = STORIES.length + 1; // the stories, then the "Join now" screen
 
 const el = (tag, cls, text) => {
   const n = document.createElement(tag);
@@ -78,19 +78,22 @@ function ctaView() {
   const g = el('span', 'st-grad', 'ഓരോ കുട്ടിക്കും');
   h.append(g, ' ഒരു പഠനയാത്ര.');
   frag.append(h);
-  frag.append(el('p', 'st-cta-text', 'കുട്ടിയുടെ മലയാളം നില അറിയാൻ ഒരു ചെറിയ പ്രീ-അസസ്മെന്റ്. WhatsApp ചെയ്യൂ.'));
-  frag.append(el('p', 'st-cta-en', 'Book a short pre-assessment for your child. Message us on WhatsApp.'));
+  frag.append(el('p', 'st-cta-text', 'നല്ല മലയാളം ലാംഗ്വേജ് അക്കാദമിയിൽ നിങ്ങളുടെ കുട്ടിയെ ഇന്നുതന്നെ ചേർക്കൂ.'));
+  frag.append(el('p', 'st-cta-en', 'Join Nalla Malayalam Language Academy today.'));
   const actions = el('div', 'st-cta-actions');
-  const wa = el('a', 'st-btn st-btn-dark', 'WhatsApp ' + WHATSAPP_LABEL);
-  const msg = "Hi, I saw the parents' stories. My child is __ years old and lives in __. I'd like to know about the Malayalam classes.";
-  wa.href = 'https://wa.me/' + WHATSAPP + '?text=' + encodeURIComponent(msg);
+  const msg = "Hi, I'd like to join Nalla Malayalam Language Academy. My child is __ years old and lives in __.";
+  const waUrl = 'https://wa.me/' + WHATSAPP + '?text=' + encodeURIComponent(msg);
+  const wa = el('a', 'st-btn st-btn-dark', 'Join now on WhatsApp →');
+  wa.href = waUrl;
   wa.target = '_blank';
   wa.rel = 'noopener';
-  const again = el('button', 'st-btn st-btn-outline', 'Read again');
-  again.type = 'button';
-  again.addEventListener('click', () => go(0));
-  actions.append(wa, again);
+  actions.append(wa);
   frag.append(actions);
+  const num = el('a', 'st-cta-num', 'WhatsApp ' + WHATSAPP_LABEL);
+  num.href = waUrl;
+  num.target = '_blank';
+  num.rel = 'noopener';
+  frag.append(num);
   return frag;
 }
 
@@ -99,7 +102,7 @@ function renderProgress() {
     const li = el('li');
     const b = el('button');
     b.type = 'button';
-    b.setAttribute('aria-label', k < STORIES.length ? 'Story ' + (k + 1) : 'Book a pre-assessment');
+    b.setAttribute('aria-label', k < STORIES.length ? 'Story ' + (k + 1) : 'Join now');
     if (k === index) { b.className = 'is-current'; b.setAttribute('aria-current', 'step'); }
     else if (k < index) b.className = 'is-done';
     b.addEventListener('click', () => go(k));
@@ -166,7 +169,7 @@ function toast(text) {
 
 $('st-share').addEventListener('click', async () => {
   const url = location.origin + '/stories';
-  const data = { title: "Parents' stories · Nalla Malayalam", text: 'Real messages from Nalla Malayalam parents.', url };
+  const data = { title: "Parents' stories · Nalla Malayalam Language Academy", text: 'Real messages from Nalla Malayalam Language Academy parents.', url };
   try {
     if (navigator.share) { await navigator.share(data); return; }
     await navigator.clipboard.writeText(url);
