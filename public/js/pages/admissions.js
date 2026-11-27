@@ -500,7 +500,7 @@ export function paymentLinkForm(x, after) {
         const msg = r.message || `Pay securely online (UPI, cards, net banking): ${r.url}`;
         d.querySelector('#pl-out').innerHTML = `${r.mode === 'test' ? '<div class="notice warn">Test link (Razorpay test keys): pay it with a test card, no money moves.</div>' : ''}
           <p><b>${esc(inr(r.amount))}</b> · valid until ${esc(fmtDate(r.expires_at))}${r.reused ? ' · same link as before' : ''}</p>
-          <div class="meet-course" style="white-space:pre-line">${esc(msg)}</div>
+          <div class="meet-course pre-line">${esc(msg)}</div>
           <div class="row top-gap"><button class="btn primary" type="button" id="pl-copy">Copy message for WhatsApp</button><button class="btn" type="button" id="pl-copy-l">Copy link</button></div>`;
         d.querySelector('#pl-copy').addEventListener('click', () => copyText(msg, 'Message copied'));
         d.querySelector('#pl-copy-l').addEventListener('click', () => copyText(r.url, 'Link copied'));

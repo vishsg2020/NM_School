@@ -735,3 +735,4 @@ details.more[open] > summary { margin-bottom: 10px; }
 }
 .adm-short .seg span { white-space: nowrap; padding: 10px 12px; }
 .adm-short .seg { display: flex; width: max-content; max-width: 100%; }
+.pre-line { white-space: pre-line; overflow-wrap: anywhere; }
