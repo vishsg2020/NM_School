@@ -1,0 +1,92 @@
+/* Parents' stories by teacher (/stories/teachers). Public, no login.
+   IDEA: a school autograph book (ഓട്ടോഗ്രാഫ്). Each teacher has a coloured page; the families' own words are the autographs. */
+@font-face { font-family: 'Chilanka'; font-weight: 400; font-display: swap; src: url('/fonts/chilanka-malayalam-400-normal.woff2') format('woff2'); unicode-range: U+0307, U+0323, U+0951-0952, U+0964-0965, U+0D00-0D7F, U+1CDA, U+1CF2, U+200C-200D, U+20B9, U+25CC; }
+@font-face { font-family: 'Chilanka'; font-weight: 400; font-display: swap; src: url('/fonts/chilanka-latin-400-normal.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2212, U+2215; }
+@font-face { font-family: 'Caveat'; font-weight: 500; font-display: swap; src: url('/fonts/caveat-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Caveat'; font-weight: 700; font-display: swap; src: url('/fonts/caveat-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Inter'; font-weight: 400; font-display: swap; src: url('/fonts/inter-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Inter'; font-weight: 600; font-display: swap; src: url('/fonts/inter-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Inter'; font-weight: 700; font-display: swap; src: url('/fonts/inter-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Noto Sans Malayalam'; font-weight: 400; font-display: swap; src: url('/fonts/noto-sans-malayalam-malayalam-400-normal.woff2') format('woff2'); unicode-range: U+0307, U+0323, U+0951-0952, U+0964-0965, U+0D00-0D7F, U+1CDA, U+1CF2, U+200C-200D, U+20B9, U+25CC; }
+@font-face { font-family: 'Noto Sans Malayalam'; font-weight: 600; font-display: swap; src: url('/fonts/noto-sans-malayalam-malayalam-600-normal.woff2') format('woff2'); unicode-range: U+0307, U+0323, U+0951-0952, U+0964-0965, U+0D00-0D7F, U+1CDA, U+1CF2, U+200C-200D, U+20B9, U+25CC; }
+@font-face { font-family: 'Noto Sans Malayalam'; font-weight: 800; font-display: swap; src: url('/fonts/noto-sans-malayalam-malayalam-800-normal.woff2') format('woff2'); unicode-range: U+0307, U+0323, U+0951-0952, U+0964-0965, U+0D00-0D7F, U+1CDA, U+1CF2, U+200C-200D, U+20B9, U+25CC; }
+
+:root { --ink: #1D1D1F; --muted: #6E6E73; --paper: #FFFDF7; --grad: linear-gradient(120deg, #1F4A0F 0%, #2A5A16 30%, #3F7A24 65%, #6ABD45 100%); }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: #F3EFE6; color: var(--ink); font: 16px/1.55 'Inter', 'Noto Sans Malayalam', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+.ml { font-family: 'Noto Sans Malayalam', 'Inter', sans-serif; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 max(4vw, 16px); }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 64px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; text-decoration: none; color: inherit; }
+.brand img { width: 26px; height: auto; }
+.btn { display: inline-flex; align-items: center; min-height: 46px; padding: 0 20px; border-radius: 999px; background: var(--ink); color: #FFFFFF; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.hero { padding: 34px 0 18px; }
+.hero h1 { margin: 0; font-weight: 800; font-size: clamp(38px, 6.4vw, 76px); line-height: 1.25; }
+.hero h1 .g { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; padding: .1em .02em .25em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.hero p { margin: 10px 0 0; max-width: 640px; color: #3A3A3C; font-size: 18px; }
+
+/* Name tabs */
+.tabs { display: flex; gap: 10px; flex-wrap: wrap; margin: 26px 0 0; }
+.tab { border: 0; cursor: pointer; border-radius: 14px 14px 0 0; padding: 12px 18px 14px; font: inherit; color: inherit; text-align: left; transform: translateY(8px); transition: transform .2s; }
+.tab b { display: block; font-family: 'Chilanka', 'Caveat', cursive; font-size: 24px; line-height: 1.2; font-weight: 400; }
+.tab span { font-size: 12px; color: #55555A; }
+.tab[aria-selected="true"] { transform: none; }
+.tab:focus-visible, .btn:focus-visible, .nx:focus-visible, .orig:focus-visible, a:focus-visible { outline: 3px solid #6CBD45; outline-offset: 3px; }
+.c-ajay { background: #FBE7A6; } .c-minu { background: #F9D5E0; } .c-silvi { background: #CFE3F6; } .c-anasuya { background: #D6EEC6; }
+
+/* The autograph page */
+.book { position: relative; border-radius: 0 18px 18px 18px; padding: clamp(22px, 4vw, 48px); box-shadow: 0 30px 60px rgba(60, 40, 20, .14); min-height: 640px; overflow: hidden; }
+.book::before { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(to bottom, transparent 0 37px, rgba(0, 0, 0, .05) 37px 38px); pointer-events: none; }
+.book > * { position: relative; }
+.page { display: none; }
+.page.on { display: block; animation: turn .45s ease-out; }
+@keyframes turn { from { opacity: 0; transform: translateX(-12px); } }
+.to { font-family: 'Caveat', cursive; font-size: 26px; color: #55555A; margin: 0; }
+.name { margin: 0; font-family: 'Chilanka', cursive; font-weight: 400; font-size: clamp(48px, 8vw, 96px); line-height: 1.15; }
+.name small { display: block; font-family: 'Caveat', cursive; font-size: 28px; color: #55555A; }
+.count { display: inline-block; margin-top: 10px; background: rgba(255, 255, 255, .7); border-radius: 999px; padding: 6px 14px; font-size: 14px; font-weight: 600; }
+.pull { margin: 28px 0 8px; font-family: 'Noto Sans Malayalam', 'Inter', sans-serif; font-weight: 800; font-size: clamp(24px, 3.6vw, 40px); line-height: 1.55; max-width: 900px; overflow-wrap: anywhere; }
+.pull mark { background: linear-gradient(transparent 55%, rgba(255, 255, 255, .85) 55%); color: inherit; -webkit-box-decoration-break: clone; box-decoration-break: clone; padding: 0 .1em; }
+.pullwho { font-size: 14px; color: #55555A; }
+.autos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 28px; margin-top: 34px; }
+.auto { margin: 0; background: var(--paper); border-radius: 6px; padding: 22px 22px 16px; box-shadow: 0 10px 24px rgba(60, 40, 20, .12); transform: rotate(-1.2deg); }
+.auto:nth-child(even) { transform: rotate(1.1deg); }
+.auto:nth-child(3n) { transform: rotate(-.4deg); }
+.auto p { margin: 0; font-family: 'Chilanka', 'Caveat', cursive; font-size: 22px; line-height: 1.75; overflow-wrap: anywhere; }
+.auto p:lang(en) { font-family: 'Caveat', cursive; font-size: 27px; line-height: 1.35; }
+.ink1 p { color: #1F3C88; } .ink2 p { color: #2F6B1A; } .ink3 p { color: #6B2F8C; } .ink4 p { color: #9A2E1E; }
+.nm { display: inline-block; margin: 0 2px; padding: 0 8px; border-radius: 6px; background: #EDEDF0; color: #6E6E73; font: 600 12px/1.9 'Inter', sans-serif; vertical-align: .15em; }
+.pull .nm { font-size: 14px; }
+.sig { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 10px; margin-top: 10px; font-size: 13px; color: #6E6E73; }
+.orig { border: 0; background: none; color: #3F7A24; font: 600 13px 'Inter', sans-serif; cursor: pointer; padding: 8px 0; text-decoration: underline; white-space: nowrap; }
+.nav { display: flex; justify-content: flex-end; margin-top: 30px; }
+.nx { border: 2px solid var(--ink); background: #FFFFFF; color: var(--ink); border-radius: 999px; min-height: 46px; padding: 0 20px; font: 600 15px 'Inter', 'Noto Sans Malayalam', sans-serif; cursor: pointer; }
+
+/* Close */
+.end { margin: 36px 0 0; background: var(--grad); color: #FFFFFF; border-radius: 18px; padding: clamp(28px, 5vw, 56px); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 26px; align-items: center; }
+.end img { width: clamp(64px, 8vw, 96px); height: auto; }
+.end h2 { margin: 0 0 8px; font-weight: 800; font-size: clamp(26px, 3.8vw, 40px); line-height: 1.4; }
+.end p { margin: 0 0 18px; color: #E4F2DA; }
+.end .btn { background: #FFFFFF; color: var(--ink); }
+.end .tel { display: inline-block; margin-left: 14px; padding: 12px 0; color: #FFFFFF; font-weight: 600; }
+.foot { padding: 20px 0 40px; font-size: 13px; color: var(--muted); }
+.foot a { color: #3F7A24; }
+
+.zoom { border: 0; padding: 10px; border-radius: 12px; max-width: 94vw; background: #FFFFFF; }
+.zoom::backdrop { background: rgba(0, 0, 0, .6); }
+.zoom img { display: block; max-width: 88vw; max-height: 84vh; width: auto; height: auto; }
+
+@media (max-width: 760px) {
+  .autos { grid-template-columns: minmax(0, 1fr); }
+  .end { grid-template-columns: minmax(0, 1fr); }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .tab { border-radius: 14px; transform: none; padding: 10px 12px 12px; opacity: .75; }
+  .tab[aria-selected="true"] { opacity: 1; box-shadow: 0 0 0 3px #1D1D1F inset; }
+  .tab b { font-size: 20px; }
+  .tab span { font-size: 11px; }
+  .book { border-radius: 18px; margin-top: 12px; }
+  .long { display: none; }
+  .pull { font-size: 22px; }
+  .name { font-size: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .page.on { animation: none; } .tab { transition: none; } }
