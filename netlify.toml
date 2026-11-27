@@ -57,10 +57,16 @@
   to = "/monitor.html"
   status = 200
 
-# Parents' stories: public testimonials page, open to anyone with the link (no login, no API).
+# Parents' stories: public chalkboard of 30 families, open to anyone with the link (no login, no API).
 [[redirects]]
   from = "/stories"
   to = "/stories.html"
+  status = 200
+
+# The earlier one-story-per-screen version (Back/Next), kept for families who prefer it.
+[[redirects]]
+  from = "/stories/simple"
+  to = "/stories-simple.html"
   status = 200
 
 [[redirects]]
@@ -102,6 +108,10 @@
     Cache-Control = "public, max-age=0, must-revalidate"
 [[headers]]
   for = "/stories.css"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+[[headers]]
+  for = "/stories-board.css"
   [headers.values]
     Cache-Control = "public, max-age=0, must-revalidate"
 [[headers]]

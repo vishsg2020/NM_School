@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ml">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>മാതാപിതാക്കളുടെ വാക്കുകൾ · Nalla Malayalam Language Academy</title>
+  <meta name="description" content="Real messages from parents about their child's classes at Nalla Malayalam Language Academy.">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <meta property="og:title" content="Parents' stories · Nalla Malayalam Language Academy">
+  <meta property="og:description" content="Real messages from parents about their child's Malayalam classes. Names hidden for privacy.">
+  <meta property="og:image" content="/img/logo-green.png">
+  <link rel="icon" href="/img/favicon.png" type="image/png">
+  <link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+  <meta name="theme-color" content="#FFFFFF">
+  <link rel="preload" href="/fonts/noto-sans-malayalam-malayalam-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/stories.css">
+  <script type="module" src="/js/stories.js"></script>
+</head>
+<body class="st-body">
+  <div class="st-app">
+    <header class="st-top">
+      <a class="st-brand" href="https://www.nallamalayalam.in/" rel="noopener">
+        <img src="/img/logo-green.png" alt="Nalla Malayalam logo" class="st-logo" width="640" height="784">
+        <span class="st-brand-text"><span class="st-brand-name">നല്ല മലയാളം</span><span class="st-brand-sub">Parents' stories</span></span>
+      </a>
+      <button type="button" class="st-icon-btn" id="st-share" aria-label="Share this page">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>
+      </button>
+    </header>
+
+    <ol class="st-progress" id="st-progress" aria-label="Stories"></ol>
+
+    <main class="st-card" id="st-card" aria-live="polite" tabindex="-1">
+      <noscript><p class="st-quote">Please turn on JavaScript to read the parents' stories.</p></noscript>
+    </main>
+
+    <nav class="st-nav" aria-label="Story navigation">
+      <button type="button" class="st-btn st-btn-outline" id="st-back">← Back</button>
+      <span class="st-count" id="st-count" aria-live="polite"></span>
+      <button type="button" class="st-btn st-btn-dark" id="st-next">Next →</button>
+    </nav>
+    <p class="st-privacy">Real messages from parents. Names hidden for privacy. <a href="/stories">See all 30 on the board</a></p>
+  </div>
+
+  <dialog class="st-zoom" id="st-zoom">
+    <form method="dialog"><button class="st-icon-btn st-zoom-close" aria-label="Close">✕</button></form>
+    <img id="st-zoom-img" alt="">
+  </dialog>
+  <div class="st-toast" id="st-toast" role="status" hidden></div>
+</body>
+</html>
