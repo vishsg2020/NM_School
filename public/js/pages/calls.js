@@ -5,7 +5,7 @@ import {
   can, toast, uid, todayLocal, addDays, stateBox, confirmBox, ApiError,
 } from '../core.js';
 import { candidateForm, historyList, toBase64 } from './pretests.js';
-import { waNumber, openShare } from '../share.js';
+import { waNumber, openShare, canShare } from '../share.js';
 import { barList } from '../charts.js';
 
 const TABS = [['later', 'Call later'], ['reconnect', 'Reconnect'], ['interested', 'Interested'], ['pretest', 'Demo / admission'], ['all', 'All leads']];
@@ -200,7 +200,7 @@ export async function renderLead(page, { id }) {
       <div class="sub">${l.phone} · ${l.category}${raw(l.location ? ' · ' + esc(l.location) : '')}${raw(l.age ? ' · age ' + l.age : '')} · ${l.rep_name || 'Unassigned'} · ${raw(statusPill(l.status))}</div></div>
     <div class="actions"><button class="btn primary" type="button" id="ld-call">Log call</button>
       <a class="btn" target="_blank" rel="noopener" href="${waLink(l)}">WhatsApp</a>
-      <button class="btn" type="button" id="ld-share">Share fees / stories</button>
+      ${raw(canShare() ? '<button class="btn" type="button" id="ld-share">Share fees / stories</button>' : '')}
       ${raw(l.candidate_id ? `<a class="btn" href="#/candidate/${l.candidate_id}">Candidate ${esc(l.candidate_code)}</a>` : '<button class="btn" type="button" id="ld-cand">Add candidate</button>')}
       ${raw(l.student_id ? `<a class="btn" href="#/student/${l.student_id}">Student</a>` : '')}
       <button class="btn" type="button" id="ld-edit">${isMgr ? 'Edit / reassign' : 'Edit details'}</button></div></div>
@@ -215,7 +215,7 @@ export async function renderLead(page, { id }) {
       gender: ['Male', 'Female'].includes(l.gender) ? l.gender : '', sales_rep_id: l.assigned_rep_id }, callLead: l.id });
   });
   page.querySelector('#ld-edit').addEventListener('click', () => leadForm(l, reload));
-  page.querySelector('#ld-share').addEventListener('click', () => openShare({ phone: l.phone, name: l.name }));
+  page.querySelector('#ld-share')?.addEventListener('click', () => openShare({ phone: l.phone, name: l.name }));
 }
 
 async function leadForm(l, after) {

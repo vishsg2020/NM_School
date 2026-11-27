@@ -2068,6 +2068,18 @@ test('Round 3b: fee card and Fees & courses message, short Add candidate, delete
   assert.equal((await S.get('/api/fees')).data.card.rate_batch10, 90);
   await db.run(`DELETE FROM app_settings WHERE key = 'fee_card'`);
 
+  // Share with a family has its own row in Roles & access: on for Manager and Sales, off for others; the Admin can hide it.
+  let g = (await M.get('/api/access')).data;
+  assert.ok(g.areas.some(a => a.key === 'share'));
+  assert.equal(g.grid.sales.share, 'edit'); assert.equal(g.grid.manager.share, 'edit'); assert.equal(g.grid.teacher.share, 'none'); assert.equal(g.grid.viewer.share, 'none');
+  r = await S.get('/api/share'); assert.equal(r.status, 200); assert.match(r.data.message, /₹5,625/); assert.match(r.data.stories_link, /\/stories$/);
+  assert.equal((await M.put('/api/access', { grid: { ...g.grid, sales: { ...g.grid.sales, share: 'none' } }, reason: 'Hide sharing for now' })).status, 200);
+  assert.equal((await S.get('/api/share')).status, 403, 'hidden for the Sales Team');
+  assert.equal((await S.get('/api/fees')).status, 200, 'the fee card itself still loads for their other pages');
+  assert.equal((await M.get('/api/share')).status, 200, 'Admin always');
+  assert.equal((await M.put('/api/access', { grid: g.grid, reason: 'Back on' })).status, 200);
+  assert.equal((await S.get('/api/share')).status, 200);
+
   // Short Add candidate: one name field, the relationship is optional.
   r = await S.post('/api/candidates', { student_name: 'Kiran', age: 8, phone: '+971 50 222 3301', parent_name: 'Ramesh', onboarding: 'demo', time_confirmation: 'Not Confirmed', idempotency_key: 'r3b-1' });
   assert.equal(r.status, 201, JSON.stringify(r.data)); const kiran = r.data;

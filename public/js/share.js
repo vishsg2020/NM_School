@@ -1,6 +1,9 @@
 // Share with a family: the "Fees & courses" message (from the fee card) and the Parents' stories page, sent on WhatsApp.
 // From a candidate or lead, WhatsApp opens their chat with the message typed in; the person presses Send.
-import { get, esc, html, raw, drawer, copyText } from './core.js';
+import { get, esc, html, raw, drawer, copyText, canView } from './core.js';
+
+/** Share with a family is its own row in Settings → Roles & access. */
+export const canShare = () => canView('share');
 
 /** The parent's WhatsApp number in international form (Indian 10-digit numbers get 91 in front). */
 export function waNumber(phone) {
@@ -75,7 +78,7 @@ function wire(root, f, phone) {
 
 /** Sidebar page "Share with a family". */
 export async function renderPage(page) {
-  const f = await get('/api/fees');
+  const f = await get('/api/share');
   page.innerHTML = `<div class="page-head"><div><h1>Share with a family</h1>
     <div class="sub">Ready-made WhatsApp messages: parents' stories, and fees and courses. The amounts come from Settings → Payments &amp; receipts → Fees.</div></div></div>
     ${cards(f, '')}`;
@@ -84,6 +87,6 @@ export async function renderPage(page) {
 
 /** From a candidate or lead: the same two messages, to their phone. */
 export async function openShare({ phone, name }) {
-  const f = await get('/api/fees');
+  const f = await get('/api/share');
   drawer({ title: `Share with ${name || 'the family'}`, body: cards(f, phone, { stacked: true }), onMount: d => wire(d, f, phone) });
 }

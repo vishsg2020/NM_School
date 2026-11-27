@@ -14,6 +14,7 @@ const LEVELS = ['none', 'view', 'edit'];
 
 // Areas, in the order shown. own: roles whose access is limited to their own records.
 const AREAS = [
+  { key: 'share', name: 'Share with a family', note: "fees & courses and parents' stories messages, Share buttons" },
   { key: 'dashboard', name: 'Dashboard', note: 'figures for each role', own: ['sales', 'teacher'] },
   { key: 'pretests', name: 'Pre-Test Queue & candidates', note: 'add, edit, assign teacher', own: ['teacher'] },
   { key: 'results', name: 'Pre-test results', note: 'record, mark reviewed', own: ['teacher'] },
@@ -29,8 +30,8 @@ const AREAS = [
 ];
 // Today's access (before roles could be changed) plus the two new roles. Admin always has everything.
 const DEFAULTS = {
-  manager: { dashboard: 'edit', pretests: 'edit', results: 'edit', calls: 'edit', slots: 'edit', admissions: 'edit', students: 'edit', payments: 'edit', classes: 'edit', teachers: 'edit', leave: 'edit', reports: 'view' },
-  sales: { dashboard: 'view', pretests: 'edit', results: 'view', calls: 'edit', slots: 'view' },
+  manager: { share: 'edit', dashboard: 'edit', pretests: 'edit', results: 'edit', calls: 'edit', slots: 'edit', admissions: 'edit', students: 'edit', payments: 'edit', classes: 'edit', teachers: 'edit', leave: 'edit', reports: 'view' },
+  sales: { share: 'edit', dashboard: 'view', pretests: 'edit', results: 'view', calls: 'edit', slots: 'view' },
   teacher: { dashboard: 'view', pretests: 'view', results: 'edit', students: 'view', classes: 'edit' },
   viewer: { dashboard: 'view', reports: 'view' },
 };

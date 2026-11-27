@@ -6,7 +6,7 @@ import {
 import { openAdmission } from './admissions.js';
 import { zoneOptions, guessZone, toZone, fromZone, familyAfter, familyLabel, shortName } from '../tz.js';
 import { wantPanel, wireWantPanel } from '../suggest.js';
-import { openShare } from '../share.js';
+import { openShare, canShare } from '../share.js';
 import { PROCESS, processPill, dueText, attentionCard, wireSteps, whatsappPanel, wireWhatsapp, doneLine, leftText, stepButtons } from '../onboarding.js';
 
 const STATUSES = ['Scheduled', 'Time Required', 'Needs Review', 'Completed', 'Cancelled', 'Follow-up', 'Direct Admission', 'Group Demo'];
@@ -631,7 +631,7 @@ function journeyHtml(c) {
 /** The one thing to do next. Returns { title, text, buttons: html }. */
 function nextStep(c, { isMgr, canSetup }) {
   const r = c.result; const j = journeyState(c);
-  const share = can('manager', 'sales') ? '<button class="btn" type="button" data-share>Share fees / stories</button>' : '';
+  const share = canShare() ? '<button class="btn" type="button" data-share>Share fees / stories</button>' : '';
   const when = at => `${fmtDT(at)} IST${familyAfter(at, c.family_tz)}`;
   if (c.status === 'Cancelled') return { title: 'Cancelled', text: 'Not joining. Edit the candidate to reopen.', buttons: '' };
   if (j.at === 5) return { title: 'Classes booked ✓', text: 'The admission is done and the classes are on the calendar.', buttons: c.student_id ? `<a class="btn primary" href="#/student/${c.student_id}">Open student</a>` : '' };
@@ -719,7 +719,7 @@ export async function renderCandidate(page, { id }) {
         <dt>Age</dt><dd>${c.age ?? '—'}</dd>
         <dt>Gender</dt><dd>${c.gender || '—'}</dd>
         <dt>Parent</dt><dd>${c.parent_name || '—'}${c.parent_relationship ? ` (${c.parent_relationship})` : ''}</dd>
-        ${raw(c.phone ? `<dt>${c.age != null && c.age < ADULT_AGE ? 'Parent phone' : 'Phone'}</dt><dd><a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>${can('manager', 'sales') ? ' <button class="btn small" type="button" data-share><span class="waicon" aria-hidden="true"></span>Share</button>' : ''}</dd>` : '')}
+        ${raw(c.phone ? `<dt>${c.age != null && c.age < ADULT_AGE ? 'Parent phone' : 'Phone'}</dt><dd><a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>${canShare() ? ' <button class="btn small" type="button" data-share><span class="waicon" aria-hidden="true"></span>Share</button>' : ''}</dd>` : '')}
         ${raw(c.student_phone ? `<dt>Student phone</dt><dd><a href="tel:${esc(c.student_phone)}">${esc(c.student_phone)}</a></dd>` : '')}
         <dt>Location</dt><dd>${c.location || '—'}</dd>
         <dt>Address</dt><dd>${c.address || '—'}</dd>

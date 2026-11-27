@@ -100,6 +100,12 @@ module.exports = (app, { db, access }) => {
     const storiesLink = `${baseUrl(req)}/stories`;
     res.json({ card: c, stories_link: storiesLink, message: fees.message(c, { storiesLink }), default_message: fees.DEFAULT_MESSAGE });
   });
+  // Share with a family (its own access row): the two messages staff send.
+  app.get('/api/share', perm('share'), async (req, res) => {
+    const c = await fees.card(db);
+    const storiesLink = `${baseUrl(req)}/stories`;
+    res.json({ stories_link: storiesLink, message: fees.message(c, { storiesLink }) });
+  });
   app.put('/api/settings/fees', admin, async (req, res) => {
     const before = await fees.card(db);
     const c = fees.readCard(req.body);

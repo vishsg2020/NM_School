@@ -19,7 +19,7 @@ const app = document.getElementById('app');
 
 // Each menu item belongs to an access area (Settings → Roles & access); admin: true = Admin only.
 const NAV = [
-  { group: null, items: [{ path: 'dashboard', label: 'Dashboard', area: 'dashboard' }, { path: 'share', label: 'Share with a family', area: 'calls' }] },
+  { group: null, items: [{ path: 'dashboard', label: 'Dashboard', area: 'dashboard' }, { path: 'share', label: 'Share with a family', area: 'share' }] },
   { group: 'Onboarding', items: [
     { path: 'pretests', label: 'Student Onboarding', area: 'pretests', badge: 'onboarding_attention' },
     { path: 'calls', label: 'Calls', area: 'calls' },
@@ -43,7 +43,7 @@ const NAV = [
   ] },
 ];
 // Area of each page, for view-only mode (pages a role may only view hide their change buttons).
-const PAGE_AREA = { dashboard: 'dashboard', pretests: 'pretests', candidate: 'pretests', calls: 'calls', lead: 'calls', slots: 'slots', share: 'calls', leave: 'leave', admissions: 'admissions',
+const PAGE_AREA = { dashboard: 'dashboard', pretests: 'pretests', candidate: 'pretests', calls: 'calls', lead: 'calls', slots: 'slots', share: 'share', leave: 'leave', admissions: 'admissions',
   payments: 'payments', students: 'students', student: 'students', calendar: 'classes', classes: 'classes', teachers: 'teachers', pay: 'teachers', reports: 'reports' };
 const READ_ONLY_PAGES = new Set(['dashboard', 'reports']); // nothing to change there anyway
 const showItem = i => (i.admin ? isAdmin() : canView(i.area));
