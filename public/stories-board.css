@@ -1,8 +1,9 @@
 /* Parents' stories board (/stories). Public, no login. A chalkboard of 30 doodles; each opens a family's real message. */
-@font-face { font-family: 'Baloo Chettan 2'; font-weight: 700; font-display: swap; src: url('/fonts/baloo-chettan-2-malayalam-700-normal.woff2') format('woff2'); unicode-range: U+0307, U+0323, U+0951-0952, U+0964-0965, U+0D00-0D7F, U+1CDA, U+1CF2, U+200C-200D, U+20B9, U+25CC; }
-@font-face { font-family: 'Baloo Chettan 2'; font-weight: 800; font-display: swap; src: url('/fonts/baloo-chettan-2-malayalam-800-normal.woff2') format('woff2'); unicode-range: U+0307, U+0323, U+0951-0952, U+0964-0965, U+0D00-0D7F, U+1CDA, U+1CF2, U+200C-200D, U+20B9, U+25CC; }
-@font-face { font-family: 'Baloo Chettan 2'; font-weight: 700; font-display: swap; src: url('/fonts/baloo-chettan-2-latin-700-normal.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2190-2199, U+2212, U+2215; }
-@font-face { font-family: 'Baloo Chettan 2'; font-weight: 800; font-display: swap; src: url('/fonts/baloo-chettan-2-latin-800-normal.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2190-2199, U+2212, U+2215; }
+/* Malayalam headings use Manjari Bold. Baloo Chettan 2 is used for English letters only: with lang="ml" it breaks Malayalam conjuncts (ത്ത, ട്ട, ന്റ). */
+@font-face { font-family: 'Board Head'; font-weight: 700; font-display: swap; src: url('/fonts/manjari-malayalam-700-normal.woff2') format('woff2'); unicode-range: U+0307, U+0323, U+0951-0952, U+0964-0965, U+0D00-0D7F, U+1CDA, U+1CF2, U+200C-200D, U+20B9, U+25CC; }
+@font-face { font-family: 'Board Head'; font-weight: 800; font-display: swap; src: url('/fonts/manjari-malayalam-700-normal.woff2') format('woff2'); unicode-range: U+0307, U+0323, U+0951-0952, U+0964-0965, U+0D00-0D7F, U+1CDA, U+1CF2, U+200C-200D, U+20B9, U+25CC; }
+@font-face { font-family: 'Board Head'; font-weight: 700; font-display: swap; src: url('/fonts/baloo-chettan-2-latin-700-normal.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2190-2199, U+2212, U+2215; }
+@font-face { font-family: 'Board Head'; font-weight: 800; font-display: swap; src: url('/fonts/baloo-chettan-2-latin-800-normal.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2190-2199, U+2212, U+2215; }
 @font-face { font-family: 'Manjari'; font-weight: 400; font-display: swap; src: url('/fonts/manjari-malayalam-400-normal.woff2') format('woff2'); unicode-range: U+0307, U+0323, U+0951-0952, U+0964-0965, U+0D00-0D7F, U+1CDA, U+1CF2, U+200C-200D, U+20B9, U+25CC; }
 @font-face { font-family: 'Manjari'; font-weight: 400; font-display: swap; src: url('/fonts/manjari-latin-400-normal.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2212, U+2215; }
 @font-face { font-family: 'Caveat'; font-weight: 500; font-display: swap; src: url('/fonts/caveat-latin-500-normal.woff2') format('woff2'); }
@@ -13,7 +14,7 @@
   --chalk: #F4F1E8; --chalk-dim: #C9D9CC; --yellow: #F7D774;
   --paper: #FBF7EC; --ink: #1E2A24; --red: #B0442C; --blue: #2F4A7A;
   --hand: 'Caveat', 'Manjari', cursive;
-  --head: 'Baloo Chettan 2', 'Manjari', system-ui, sans-serif;
+  --head: 'Board Head', 'Manjari', system-ui, sans-serif;
   --body: 'Manjari', system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
@@ -43,7 +44,7 @@ a:hover { color: #FFE9A3; }
 .cb-share:hover { border-color: var(--yellow); color: var(--yellow); }
 
 .cb-intro { padding: 26px 0 24px; }
-.cb-title { margin: 0 0 8px; font-family: var(--head); font-weight: 700; font-size: 48px; line-height: 1.35; color: var(--chalk); text-shadow: 0 0 1px rgba(255,255,255,0.6), 1px 1px 0 rgba(255,255,255,0.08); }
+.cb-title { margin: 0 0 8px; font-family: var(--head); font-weight: 700; font-size: 52px; line-height: 1.3; color: var(--chalk); text-shadow: 0 0 1px rgba(255,255,255,0.6), 1px 1px 0 rgba(255,255,255,0.08); }
 .cb-sub { margin: 0; font-family: var(--hand); font-size: 26px; color: var(--chalk-dim); }
 
 .cb-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
@@ -78,7 +79,7 @@ a:hover { color: #FFE9A3; }
 .cb-chalk-y { width: 38px; background: var(--yellow); transform: rotate(6deg); }
 .cb-duster { display: inline-block; width: 70px; height: 22px; border-radius: 4px; background: #3E3A36; border-top: 6px solid #B88A55; }
 .cb-cta { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-.cb-cta-text { font-family: var(--head); font-weight: 700; font-size: 20px; color: #FBF1DF; }
+.cb-cta-text { font-family: var(--head); font-weight: 700; font-size: 23px; color: #FBF1DF; }
 .cb-join {
   background: var(--yellow); color: var(--ink); text-decoration: none; border-radius: 10px; padding: 13px 18px;
   font-family: var(--head); font-weight: 800; font-size: 17px; box-shadow: 3px 3px 0 var(--ink); white-space: nowrap;
@@ -132,7 +133,7 @@ a:hover { color: #FFE9A3; }
 @media (max-width: 760px) {
   .cb-frame { padding: 8px; }
   .cb-board { border-width: 10px; padding: 22px 16px 0; }
-  .cb-title { font-size: 32px; }
+  .cb-title { font-size: 35px; }
   .cb-sub { font-size: 22px; }
   .cb-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
   .cb-tray { margin: 26px -16px 0; padding: 16px; }
