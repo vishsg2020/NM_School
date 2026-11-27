@@ -1,3 +1,4 @@
+import { partText } from './leave.js';
 import {
   state, api, get, esc, html, raw, pill, fmtDate, fmtTime, fmtDT, table, drawer, onSubmit, options, opt, teacherOptions,
   setQuery, can, toast, todayLocal, addDays, stateBox, ApiError, WEEKDAYS, starInput, wireStars, starsText, feedbackUrl, copyText,
@@ -471,7 +472,7 @@ function dayCell(date, data, today, oneTeacher) {
   return `<section class="day ${date === today ? 'today' : ''} ${hol && hol.decision === 'closed' ? 'hol' : ''}" aria-label="${esc(fmtDate(date))}">
     <div class="day-head"><span>${esc(fmtDate(date).replace(/ \d{4}$/, ''))}</span>${date === today ? '<span>Today</span>' : ''}</div>
     ${hol ? `<span class="cal-mark ${hol.decision === 'closed' ? '' : 'open'}">${esc(hol.name)}${hol.decision === 'closed' ? ' · closed' : hol.decision === 'open' ? ' · classes run' : ''}</span>` : ''}
-    ${lv.map(l => `<span class="cal-mark leave">${oneTeacher ? '' : esc(l.teacher_name) + ' · '}${l.kind === 'unavailable' ? 'unavailable' : l.status === 'pending' ? 'leave (pending)' : 'on leave'}${l.day_part !== 'full' ? ' · ' + (l.day_part === 'first_half' ? 'before 1 PM' : 'from 1 PM') : ''}</span>`).join('')}
+    ${lv.map(l => `<span class="cal-mark leave">${oneTeacher ? '' : esc(l.teacher_name) + ' · '}${l.kind === 'unavailable' ? 'unavailable' : l.status === 'pending' ? 'leave (pending)' : 'on leave'}${l.day_part !== 'full' ? ' · ' + partText(l).replace(/^\w+ half \((.*)\)$/, '$1') : ''}</span>`).join('')}
     ${oneTeacher ? `<div class="day-hours">${hours.length ? 'Working ' + hours.map(h => `${fmtTime(h.start_time)}–${fmtTime(h.end_time)}`).join(', ') : 'Not a working day'}</div>` : ''}
     ${events.map(e => e.html).join('') || '<div class="muted small">Nothing booked</div>'}</section>`;
 }

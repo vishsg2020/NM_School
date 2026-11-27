@@ -267,6 +267,7 @@ module.exports = (app, { db , access }) => {
           ...e, admission_date: today(), lead_id: st.lead_id, sales_rep_id: st.sales_rep_id, key, by: req.user.id,
         });
         for (const p of [adv, fin]) {
+          if (p.stage === 'Final' && p.amount === 0 && adv.amount > 0) continue; // paid in full now: no ₹0 balance row
           await tx.run(`INSERT INTO payments (enrollment_id, stage, amount, status, date, method, reference)
             VALUES (@eid, @stage, @amount, @status, @date, @method, @reference)`, { ...p, eid: r.id });
         }
@@ -444,6 +445,11 @@ module.exports = (app, { db , access }) => {
           await audit(tx, req.user, 'payment', p.id, 'amount_changed', { amount: p.amount }, { amount: amt }, reason);
         }
       }
+      // Paid in full at admission (no Final row): a balance added later gets its own Final payment.
+      if (fin > 0 && !pays.some(p => p.stage === 'Final')) {
+        const x = await tx.get(`INSERT INTO payments (enrollment_id, stage, amount, status, date) VALUES (?, 'Final', ?, 'Pending', ?) RETURNING id`, [e.id, fin, addMinutes(`${today()}T00:00`, 14 * 1440).slice(0, 10)]);
+        await audit(tx, req.user, 'payment', x.id, 'created', null, { stage: 'Final', amount: fin }, reason);
+      }
     });
     const payments = await paymentsOf(e.id);
     res.json({ payments, money: moneySummary(fee, payments) });
@@ -510,6 +516,7 @@ module.exports = (app, { db , access }) => {
           status: finished ? 'Active' : 'Upcoming', renewal_of: prev.id,
         });
         for (const p of [adv, fin]) {
+          if (p.stage === 'Final' && p.amount === 0 && adv.amount > 0) continue; // paid in full now: no ₹0 balance row
           await tx.run(`INSERT INTO payments (enrollment_id, stage, amount, status, date, method, reference)
             VALUES (@eid, @stage, @amount, @status, @date, @method, @reference)`, { ...p, eid: r.id });
         }

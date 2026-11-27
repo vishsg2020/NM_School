@@ -8,6 +8,7 @@ const rzp = require('../razorpay');
 const paylinks = require('../paylinks');
 const reminders = require('../reminders');
 const { receiptPdf } = require('../receipt-pdf');
+const fees = require('../fees');
 
 const RZP_STATE = 'razorpay_state';
 const baseUrl = req => `${req.get('x-forwarded-proto') || req.protocol}://${req.get('host')}`;
@@ -91,6 +92,21 @@ module.exports = (app, { db, access }) => {
     const s = reminders.readSchedule(req.body);
     await putJson(db, reminders.KEY, s, req.user.id);
     res.json(s);
+  });
+
+  // ---------- Fee card (rates, courses, the "Fees & courses" message) ----------
+  app.get('/api/fees', perm(['calls', 'admissions', 'pretests']), async (req, res) => {
+    const c = await fees.card(db);
+    const storiesLink = `${baseUrl(req)}/stories`;
+    res.json({ card: c, stories_link: storiesLink, message: fees.message(c, { storiesLink }), default_message: fees.DEFAULT_MESSAGE });
+  });
+  app.put('/api/settings/fees', admin, async (req, res) => {
+    const before = await fees.card(db);
+    const c = fees.readCard(req.body);
+    await putJson(db, fees.KEY, c, req.user.id);
+    await audit(db, req.user, 'settings', 0, 'fee_card', before, c);
+    const storiesLink = `${baseUrl(req)}/stories`;
+    res.json({ card: c, stories_link: storiesLink, message: fees.message(c, { storiesLink }), default_message: fees.DEFAULT_MESSAGE });
   });
 
   // ---------- Payment links ----------

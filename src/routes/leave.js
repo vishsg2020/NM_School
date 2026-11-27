@@ -108,7 +108,7 @@ module.exports = (app, { db, access }) => {
         await t.run(`UPDATE leave_cases SET status = 'cancelled', change_note = NULL WHERE id = ?`, [k.id]);
         return 0;
       }
-      const range = lv ? { from: lv.date_from, to: lv.date_to, dayPart: lv.day_part } : { from: k.date_from, to: k.date_to, dayPart: k.day_part };
+      const range = lv ? { from: lv.date_from, to: lv.date_to, dayPart: lv.day_part, split: lv.half_split } : { from: k.date_from, to: k.date_to, dayPart: k.day_part, split: k.half_split };
       const handled = new Set((await t.all('SELECT class_ids FROM leave_choices WHERE case_id = ?', [k.id])).flatMap(r => r.class_ids.split(',').map(Number)));
       // Unanswered choices whose classes are no longer in the leave are dropped.
       const still = new Set((await L.affectedClasses(t, { teacherId: k.teacher_id, ...range })).map(c => c.id));
@@ -117,7 +117,7 @@ module.exports = (app, { db, access }) => {
       const fresh = (await L.planLeave(t, { teacherId: k.teacher_id, ...range })).map(c => ({ ...c, classes: c.classes.filter(x => !handled.has(x.id)) })).filter(c => c.classes.length);
       for (const c of fresh) { c.first_at = c.classes.map(x => x.scheduled_at).sort()[0]; await L.insertChoice(t, k.id, c); }
       const open = (await t.get('SELECT COUNT(*)::int n FROM leave_choices WHERE case_id = ? AND answer IS NULL', [k.id])).n;
-      await t.run(`UPDATE leave_cases SET date_from = ?, date_to = ?, day_part = ?, status = ?, change_note = NULL WHERE id = ?`, [range.from, range.to, range.dayPart, open ? 'open' : 'done', k.id]);
+      await t.run(`UPDATE leave_cases SET date_from = ?, date_to = ?, day_part = ?, half_split = ?, status = ?, change_note = NULL WHERE id = ?`, [range.from, range.to, range.dayPart, range.split || null, open ? 'open' : 'done', k.id]);
       await audit(t, req.user, 'leave_case', k.id, 'rechecked', null, { added: fresh.length });
       return fresh.length;
     });

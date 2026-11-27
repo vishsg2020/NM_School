@@ -4,6 +4,9 @@ import { familyLabel } from '../tz.js';
 
 const TABS = [['leave', 'Teacher leave'], ['holidays', 'Holidays'], ['office', 'NM Office']];
 const PARTS = [['full', 'Whole day'], ['first_half', 'First half (before 1 PM)'], ['second_half', 'Second half (from 1 PM)']];
+// Half days: NM Office sends the split time with each leave (usually 13:00).
+const clock = hm => { const [h, m] = (hm || '13:00').split(':').map(Number); return `${h % 12 || 12}${m ? ':' + String(m).padStart(2, '0') : ''} ${h < 12 ? 'AM' : 'PM'}`; };
+export const partText = l => (l.day_part === 'first_half' ? `first half (before ${clock(l.half_split)})` : l.day_part === 'second_half' ? `second half (from ${clock(l.half_split)})` : '');
 const range = (a, b) => (a === b ? fmtDate(a) : `${fmtDate(a)} – ${fmtDate(b)}`);
 const at12 = at => `${fmtDate(at.slice(0, 10))}, ${fmtTime(at.slice(11, 16))}`;
 const ANSWER = { substitute: ['Substitute ✓', 'green'], move: ['Move ✓', 'blue'], cancel: ['Cancelled', 'grey'] };
@@ -30,7 +33,7 @@ async function renderLeave(body, query, reload) {
       <span class="spacer"></span>${d.office ? '' : '<button class="btn primary" type="button" id="add-leave">Add leave</button>'}</div>
     ${cases.length ? `<div class="table-wrap"><table class="responsive"><thead><tr><th>Teacher</th><th>Dates</th><th>Families</th><th>Status</th><th></th></tr></thead><tbody>
       ${cases.map(k => `<tr><td data-label="Teacher"><b>${esc(k.teacher_name)}</b>${k.source === 'nm_office' ? '<span class="sub">From NM Office</span>' : ''}</td>
-        <td data-label="Dates">${esc(range(k.date_from, k.date_to))}${k.day_part !== 'full' ? `<span class="sub">${esc(k.day_part.replace('_', ' '))}</span>` : ''}</td>
+        <td data-label="Dates">${esc(range(k.date_from, k.date_to))}${k.day_part !== 'full' ? `<span class="sub">${esc(partText(k))}</span>` : ''}</td>
         <td data-label="Families">${k.total ? `${k.total - k.waiting} of ${k.total} answered` : '<span class="muted">No classes affected</span>'}</td>
         <td data-label="Status">${k.status === 'changed' ? '<span class="pill amber">Changed in NM Office</span>' : k.status === 'cancelled' ? '<span class="pill">Cancelled</span>' : k.waiting ? `<span class="pill amber">${k.waiting} waiting</span>` : '<span class="pill green">Done</span>'}</td>
         <td class="cell-actions"><a class="btn small" href="#/leave?case=${k.id}">Open</a></td></tr>`).join('')}</tbody></table></div>`
@@ -103,7 +106,7 @@ async function renderCase(body, id, reload) {
   const n = s => k.choices.filter(c => c.answer === s).length;
   const waiting = k.choices.filter(c => !c.answer);
   body.innerHTML = `<p><a href="#/leave">‹ All leave</a></p>
-    <section class="panel"><div class="row"><h2>Leave: ${esc(k.teacher_name)} · ${esc(range(k.date_from, k.date_to))}${k.day_part !== 'full' ? ' · ' + esc(k.day_part.replace('_', ' ')) : ''}</h2><span class="spacer"></span>
+    <section class="panel"><div class="row"><h2>Leave: ${esc(k.teacher_name)} · ${esc(range(k.date_from, k.date_to))}${k.day_part !== 'full' ? ' · ' + esc(partText(k)) : ''}</h2><span class="spacer"></span>
       ${k.source === 'nm_office' ? '<span class="pill">From NM Office</span>' : ''} ${k.status === 'cancelled' ? '<span class="pill">Cancelled</span>' : ''}</div>
       ${k.status === 'changed' ? `<div class="notice warn" role="alert"><b>${esc(k.change_note)}.</b> Classes already handled stay as they are. <button class="btn small" type="button" id="recheck">Check the classes again</button></div>` : ''}
       <div class="kpis lv-kpis"><div class="kpi"><b>${asked.length}</b><span>families asked</span></div><div class="kpi"><b>${n('substitute')}</b><span>substitute</span></div><div class="kpi"><b>${n('move')}</b><span>moved</span></div><div class="kpi"><b>${waiting.length}</b><span>waiting</span></div></div>

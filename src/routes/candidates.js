@@ -178,7 +178,6 @@ function checkPersonRules(c) {
   if (c.age == null) throw bad('Age is required', { field: 'Age' });
   if (c.age < ADULT_AGE) {
     if (!c.parent_name) throw bad('Parent name is required for a student under 18', { field: 'Parent name' });
-    if (!c.parent_relationship) throw bad('Relationship is required for a student under 18', { field: 'Relationship' });
   } else {
     // An adult's own number is the main phone; there is no separate student phone.
     c.student_phone = null;
@@ -423,6 +422,38 @@ module.exports = (app, { db , access }) => {
     });
     const meet = await syncMeet(db, before, c);
     res.json({ ...withUrgency(await byId(before.id)), ...meet });
+  });
+
+  // Delete a candidate (with a reason). Admin / Manager: any candidate without an admission.
+  // Sales Team: their own candidates, before a demo result is recorded. After admission: Students → archive instead.
+  app.delete('/api/candidates/:id', perm('pretests'), async (req, res) => {
+    const c = await byId(idParam(req.params.id));
+    if (!c || !canSee(req.user, c)) throw notFound('Candidate');
+    const reason = str(req.body && req.body.reason, { required: true, max: 300, name: 'Reason' });
+    if (Number(c.enrollment_count)) throw bad('This candidate has an admission. Archive the student in Students instead (fees and classes are kept).');
+    const isMgr = ['admin', 'manager'].includes(req.user.access_role);
+    if (!isMgr) {
+      if (req.user.role !== 'sales' || c.sales_rep_id !== req.user.id) throw forbidden('Only the Manager can delete another rep\'s candidate');
+      if (c.result_id) throw forbidden('The demo result is recorded. Ask the Manager to delete this candidate.');
+    }
+    const before = await db.get('SELECT * FROM candidates WHERE id = ?', [c.id]);
+    const result = await db.get('SELECT * FROM pretest_results WHERE candidate_id = ?', [c.id]);
+    await db.tx(async t => {
+      const files = (await t.get('SELECT COUNT(*)::int AS n FROM pretest_files WHERE candidate_id = ?', [c.id])).n;
+      await t.run('DELETE FROM pretest_files WHERE candidate_id = ?', [c.id]);
+      await t.run('DELETE FROM pretest_results WHERE candidate_id = ?', [c.id]);
+      await t.run('DELETE FROM students WHERE candidate_id = ?', [c.id]);
+      await t.run('UPDATE leads SET candidate_id = NULL, updated_at = now_iso() WHERE candidate_id = ?', [c.id]);
+      await t.run('DELETE FROM notifications WHERE link = ?', [`#/candidate/${c.id}`]);
+      await t.run('DELETE FROM candidates WHERE id = ?', [c.id]);
+      const { phone_norm, idempotency_key, ...kept } = before;
+      await audit(t, req.user, 'candidate', c.id, 'deleted', { ...kept, result, files }, null, reason);
+    });
+    if (before.meet_event_id) {
+      const s = await google.readSettings(db);
+      if (google.isConnected(s)) await google.deleteMeeting(db, s, before.meet_event_id).catch(e => console.error('Meet delete failed:', e.message));
+    }
+    res.json({ ok: true, lead_id: c.lead_id });
   });
 
   // Onboarding steps (PT-03). The Manager: Teacher contacted, Demo / First class arranged. The tele team too: WhatsApp group.

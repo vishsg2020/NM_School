@@ -1,15 +1,45 @@
 // Settings → Payments & receipts (round 3, Admin): business and GST details for receipts, Razorpay setup steps with
 // live checks, Go live, and the fee reminder schedule.
-import { api, get, esc, html, raw, onSubmit, toast, fmtStamp, confirmBox, copyText, todayLocal } from '../core.js';
+import { api, get, esc, html, raw, onSubmit, toast, fmtStamp, confirmBox, copyText, todayLocal, inr } from '../core.js';
+import { fillMessage } from '../share.js';
 
 const tick = ok => (ok ? '<span class="st-ok" aria-label="Done">✓</span>' : '<span class="st-todo" aria-label="To do">•</span>');
 
 export async function render(page) {
-  const [s, sch] = await Promise.all([get('/api/settings/payments'), get('/api/settings/reminder-schedule')]);
+  const [s, sch, fee] = await Promise.all([get('/api/settings/payments'), get('/api/settings/reminder-schedule'), get('/api/fees')]);
+  const fc = fee.card;
   const b = s.business; const k = s.steps; const rz = s.razorpay;
   const hook = `${location.origin}/api/hooks/razorpay`;
   page.innerHTML = html`<div class="page-head"><div><h1>Payments &amp; receipts</h1>
       <div class="sub">Business and GST details for receipts, Razorpay online payments, and when fee reminders go out.</div></div></div>
+
+    <section class="panel" id="fee-box"><h2>Fees</h2>
+      <p class="small muted">The admission form works out the course fee from these rates (${esc(fc.package)} × ₹${esc(fc.rate_1to1)} = ${esc(inr(fc.package * fc.rate_1to1))}). Fees already agreed don't change.</p>
+      <form id="fees" novalidate>
+        <div class="grid3">
+          <div class="field"><label for="f-11">One to one (1:1), per class ₹ *</label><input id="f-11" name="rate_1to1" type="number" min="1" inputmode="numeric" value="${fc.rate_1to1}"></div>
+          <div class="field"><label for="f-b3">Small batch of 3, per student ₹ *</label><input id="f-b3" name="rate_batch3" type="number" min="1" inputmode="numeric" value="${fc.rate_batch3}"></div>
+          <div class="field"><label for="f-b10">Batch of 10, per student ₹ *</label><input id="f-b10" name="rate_batch10" type="number" min="1" inputmode="numeric" value="${fc.rate_batch10}"></div>
+        </div>
+        <div class="grid3">
+          <div class="field"><label for="f-we">Weekend special 1:1, per class ₹ *</label><input id="f-we" name="rate_weekend" type="number" min="1" inputmode="numeric" value="${fc.rate_weekend}"></div>
+          <div class="field"><label for="f-out">Outside 9 AM–9 PM (1:1), extra ₹ *</label><input id="f-out" name="outside_extra" type="number" min="0" inputmode="numeric" value="${fc.outside_extra}"></div>
+          <div class="field"><label for="f-pkg">Usual package (classes) *</label><input id="f-pkg" name="package" type="number" min="1" max="500" inputmode="numeric" value="${fc.package}"></div>
+        </div>
+        <div class="grid3"><div class="field"><label for="f-pw">Classes a week *</label><input id="f-pw" name="per_week" type="number" min="1" max="7" inputmode="numeric" value="${fc.per_week}"><div class="hint">Admissions start on Mon–Fri.</div></div></div>
+        <fieldset><legend>Courses</legend>
+          ${raw(fc.courses.map((c, i) => `<div class="grid-course"><div class="field"><label for="f-cn${i}">${i + 1}. Name</label><input id="f-cn${i}" name="cn${i}" maxlength="60" value="${esc(c.name)}"></div>
+            <div class="field"><label for="f-ct${i}">Description <span class="muted small">(optional, goes in the message)</span></label><input id="f-ct${i}" name="ct${i}" maxlength="400" value="${esc(c.text)}"></div></div>`).join(''))}
+        </fieldset>
+        <fieldset><legend>"Fees &amp; courses" message</legend>
+          <div class="field"><label for="f-msg">Message sent to families</label><textarea id="f-msg" name="message" rows="12" maxlength="3000">${fc.message}</textarea>
+            <div class="hint">Filled in from the rates above: {rate_1to1} {rate_batch3} {rate_batch10} {rate_weekend} {outside_extra} {package} {package_1to1} {package_batch3} {save_batch3} {per_week} {weeks} {courses} {stories_link}</div></div>
+          <div class="row"><button class="btn small" type="button" id="f-reset">Use the standard message</button><button class="btn small" type="button" id="f-preview">Preview</button></div>
+          <div class="msg-preview hidden" id="f-prev"></div>
+        </fieldset>
+        <button class="btn primary" type="submit">Save fees</button>
+      </form>
+    </section>
 
     <section class="panel" id="live-box">
       <div class="row"><h2>Online payments</h2><span class="spacer"></span>
@@ -95,6 +125,17 @@ export async function render(page) {
 
   if (page.isConnected) page.querySelector('.page-head')?.remove(); // re-rendered inside Settings: keep its heading only
   const reload = () => render(page);
+  const feeBody = v => ({ rate_1to1: v.rate_1to1, rate_batch3: v.rate_batch3, rate_batch10: v.rate_batch10, rate_weekend: v.rate_weekend, outside_extra: v.outside_extra,
+    package: v.package, per_week: v.per_week, message: v.message, courses: fc.courses.map((c, i) => ({ key: c.key, name: v['cn' + i], text: v['ct' + i] })) });
+  onSubmit(page.querySelector('#fees'), async v => {
+    const r = await api('PUT', '/api/settings/fees', feeBody(v));
+    toast('Fees saved'); const p = page.querySelector('#f-prev'); p.textContent = r.message; p.classList.remove('hidden');
+  });
+  page.querySelector('#f-reset').addEventListener('click', () => { page.querySelector('#f-msg').value = fee.default_message; });
+  page.querySelector('#f-preview').addEventListener('click', () => {
+    const f = page.querySelector('#fees'); const v = Object.fromEntries(new FormData(f));
+    const p = page.querySelector('#f-prev'); p.textContent = fillMessage({ ...fc, ...feeBody(v) }, fee.stories_link); p.classList.remove('hidden');
+  });
   page.querySelector('#bz-gst').addEventListener('change', e => page.querySelector('#gst-f').classList.toggle('hidden', !e.target.checked));
   page.querySelector('#copy-hook').addEventListener('click', () => copyText(hook, 'Webhook URL copied'));
   onSubmit(page.querySelector('#biz'), async v => {

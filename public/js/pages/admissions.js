@@ -5,16 +5,10 @@ import {
 import { historyList, shrinkImage, guessType, toBase64 } from './pretests.js';
 import { suggestTeachers } from '../suggest.js';
 import { familyLabel } from '../tz.js';
+import { waNumber } from '../share.js';
 
 const METHODS = ['UPI', 'Bank Transfer', 'Cash', 'Card', 'Razorpay', 'Other'];
 const COURSES = ['Starter', 'Reader', 'Writer', 'Malayalam Master'];
-// From the Nalla Malayalam course fee structure (per class).
-const RATES = [
-  ['250', 'Premium 1:1 — ₹250 per class', '1:1'],
-  ['350', 'Weekend special 1:1 — ₹350 per class', '1:1'],
-  ['150', '3:1 small group — ₹150 per student per class', '3:1'],
-];
-const MODES = [['1:1', '1:1 (one student)'], ['3:1', '3:1 (group of up to 3)'], ['10:1', '10:1 (batch of up to 10)']];
 const PLATFORMS = ['Google Meet', 'WhatsApp call', 'Botim', 'Other'];
 const isGroupMode = m => m === '3:1' || m === '10:1';
 
@@ -37,41 +31,25 @@ export async function renderPending(page) {
     const b = e.target.closest('[data-setup]');
     if (!b) return;
     const r = rows.find(x => String(x.candidate_id) === b.dataset.setup);
-    openAdmission(r, saved => { window.dispatchEvent(new Event('nm:changed')); location.hash = '#/student/' + (saved?.student_id || r.student_id); });
+    openAdmission({ ...r, recommended_by: r.pretest_teacher_name }, saved => { window.dispatchEvent(new Event('nm:changed')); location.hash = '#/student/' + (saved?.student_id || r.student_id); });
   });
 }
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const METHOD_LABEL = { 'Bank Transfer': 'Bank' };
 
-/** Payment card (AD-05): amount, Paid/Pending switch, date, method buttons, reference. */
-const payCard = (stage, d) => html`
-  <div class="pay" data-pay-card="${stage}">
-    <div class="pay-h">${stage}<span class="st">${raw(pill(d.status, d.status === 'Paid' ? 'green' : 'amber').__raw)}</span></div>
-    <div class="pay-b">
-      <div class="field"><label for="${stage}-amt">${stage} amount (₹) *</label><div class="money"><span aria-hidden="true">₹</span><input id="${stage}-amt" name="${stage}_amount" type="number" min="0" step="1" inputmode="numeric" value="${d.amount}"></div></div>
-      <div class="seg" role="radiogroup" aria-label="${stage} status">
-        <label><input type="radio" name="${stage}_status" value="Paid" ${d.status === 'Paid' ? 'checked' : ''}><span>Paid</span></label>
-        <label><input type="radio" name="${stage}_status" value="Pending" ${d.status === 'Pending' ? 'checked' : ''}><span>Pending</span></label>
-      </div>
-      <div class="field"><label for="${stage}-date" data-date-label>${d.status === 'Paid' ? 'Received on *' : 'Due on *'}</label><input id="${stage}-date" name="${stage}_date" type="date" value="${d.date}"></div>
-      <div class="paid-only">
-        <div class="field"><span class="label">Method *</span><div class="methods" role="radiogroup" aria-label="${stage} method">
-          ${raw(METHODS.map(m => `<label class="m"><input type="radio" name="${stage}_method" value="${esc(m)}" ${d.method === m ? 'checked' : ''}><span>${esc(METHOD_LABEL[m] || m)}</span></label>`).join(''))}
-        </div></div>
-        <div class="field"><label for="${stage}-ref">Reference</label><input id="${stage}-ref" name="${stage}_reference" maxlength="100" value="${d.reference}" placeholder="UPI / transaction ID"></div>
-      </div>
-      <p class="small muted pending-only">Method and reference are added when it is paid.</p>
-      ${raw(stage === 'Final' ? '<button class="btn small" type="button" id="a-balance">Fill remaining balance</button>' : '')}
-    </div>
-  </div>`;
+const MODE_SEG = [['1:1', '1:1'], ['3:1', 'Batch of 3'], ['10:1', 'Batch of 10']];
+const PRICE_WORD = { '1:1': '1:1', '3:1': 'batch of 3, per student', '10:1': 'batch of 10, per student' };
 
-/** Admission setup drawer. s: { student_id, student_code, candidate_id, student_name, lead_id, sales_rep_name, recommended_course } */
 /**
- * Admission form. With { renew: enrollment } it renews that course instead: same student, teacher and slot filled in,
+ * Admission form (one screen): 1 course and teacher, 2 when, 3 fee (from the fee card), 4 first payment.
+ * Photos, Student ID, where classes are held, study material and notes are under More options.
+ * With { renew: enrollment } it renews that course instead: same student, teacher and slot filled in,
  * the teacher's recommended next level as the course, and a start date after the current course ends.
  */
-export function openAdmission(s, after, { renew = null } = {}) {
+export async function openAdmission(s, after, { renew = null } = {}) {
+  let fc;
+  try { fc = (await get('/api/fees')).card; } catch { fc = { rate_1to1: 225, rate_batch3: 160, rate_batch10: 80, rate_weekend: 350, outside_extra: 50, package: 25, per_week: 5 }; }
   const key = uid();
   const t = todayLocal();
   const COURSE_NEXT = renew && COURSES.includes(renew.next_level) ? renew.next_level : renew ? renew.course : s.recommended_course;
@@ -84,86 +62,93 @@ export function openAdmission(s, after, { renew = null } = {}) {
   const direct = !renew && !s.student_id; // Direct admission (PT-03): no demo; the first class is an evaluation
   const plat = renew?.platform || 'Google Meet';
   const platform0 = plat.startsWith('Other: ') ? { base: 'Other', other: plat.slice(7) } : { base: PLATFORMS.includes(plat) ? plat : 'Google Meet', other: '' };
+  const classes0 = renew ? renew.total_classes : fc.package;
+  const intro = renew
+    ? `${renew.course} · ${renew.class_mode} ${renew.status === 'Completed' || renew.remaining_classes === 0 ? 'has finished' : `finishes ${renew.end_date ? fmtDate(renew.end_date) : 'soon'} (${renew.remaining_classes} class${renew.remaining_classes === 1 ? '' : 'es'} left)`}. The new course starts automatically when the last class is completed.`
+    : direct ? `Direct admission (no demo) · Lead ${s.lead_id} · ${s.sales_rep_name}` : `Demo: ${s.recommended_course} recommended${s.recommended_by ? ' by ' + s.recommended_by : ''} · Lead ${s.lead_id} · ${s.sales_rep_name}`;
   drawer({
-    title: renew ? `Renew ${s.student_name.split(' ')[0]}'s course` : `Admission: ${s.student_name}`,
+    title: renew ? `Renew ${s.student_name.split(' ')[0]}'s course` : `Admission · ${s.student_name}`,
     wide: true,
-    body: html`<form id="adm-form" novalidate>
-      ${raw(renew ? html`<p class="muted small">${renew.course} · ${renew.class_mode} ${renew.status === 'Completed' || renew.remaining_classes === 0 ? 'has finished' : `finishes ${renew.end_date ? fmtDate(renew.end_date) : 'soon'} (${renew.remaining_classes} class${renew.remaining_classes === 1 ? '' : 'es'} left)`}. The new course is saved as Upcoming and starts automatically when the last class is completed. Sales rep ${s.sales_rep_name} stays the same.</p>`
-        : html`<p class="muted small">Lead ${s.lead_id} · Sales rep ${s.sales_rep_name} (kept for attribution)</p>`)}
-      <fieldset ${raw(renew ? 'class="hidden" disabled' : '')}><legend>Student identity</legend>
-        <div class="ident">
-          <div><label class="avatar" for="a-photo" id="a-avatar"><span>Student photo<br>(optional)</span></label>
-            <input id="a-photo" class="sr-only" type="file" accept="image/*"><div class="small muted center">Tap to add</div></div>
-          <div>
-            <div class="grid2">
-              <div class="field"><label for="a-code">Student ID${s.student_id ? ' *' : ''}</label><input id="a-code" name="student_code" maxlength="30" value="${s.student_code}" placeholder="${s.student_id ? '' : 'Leave blank to generate'}"><div class="hint">${s.student_id ? 'Generated; you can type your own.' : 'Generated when you save, or type your own.'}</div></div>
-            </div>
-            <div class="field"><label for="a-idproof">ID proof photo (optional)</label>
-              <input id="a-idproof" type="file" accept="image/*,application/pdf">
-              <div id="a-idproof-info" class="small muted"></div></div>
-          </div>
-        </div>
-      </fieldset>
-      <fieldset><legend>Course</legend>
+    body: html`<form id="adm-form" class="adm-short" novalidate>
+      <p class="muted small">${intro}</p>
+      <div class="secn">1 · Course and teacher</div>
+      <div class="grid3">
+        <div class="field"><label for="a-course">Course *</label><select id="a-course" name="course">${raw(options(COURSES, COURSE_NEXT, 'Select'))}</select>
+          ${raw(direct ? '<div class="hint">The evaluation class can change it.</div>' : renew && renew.next_level ? `<div class="hint">Teacher's recommendation: ${esc(renew.next_level)}</div>` : '')}</div>
+        <div class="field"><span class="label">Class *</span><div class="seg" role="radiogroup" aria-label="Class type">
+          ${raw(MODE_SEG.map(([k, l]) => `<label><input type="radio" name="class_mode" value="${k}" ${k === mode0 ? 'checked' : ''}><span>${l}</span></label>`).join(''))}</div></div>
+        <div class="field"><label for="a-teacher">Teacher *</label><select id="a-teacher" name="teacher_id">${raw(teacherOptions(teacher0, { mode: mode0 }))}</select></div>
+      </div>
+      <div id="a-sugg"></div>
+
+      <div class="secn">2 · When</div>
+      <div class="field"><div class="chips" role="group" aria-label="Days">
+        ${raw(DAYS.map((d, i) => `<label class="chip"><input type="checkbox" name="d${i}" ${daysDefault.includes(i) ? 'checked' : ''}><span>${d}</span></label>`).join(''))}
+      </div></div>
+      <div class="grid3">
+        <div class="field"><label for="a-time">Time (IST) *</label><input id="a-time" name="slot_time" type="time" value="${time0}"><div class="hint" id="a-fam">${familyLabel(time0, s.family_tz) ? '= ' + familyLabel(time0, s.family_tz) : ''}</div></div>
+        <div class="field"><label for="a-start">Start *</label><input id="a-start" name="start_date" type="date" value="${startDefault}"></div>
+        <div class="field"><label for="a-classes">Classes *</label><input id="a-classes" name="total_classes" type="number" min="1" max="1000" inputmode="numeric" value="${classes0}"></div>
+      </div>
+      <div class="end" id="a-end" aria-live="polite"></div>
+      <div id="a-slot"></div>
+
+      <div class="secn">3 · Fee</div>
+      <div class="fee-line"><span id="a-suggest"></span><b id="a-fee-big"></b></div>
+      <div class="row wrap-gap">
+        <label class="check" id="a-we-f"><input type="checkbox" name="weekend" id="a-we"> Weekend special 1:1 (₹${fc.rate_weekend} per class)</label>
+        <label class="check" id="a-out-f"><input type="checkbox" name="outside" id="a-out"> Outside 9 AM–9 PM (+₹${fc.outside_extra} per class)</label>
+      </div>
+      <details class="more" id="a-price"><summary>Change price <span class="muted small">(discount or special price, with a reason)</span></summary>
         <div class="grid3">
-          <div class="field"><label for="a-course">Course *</label><select id="a-course" name="course">${raw(options(COURSES, COURSE_NEXT, 'Select'))}</select>
-            <div class="hint">${renew ? (renew.next_level ? `Teacher's recommendation: ${renew.next_level}` : 'No end-of-course report yet') : direct ? 'Direct admission: the evaluation class can change it.' : `Demo recommended: ${s.recommended_course}`}</div></div>
-          <div class="field"><label for="a-mode">Class mode *</label><select id="a-mode" name="class_mode">${raw(options(MODES, mode0))}</select></div>
-          <div class="field"><label for="a-teacher">Teaching teacher *</label><select id="a-teacher" name="teacher_id">${raw(teacherOptions(teacher0, { mode: mode0 }))}</select>
-            <div class="hint">${renew ? 'The same teacher is filled in; you can change it.' : s.plan_teacher_id ? 'From the planned group.' : 'Can differ from the demo teacher.'}</div></div>
+          <div class="field"><label for="a-ptype">Price</label><select id="a-ptype" name="price_type">${raw(options([['standard', 'Fee card'], ['discount', 'Discount'], ['special', 'Special price']], 'standard'))}</select></div>
+          <div class="field hidden" id="a-disc-f"><label for="a-disc">Discount</label><div class="row nowrap"><input id="a-disc" name="discount_value" type="number" min="1" step="1" inputmode="numeric"><select id="a-dkind" name="discount_kind" aria-label="Discount type">${raw(options([['percent', '%'], ['amount', '₹ off']], 'percent'))}</select></div></div>
+          <div class="field hidden" id="a-reason-f"><label for="a-reason">Reason *</label><input id="a-reason" name="price_reason" maxlength="300" placeholder="e.g. Sibling joining"></div>
         </div>
-        <div id="a-sugg"></div>
+        <div class="field hidden" id="a-fee-f"><label for="a-fee">Special total (₹) *</label><div class="money"><span aria-hidden="true">₹</span><input id="a-fee" name="total_fee" type="number" min="0" step="1" inputmode="numeric"></div></div>
+      </details>
+
+      <div class="secn">4 · ${renew ? 'Payment' : 'First payment'}</div>
+      <div class="seg" role="radiogroup" aria-label="First payment">
+        <label><input type="radio" name="Advance_status" value="Paid" ${renew ? '' : 'checked'}><span>Paid now</span></label>
+        <label><input type="radio" name="Advance_status" value="Pending" ${renew ? 'checked' : ''}><span>Not paid yet</span></label>
+      </div>
+      <div class="grid3">
+        <div class="field"><label for="Advance-amt" id="a-adv-l">Paid now (₹) *</label><div class="money"><span aria-hidden="true">₹</span><input id="Advance-amt" name="Advance_amount" type="number" min="0" step="1" inputmode="numeric"></div></div>
+        <div class="field"><label for="Advance-date" id="a-adv-dl">Received on *</label><input id="Advance-date" name="Advance_date" type="date" value="${renew && startDefault > t ? addDays(startDefault, -2) : t}"></div>
+        <div class="field paid-only"><label for="a-method">How *</label><select id="a-method" name="Advance_method">${raw(options(METHODS.map(m => [m, METHOD_LABEL[m] || m]), 'UPI'))}</select></div>
+      </div>
+      <div class="field paid-only"><label for="Advance-ref">Reference</label><input id="Advance-ref" name="Advance_reference" maxlength="100" placeholder="UPI / transaction ID"></div>
+      <div class="balance" id="a-bal"><span id="a-bal-t"></span> <label for="Final-date">due</label> <input id="Final-date" name="Final_date" type="date" value="${addDays(renew ? startDefault : t, 14)}"></div>
+
+      <details class="more"><summary>More options <span class="muted small">(student ID and photo, class held on, study material, notes, booking)</span></summary>
+        <fieldset ${raw(renew ? 'class="hidden" disabled' : '')}><legend>Student identity</legend>
+          <div class="ident">
+            <div><label class="avatar" for="a-photo" id="a-avatar"><span>Student photo<br>(optional)</span></label>
+              <input id="a-photo" class="sr-only" type="file" accept="image/*"><div class="small muted center">Tap to add</div></div>
+            <div>
+              <div class="field"><label for="a-code">Student ID${s.student_id ? ' *' : ''}</label><input id="a-code" name="student_code" maxlength="30" value="${s.student_code}" placeholder="${s.student_id ? '' : 'Leave blank to generate'}"><div class="hint">${s.student_id ? 'Generated; you can type your own.' : 'Generated when you save, or type your own.'}</div></div>
+              <div class="field"><label for="a-idproof">ID proof photo (optional)</label><input id="a-idproof" type="file" accept="image/*,application/pdf"><div id="a-idproof-info" class="small muted"></div></div>
+            </div>
+          </div>
+        </fieldset>
         <div class="grid3">
           <div class="field"><label for="a-plat">Class held on *</label><select id="a-plat" name="platform">${raw(options(PLATFORMS, platform0.base))}</select></div>
           <div class="field ${platform0.base === 'Other' ? '' : 'hidden'}" id="a-plat-o-f"><label for="a-plat-o">App name *</label><input id="a-plat-o" name="platform_other" maxlength="40" value="${platform0.other}" placeholder="e.g. Zoom"></div>
         </div>
-      </fieldset>
-      <fieldset><legend>Preferred time slot &amp; dates</legend>
-        <div class="field"><span class="label">Days *</span><div class="chips" role="group" aria-label="Preferred days">
-          ${raw(DAYS.map((d, i) => `<label class="chip"><input type="checkbox" name="d${i}" ${daysDefault.includes(i) ? 'checked' : ''}><span>${d}</span></label>`).join(''))}
-        </div></div>
-        <div class="grid3">
-          <div class="field"><label for="a-time">Time (IST) *</label><input id="a-time" name="slot_time" type="time" value="${time0}"><div class="hint" id="a-fam">${familyLabel(time0, s.family_tz) ? '= ' + familyLabel(time0, s.family_tz) : ''}</div></div>
-          <div class="field"><label for="a-start">Start date *</label><input id="a-start" name="start_date" type="date" value="${startDefault}"></div>
-          <div class="field"><label for="a-classes">Total classes *</label><input id="a-classes" name="total_classes" type="number" min="1" max="1000" inputmode="numeric" value="${renew ? renew.total_classes : 30}"></div>
-        </div>
-        <div class="end" id="a-end" aria-live="polite"></div>
-        <div id="a-slot"></div>
-      </fieldset>
-      <fieldset><legend>Course fee</legend>
-        <div class="grid2">
-          <div class="field"><label for="a-rate">Rate card</label><select id="a-rate" name="rate">${raw(options(RATES.map(r => [r[0], r[1]]), '250'))}</select></div>
-          <div class="field"><label class="check top-gap"><input type="checkbox" name="outside" id="a-out"> Outside 9 AM–9 PM (+₹50 per class, 1:1 only)</label></div>
-        </div>
-        <div class="grid3">
-          <div class="field"><label for="a-ptype">Price</label><select id="a-ptype" name="price_type">${raw(options([['standard', 'Standard (rate card)'], ['discount', 'Discount'], ['special', 'Special price']], 'standard'))}</select></div>
-          <div class="field hidden" id="a-disc-f"><label for="a-disc">Discount</label><div class="row nowrap"><input id="a-disc" name="discount_value" type="number" min="1" step="1" inputmode="numeric"><select id="a-dkind" name="discount_kind" aria-label="Discount type">${raw(options([['percent', '%'], ['amount', '₹ off']], 'percent'))}</select></div></div>
-          <div class="field hidden" id="a-reason-f"><label for="a-reason">Reason *</label><input id="a-reason" name="price_reason" maxlength="300" placeholder="e.g. Sibling joining"></div>
-        </div>
-        <div class="calc"><span id="a-suggest"></span><button class="btn small" type="button" id="a-use">Use this fee</button></div>
-        <div class="field"><label for="a-fee">Total course fee (₹) *</label><div class="money"><span aria-hidden="true">₹</span><input id="a-fee" name="total_fee" type="number" min="0" step="1" inputmode="numeric"></div></div>
-      </fieldset>
-      <fieldset><legend>Payments</legend>
-        <div class="pays">${raw(renew ? payCard('Advance', { status: 'Pending', date: startDefault > t ? addDays(startDefault, -2) : t }) + payCard('Final', { status: 'Pending', date: addDays(startDefault, 30) })
-          : payCard('Advance', { status: 'Paid', date: t, method: 'UPI' }) + payCard('Final', { status: 'Pending', date: addDays(t, 30) }))}</div>
-        <div class="sum" id="a-sum"></div>
-      </fieldset>
-      <fieldset ${raw(renew ? 'class="hidden" disabled' : '')}><legend>Study material</legend>
-        <label class="check"><input type="checkbox" name="send_material" id="a-mat"> Send study material</label>
-        <div class="field hidden" id="a-mat-f"><label for="a-addr">Postal address *</label><textarea id="a-addr" name="material_address" rows="2" maxlength="300" placeholder="House, street, city, PIN / postcode, country">${s.address}</textarea>
-          <div class="hint">It goes on the "Study material to send" list and the Manager is notified (and emailed, if email is on).</div></div>
-      </fieldset>
-      <fieldset><legend>Classes</legend>
-        <label class="check"><input type="checkbox" name="auto_schedule" id="a-auto" checked> <span id="a-auto-l">${direct ? 'Book the first (evaluation) class now' : 'Schedule all classes now'}</span></label>
-        <p class="small muted">${direct ? 'Direct admission: only the first class is booked. After it, the teacher records the level and classes needed; then schedule the rest.' : 'Uses the days, time and start date above, with the usual clash checks. Untick to schedule later.'}</p>
-      </fieldset>
-      <div class="field"><label for="a-notes">Notes</label><textarea id="a-notes" name="notes" maxlength="2000"></textarea></div>
+        ${raw(renew ? '' : `<label class="check"><input type="checkbox" name="send_material" id="a-mat"> Send study material</label>
+        <div class="field hidden" id="a-mat-f"><label for="a-addr">Postal address *</label><textarea id="a-addr" name="material_address" rows="2" maxlength="300" placeholder="House, street, city, PIN / postcode, country">${esc(s.address || '')}</textarea>
+          <div class="hint">It goes on the "Study material to send" list and the Manager is notified.</div></div>`)}
+        <label class="check"><input type="checkbox" name="auto_schedule" id="a-auto" ${renew ? '' : 'checked'}> ${direct ? 'Book the first (evaluation) class when I save' : 'Book the classes when I save'}</label>
+        <div class="field"><label for="a-notes">Notes</label><textarea id="a-notes" name="notes" maxlength="2000"></textarea></div>
+      </details>
     </form>`,
-    foot: `<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="adm-form">${renew ? 'Save renewal' : 'Save admission'}</button>`,
+    foot: `<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="adm-form" id="a-save">${renew ? 'Save renewal' : 'Save admission'}</button>`,
     onMount: (d, close) => {
       const form = d.querySelector('#adm-form');
       const $ = sel => form.querySelector(sel);
       const files = { student_photo: null, id_proof: null };
+      const mode = () => form.querySelector('[name=class_mode]:checked')?.value || '1:1';
 
       // --- photos (uploaded after the admission is saved)
       $('#a-photo').addEventListener('change', async ev => {
@@ -180,7 +165,7 @@ export function openAdmission(s, after, { renew = null } = {}) {
         files.id_proof = p; $('#a-idproof-info').textContent = `${p.name} · ${Math.max(1, Math.round(p.blob.size / 1024))} KB · uploads when you save`;
       });
 
-      // --- slot, end date, teacher clash warning
+      // --- days, end date, teacher clash warning
       const slotDays = () => DAYS.map((_, i) => ($(`[name=d${i}]`).checked ? i : -1)).filter(i => i >= 0);
       const endDate = () => {
         const days = slotDays(); const n = Number($('#a-classes').value) || 0; const start = $('#a-start').value;
@@ -194,8 +179,9 @@ export function openAdmission(s, after, { renew = null } = {}) {
       };
       const drawEnd = () => {
         const e = endDate(); const days = slotDays(); const n = Number($('#a-classes').value) || 0;
-        $('#a-end').innerHTML = e ? `End date (automatic): <strong>${esc(fmtDate(e))}</strong><span class="muted small">· ${n} classes · ${days.length} per week · about ${Math.ceil(n / days.length)} weeks</span>`
-          : '<span class="muted">Choose days, a start date and total classes to see the end date.</span>';
+        $('#a-end').innerHTML = e ? `Ends <strong>${esc(fmtDate(e))}</strong> <span class="muted small">· ${n} classes · ${days.length} a week · about ${Math.ceil(n / days.length)} weeks (holidays add days)</span>`
+          : '<span class="muted">Choose days, a start date and the number of classes to see the end date.</span>';
+        d.querySelector('#a-save').textContent = renew ? 'Save renewal' : $('#a-auto').checked ? (direct ? 'Save admission and book the first class' : `Save admission and book ${n || ''} classes`) : 'Save admission';
       };
       let slotSeq = 0; let slotTimer;
       const checkSlot = () => {
@@ -205,128 +191,132 @@ export function openAdmission(s, after, { renew = null } = {}) {
           if (!$('#a-teacher').value || !days.length || !$('#a-time').value || !$('#a-start').value || !$('#a-classes').value) { box.innerHTML = ''; return; }
           const my = ++slotSeq;
           try {
-            const r = await api('POST', '/api/admissions/slot-check', { enrollment_id: renew ? renew.id : undefined, teacher_id: $('#a-teacher').value, class_mode: $('#a-mode').value,
+            const r = await api('POST', '/api/admissions/slot-check', { enrollment_id: renew ? renew.id : undefined, teacher_id: $('#a-teacher').value, class_mode: mode(),
               slot_days: days, slot_time: $('#a-time').value, start_date: $('#a-start').value, total_classes: $('#a-classes').value });
             if (my !== slotSeq) return;
             box.innerHTML = r.warnings.length
-              ? `<div class="notice warn" role="alert"><strong>${esc(r.teacher)}'s slot is already booked:</strong><ul>${r.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>You can still save, or choose another time, day or teacher.</div>`
-              : `<p class="small ok-line">✓ ${esc(r.teacher)} is free at this slot${r.info.length ? ' · ' + esc(r.info.join(' · ')) : ''}.</p>`;
+              ? `<div class="notice warn" role="alert"><strong>${esc(r.teacher)}'s slot is already booked:</strong><ul>${r.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>Pick another time, day or teacher, or save and fix the clashing class afterwards.</div>`
+              : `<p class="small ok-line">✓ ${esc(r.teacher)} is free at this time${r.info.length ? ' · ' + esc(r.info.join(' · ')) : ''}.</p>`;
           } catch { if (my === slotSeq) box.innerHTML = ''; }
         }, 250);
       };
-      ['#a-time', '#a-start', '#a-classes'].forEach(sel => $(sel).addEventListener('input', () => { drawEnd(); checkSlot(); suggest(); }));
-      form.querySelectorAll('.chip input').forEach(x => x.addEventListener('change', () => { drawEnd(); checkSlot(); }));
-      $('#a-teacher').addEventListener('change', checkSlot);
 
-      // --- fee
-      const rateCard = () => {
-        const n = Number($('#a-classes').value) || 0; const rate = Number($('#a-rate').value);
-        const surcharge = $('#a-out').checked && rate !== 150 ? 50 : 0;
-        return { n, per: rate + surcharge, fee: n * (rate + surcharge) };
+      // --- fee from the fee card
+      const outsideHours = tm => !!tm && (tm < '09:00' || tm >= '21:00');
+      const perClass = () => {
+        const m = mode();
+        if (m === '3:1') return fc.rate_batch3;
+        if (m === '10:1') return fc.rate_batch10;
+        if ($('#a-we').checked) return fc.rate_weekend;
+        return fc.rate_1to1 + ($('#a-out').checked ? fc.outside_extra : 0);
       };
-      const suggest = () => {
-        const { n, per, fee } = rateCard(); const type = $('#a-ptype').value;
-        $('#a-disc-f').classList.toggle('hidden', type !== 'discount'); $('#a-reason-f').classList.toggle('hidden', type === 'standard');
-        $('#a-use').classList.toggle('hidden', type === 'special');
-        let out = fee; let words = `${n} classes × ${esc(inr(per))} = <b>${esc(inr(fee))}</b>`;
+      const cardFee = () => (Number($('#a-classes').value) || 0) * perClass();
+      const fee = () => {
+        const type = $('#a-ptype').value; const base = cardFee();
+        if (type === 'special') return Number($('#a-fee').value || 0);
         if (type === 'discount') {
           const dv = Number($('#a-disc').value) || 0; const pct = $('#a-dkind').value === 'percent';
-          out = Math.max(0, pct ? Math.round(fee * (100 - dv) / 100) : fee - dv);
-          words = `Rate card ${esc(inr(fee))} − ${pct ? dv + '%' : esc(inr(dv))} = <b>${esc(inr(out))}</b>`;
-        } else if (type === 'special') words = `Rate card ${esc(inr(fee))} · type the special total below`;
-        $('#a-suggest').innerHTML = words;
-        return out;
+          return Math.max(0, pct ? Math.round(base * (100 - dv) / 100) : base - dv);
+        }
+        return base;
       };
-      ['#a-ptype', '#a-disc', '#a-dkind'].forEach(x => $(x).addEventListener('input', () => { const f = suggest(); if ($('#a-ptype').value === 'discount') { $('#a-fee').value = f; drawSum(); } }));
-      $('#a-plat').addEventListener('change', () => $('#a-plat-o-f').classList.toggle('hidden', $('#a-plat').value !== 'Other'));
-      $('#a-mat')?.addEventListener('change', () => $('#a-mat-f').classList.toggle('hidden', !$('#a-mat').checked));
-      const syncMode = () => {
-        const mode = $('#a-mode').value;
-        const cur = $('#a-teacher').value;
-        $('#a-teacher').innerHTML = teacherOptions(cur, { mode });
-        if (isGroupMode(mode)) $('#a-rate').value = '150';
-        else if ($('#a-rate').value === '150') $('#a-rate').value = '250';
-        suggest(); checkSlot();
+      let advTouched = false;
+      const drawFee = () => {
+        const m = mode(); const n = Number($('#a-classes').value) || 0; const type = $('#a-ptype').value;
+        $('#a-we-f').classList.toggle('hidden', m !== '1:1'); $('#a-out-f').classList.toggle('hidden', m !== '1:1' || $('#a-we').checked);
+        $('#a-disc-f').classList.toggle('hidden', type !== 'discount'); $('#a-reason-f').classList.toggle('hidden', type === 'standard'); $('#a-fee-f').classList.toggle('hidden', type !== 'special');
+        const word = m === '1:1' && $('#a-we').checked ? 'weekend special 1:1' : PRICE_WORD[m] + (m === '1:1' && $('#a-out').checked ? ', outside 9 AM–9 PM' : '');
+        let text = `${n} classes × ${inr(perClass())} (${word})`;
+        if (type === 'discount') text += ` = ${inr(cardFee())}, less ${$('#a-dkind').value === 'percent' ? ($('#a-disc').value || 0) + '%' : inr($('#a-disc').value)}`;
+        if (type === 'special') text = `Fee card ${inr(cardFee())} · special price`;
+        $('#a-suggest').textContent = text; $('#a-fee-big').textContent = inr(fee());
+        if (type !== 'special') $('#a-fee').value = fee();
+        drawBal();
       };
-      $('#a-mode').addEventListener('change', syncMode);
+      // --- first payment and balance
+      const paid = () => form.querySelector('[name=Advance_status]:checked').value === 'Paid';
+      const drawBal = () => {
+        const f = fee();
+        if (!advTouched) $('#Advance-amt').value = renew ? f : Math.round(f / 2);
+        const bal = f - Number($('#Advance-amt').value || 0);
+        $('#a-bal-t').innerHTML = bal > 0 ? `Balance <b>${esc(inr(bal))}</b>` : bal === 0 ? '<span class="ok-line">✓ Paid in full</span>' : `<span class="bad-line">${esc(inr(-bal))} more than the fee</span>`;
+        $('#a-bal').classList.toggle('none', bal <= 0);
+        $('#Final-date').disabled = bal <= 0;
+      };
+      const syncPaid = () => {
+        const p = paid();
+        form.querySelectorAll('.paid-only').forEach(el => { el.classList.toggle('hidden', !p); el.querySelectorAll('input, select').forEach(x => { x.disabled = !p; }); });
+        $('#a-adv-l').textContent = p ? 'Paid now (₹) *' : 'First payment (₹) *';
+        $('#a-adv-dl').textContent = p ? 'Received on *' : 'Due on *';
+        if (p) $('#Advance-date').value = t;
+      };
+      form.querySelectorAll('[name=Advance_status]').forEach(r => r.addEventListener('change', syncPaid));
+      $('#Advance-amt').addEventListener('input', () => { advTouched = true; drawBal(); });
 
-      // --- suggested teachers for the chosen days, time, mode and course
+      // --- suggested teachers for the chosen days, time, class type and course
       let sugTimer;
       const drawSuggest = () => {
         clearTimeout(sugTimer);
-        sugTimer = setTimeout(() => suggestTeachers($('#a-sugg'), { days: slotDays().join(','), time: $('#a-time').value, format: $('#a-mode').value, course: $('#a-course').value },
-          { selected: $('#a-teacher').value, onUse: t => { $('#a-teacher').value = t.id; $('#a-teacher').dispatchEvent(new Event('change')); } }), 300);
+        sugTimer = setTimeout(() => suggestTeachers($('#a-sugg'), { days: slotDays().join(','), time: $('#a-time').value, format: mode(), course: $('#a-course').value },
+          { selected: $('#a-teacher').value, onUse: tt => { $('#a-teacher').value = tt.id; $('#a-teacher').dispatchEvent(new Event('change')); } }), 300);
       };
-      ['#a-time', '#a-mode', '#a-course', '#a-teacher'].forEach(x => $(x).addEventListener('change', drawSuggest));
-      $('#a-time').addEventListener('input', () => { const f = familyLabel($('#a-time').value, s.family_tz); $('#a-fam').textContent = f ? '= ' + f : ''; drawSuggest(); });
-      form.querySelectorAll('.chip input').forEach(x => x.addEventListener('change', drawSuggest));
-      if (mode0 !== '1:1') syncMode();
-      drawSuggest();
-      ['#a-rate', '#a-out'].forEach(x => $(x).addEventListener('input', suggest));
-      $('#a-use').addEventListener('click', () => { $('#a-fee').value = suggest(); drawSum(); });
-
-      // --- payments
-      const status = st => form.querySelector(`[name=${st}_status]:checked`)?.value;
-      const syncCard = st => {
-        const card = form.querySelector(`[data-pay-card=${st}]`); const paid = status(st) === 'Paid';
-        card.querySelector('.pay-h .st').innerHTML = pill(paid ? 'Paid' : 'Pending', paid ? 'green' : 'amber').__raw;
-        card.querySelector('[data-date-label]').textContent = paid ? 'Received on *' : 'Due on *';
-        card.querySelector('.paid-only').classList.toggle('hidden', !paid);
-        card.querySelector('.pending-only').classList.toggle('hidden', paid);
-        card.classList.toggle('is-paid', paid);
-      };
-      const drawSum = () => {
-        const fee = Number($('#a-fee').value || 0); const adv = Number($('#Advance-amt').value || 0); const fin = Number($('#Final-amt').value || 0);
-        const box = d.querySelector('#a-sum'); const ok = fee > 0 && adv + fin === fee; const diff = fee - adv - fin;
-        const pct = fee ? Math.min(100, Math.round((adv / fee) * 100)) : 0;
-        box.className = 'sum ' + (ok ? 'good' : fee ? 'bad' : '');
-        box.innerHTML = `<div class="sum-line">Total ${esc(inr(fee))} = Advance ${esc(inr(adv))} + Final ${esc(inr(fin))}
-          <span class="sum-state">${ok ? '✓ Adds up' : fee ? `${esc(inr(Math.abs(diff)))} ${diff > 0 ? 'still to assign' : 'too much'}` : 'Enter the total course fee'}</span></div>
-          <div class="bar" aria-hidden="true"><span class="a"></span><span class="f"></span></div>`;
-        // Widths set through the DOM (the Content-Security-Policy blocks inline style attributes).
-        box.querySelector('.bar .a').style.width = pct + '%'; box.querySelector('.bar .f').style.width = (100 - pct) + '%';
-      };
-      ['Advance', 'Final'].forEach(st => form.querySelectorAll(`[name=${st}_status]`).forEach(r => r.addEventListener('change', () => {
-        syncCard(st);
-        if (status(st) === 'Paid') form.querySelector(`#${st}-date`).value = t;
-      })));
-      ['#a-fee', '#Advance-amt', '#Final-amt'].forEach(x => form.querySelector(x).addEventListener('input', drawSum));
-      d.querySelector('#a-balance').addEventListener('click', () => {
-        $('#Final-amt').value = Math.max(0, Number($('#a-fee').value || 0) - Number($('#Advance-amt').value || 0)); drawSum();
+      const syncMode = () => { const cur = $('#a-teacher').value; $('#a-teacher').innerHTML = teacherOptions(cur, { mode: mode() }); drawFee(); checkSlot(); drawSuggest(); };
+      form.querySelectorAll('[name=class_mode]').forEach(r => r.addEventListener('change', syncMode));
+      $('#a-time').addEventListener('input', () => {
+        const f = familyLabel($('#a-time').value, s.family_tz); $('#a-fam').textContent = f ? '= ' + f : '';
+        $('#a-out').checked = outsideHours($('#a-time').value); drawFee(); checkSlot(); drawSuggest();
       });
-      syncCard('Advance'); syncCard('Final'); suggest(); drawEnd(); drawSum(); checkSlot();
+      ['#a-start', '#a-classes'].forEach(sel => $(sel).addEventListener('input', () => { drawEnd(); checkSlot(); drawFee(); }));
+      form.querySelectorAll('.chip input').forEach(x => x.addEventListener('change', () => {
+        const ds = slotDays(); $('#a-we').checked = ds.length > 0 && ds.every(x2 => x2 === 0 || x2 === 6);
+        drawEnd(); checkSlot(); drawSuggest(); drawFee();
+      }));
+      $('#a-teacher').addEventListener('change', () => { checkSlot(); drawSuggest(); });
+      $('#a-course').addEventListener('change', drawSuggest);
+      ['#a-we', '#a-out', '#a-ptype', '#a-disc', '#a-dkind', '#a-fee'].forEach(x => $(x).addEventListener('input', drawFee));
+      $('#a-plat').addEventListener('change', () => $('#a-plat-o-f').classList.toggle('hidden', $('#a-plat').value !== 'Other'));
+      $('#a-mat')?.addEventListener('change', () => $('#a-mat-f').classList.toggle('hidden', !$('#a-mat').checked));
+      $('#a-auto').addEventListener('change', drawEnd);
+
+      $('#a-out').checked = mode0 === '1:1' && outsideHours(time0);
+      $('#a-we').checked = daysDefault.length > 0 && daysDefault.every(x => x === 0 || x === 6);
+      syncPaid(); drawFee(); drawEnd(); checkSlot(); drawSuggest();
 
       onSubmit(form, async v => {
-        const missing = [...(renew || direct ? [] : [['student_code', 'Student ID']]), ['course', 'Course'], ['teacher_id', 'Teaching teacher'], ['slot_time', 'Time (IST)'], ['start_date', 'Start date'], ['total_classes', 'Total classes'], ['total_fee', 'Total course fee'], ['Advance_amount', 'Advance amount'], ['Final_amount', 'Final amount']]
+        const openMore = () => form.querySelectorAll('details.more').forEach(x => { if (!x.id) x.open = true; });
+        const missing = [['course', 'Course'], ['teacher_id', 'Teacher'], ['slot_time', 'Time (IST)'], ['start_date', 'Start'], ['total_classes', 'Classes'], ['Advance_amount', paid() ? 'Paid now' : 'First payment'], ['Advance_date', 'Date']]
           .filter(([k]) => v[k] === '' || v[k] === undefined).map(([, l]) => l);
         if (!slotDays().length) missing.push('Days');
-        for (const st of ['Advance', 'Final']) if (v[st + '_status'] === 'Paid' && !v[st + '_method']) missing.push(`${st} method`);
-        if (v.platform === 'Other' && !v.platform_other) missing.push('App name');
-        if (v.price_type !== 'standard' && !v.price_reason) missing.push('Reason for the price');
+        if (paid() && !v.Advance_method) missing.push('How it was paid');
+        if (v.price_type !== 'standard' && !v.price_reason) { missing.push('Reason for the price'); $('#a-price').open = true; }
         if (v.price_type === 'discount' && !v.discount_value) missing.push('Discount');
-        if (v.send_material && !String(v.material_address || '').trim()) missing.push('Postal address');
+        if (v.price_type === 'special' && !v.total_fee) missing.push('Special total');
+        if (!renew && s.student_id && !v.student_code) { missing.push('Student ID'); openMore(); }
+        if (v.platform === 'Other' && !v.platform_other) { missing.push('App name'); openMore(); }
+        if (v.send_material && !String(v.material_address || '').trim()) { missing.push('Postal address'); openMore(); }
         if (missing.length) throw new Error('Please fill in: ' + missing.join(', '));
-        const fee = Number(v.total_fee), adv = Number(v.Advance_amount), fin = Number(v.Final_amount);
-        if (adv + fin !== fee) {
-          const diff = Math.abs(fee - adv - fin);
-          throw new Error(`Advance ${inr(adv)} + Final ${inr(fin)} = ${inr(adv + fin)}, which is ${inr(diff)} ${adv + fin < fee ? 'less' : 'more'} than the Total Course Fee of ${inr(fee)}. Adjust the amounts so they add up exactly.`);
-        }
-        const opts = { platform: v.platform, platform_other: v.platform_other, price_type: v.price_type, rate_card_fee: rateCard().fee,
+        const total = fee(); const adv = Number(v.Advance_amount); const bal = total - adv;
+        if (!(total > 0)) throw new Error('The course fee is ₹0. Check the classes and the price.');
+        if (bal < 0) throw new Error(`${inr(adv)} is more than the course fee of ${inr(total)}.`);
+        if (paid() && !(adv > 0)) throw new Error('Enter the amount paid now, or choose Not paid yet.');
+        if (bal > 0 && !v.Final_date) throw new Error('Choose when the balance is due.');
+        const opts = { platform: v.platform, platform_other: v.platform_other, price_type: v.price_type, rate_card_fee: cardFee(),
           discount_kind: v.discount_kind, discount_value: v.discount_value, price_reason: v.price_reason };
-        const pay = st => ({ amount: v[st + '_amount'], status: v[st + '_status'], date: v[st + '_date'], method: v[st + '_status'] === 'Paid' ? (v[st + '_method'] || null) : null, reference: v[st + '_status'] === 'Paid' ? v[st + '_reference'] : '' });
+        const advance = { amount: adv, status: paid() ? 'Paid' : 'Pending', date: v.Advance_date, method: paid() ? v.Advance_method : null, reference: paid() ? v.Advance_reference : '' };
+        const final = { amount: bal, status: 'Pending', date: bal > 0 ? v.Final_date : v.Advance_date, method: null, reference: '' };
         if (renew) {
           await api('POST', `/api/enrollments/${renew.id}/renew`, {
-            course: v.course, class_mode: v.class_mode, teacher_id: v.teacher_id, start_date: v.start_date, slot_days: slotDays(), slot_time: v.slot_time,
-            total_classes: v.total_classes, total_fee: v.total_fee, notes: v.notes, advance: pay('Advance'), final: pay('Final'), idempotency_key: key, ...opts,
+            course: v.course, class_mode: mode(), teacher_id: v.teacher_id, start_date: v.start_date, slot_days: slotDays(), slot_time: v.slot_time,
+            total_classes: v.total_classes, total_fee: total, notes: v.notes, advance, final, idempotency_key: key, ...opts,
           });
           close(); toast('Renewal saved: the next course is Upcoming'); after && after();
           return;
         }
         const saved = await api('POST', '/api/admissions', {
           ...(s.student_id ? { student_id: s.student_id } : { candidate_id: s.candidate_id }), student_code: v.student_code,
-          course: v.course, class_mode: v.class_mode, teacher_id: v.teacher_id, start_date: v.start_date,
+          course: v.course, class_mode: mode(), teacher_id: v.teacher_id, start_date: v.start_date,
           slot_days: slotDays(), slot_time: v.slot_time, ...opts, send_material: Boolean(v.send_material), material_address: v.material_address,
-          total_classes: v.total_classes, total_fee: v.total_fee, notes: v.notes, advance: pay('Advance'), final: pay('Final'), idempotency_key: key,
+          total_classes: v.total_classes, total_fee: total, notes: v.notes, advance, final, idempotency_key: key,
         });
         // Photos after the admission is saved; a failed photo does not undo the admission.
         for (const [kind, p] of Object.entries(files)) {
@@ -335,12 +325,12 @@ export function openAdmission(s, after, { renew = null } = {}) {
           catch (e) { toast(`${kind === 'id_proof' ? 'ID proof' : 'Photo'} not uploaded: ${e.message}. Add it from the student profile.`, 'error'); }
         }
         close();
-        toast(saved.meet_link ? 'Admission saved. The Google Meet class link is on the student page.' : 'Admission saved: enrollment and payments created');
+        toast(`${s.student_name.split(' ')[0]} admitted${saved.meet_link ? ' · Google Meet class link made' : ''}${paid() && adv ? ` · ${inr(adv)} received` : ''}${bal > 0 ? ` · ${inr(bal)} due ${fmtDate(final.date)}` : ''}`);
         if (saved.meet_error && saved.platform === 'Google Meet') toast(`No class link yet: ${saved.meet_error}`, 'error');
         const plan = { days: slotDays(), time: v.slot_time, count: direct ? 1 : Number(v.total_classes) };
         const booked = v.auto_schedule ? await autoSchedule(saved, plan) : true;
         after && after(saved);
-        // Something to look at (a clash or a warning): open the Schedule form, filled in, once the student page is showing.
+        // A clash or a warning: open the Schedule form, filled in, once the student page is showing.
         if (!booked) setTimeout(async () => {
           const { scheduleForm } = await import('./classes.js');
           scheduleForm({ ...saved, slot_days: plan.days.join(','), slot_time: plan.time }, () => window.dispatchEvent(new Event('nm:rerender')));
@@ -539,13 +529,7 @@ function followCell(x) {
   parts.push(`<span class="sub">${x.reminders ? `Reminded ${x.reminders}× · last ${esc(fmtStamp(x.last_reminder_at))}` : 'Not reminded yet'}</span>`);
   return parts.join('');
 }
-/** The parent's WhatsApp number in international form (Indian 10-digit numbers get 91 in front). */
-export function waNumber(phone) {
-  let d = String(phone || '').replace(/\D/g, '').replace(/^00/, '');
-  if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
-  if (d.length === 10) d = '91' + d;
-  return d;
-}
+export { waNumber };
 export function reminderText(x, s, today) {
   const tpl = (s && s.template) || '';
   const fill = {

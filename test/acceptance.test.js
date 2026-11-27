@@ -356,13 +356,11 @@ test('Deactivating a teacher requires confirmation when work is assigned and blo
 
 test('PT-03: candidate details follow the age rules; first/last name; confirmed timing', async () => {
   const base = { first_name: 'Meera', last_name: 'Pillai', phone: '+971 50 555 0199', location: 'Dubai' };
-  // Age is required; under 18 needs parent name + relationship
+  // Age is required; under 18 needs the parent's name (the relationship is optional)
   let r = await S.post('/api/candidates', { ...base, idempotency_key: 'pt03-1' });
   assert.equal(r.status, 400); assert.equal(r.data.field, 'Age');
   r = await S.post('/api/candidates', { ...base, age: 9, idempotency_key: 'pt03-2' });
   assert.equal(r.status, 400); assert.equal(r.data.field, 'Parent name');
-  r = await S.post('/api/candidates', { ...base, age: 9, parent_name: 'Asha', idempotency_key: 'pt03-3' });
-  assert.equal(r.status, 400); assert.equal(r.data.field, 'Relationship');
   r = await S.post('/api/candidates', { ...base, age: 9, parent_name: 'Asha', parent_relationship: 'Aunt', idempotency_key: 'pt03-4' });
   assert.equal(r.status, 400);
   // Phone is always required (the parent's for a child)
@@ -1858,7 +1856,7 @@ test('Round 2: teacher leave with family choice links, holidays, NM Office sync,
       const j = body => ({ ok: true, status: 200, json: async () => body, headers: { get: () => null } });
       if (url.endsWith('/api/ext/v1/version')) return j({ holidays_version: feed.hv, leave_version: feed.lv });
       if (url.includes('/holidays?')) return j({ version: feed.hv, holidays: feed.holidays });
-      if (url.includes('/leave?')) return j({ version: feed.lv, entries: feed.leave });
+      if (url.includes('/leave?')) return j({ version: feed.lv, half_day_split: '12:30', entries: feed.leave });
       return { ok: false, status: 404, json: async () => ({}), headers: { get: () => null } };
     });
     r = await M.post('/api/nm-office/sync', {});
@@ -1868,6 +1866,8 @@ test('Round 2: teacher leave with family choice links, holidays, NM Office sync,
     const st = (await M.get('/api/nm-office')).data;
     assert.ok(st.configured && st.ok && st.unmatched.some(u => u.email === 'nobody@school.in'));
     assert.equal((await M.post('/api/leave', { teacher_id: X, date_from: '2026-12-01' })).status, 400, 'leave comes from NM Office now');
+    assert.equal((await db.get(`SELECT half_split FROM teacher_leave WHERE office_id = 503`)).half_split, '12:30', 'half-day split read from NM Office');
+    assert.equal((await db.get(`SELECT half_split FROM teacher_leave WHERE office_id = 501`)).half_split, null, 'whole day: no split');
     const oc = await db.get(`SELECT * FROM leave_cases WHERE source = 'nm_office' AND office_id = 501`);
     assert.ok(oc && oc.status === 'open');
     r = await M.post('/api/classes/check', { enrollment_id: A.id, scheduled_at: '2026-11-25T19:30' });
@@ -2046,4 +2046,60 @@ test('Round 3: business & GST settings, numbered PDF receipts, Razorpay links + 
     rzp.setFetch((...a) => globalThis.fetch(...a));
     await db.run(`DELETE FROM app_settings WHERE key IN ('business', 'payments_live')`); // later tests see receipts off
   }
+});
+
+test('Round 3b: fee card and Fees & courses message, short Add candidate, delete candidate, paid in full, half-day split', async () => {
+  const L = require('../src/leave');
+  // Half days follow the leave's own split (from NM Office), else 13:00.
+  assert.equal(L.covers({ date_from: '2026-11-02', date_to: '2026-11-02', day_part: 'first_half' }, '2026-11-02T12:45'), true);
+  assert.equal(L.covers({ date_from: '2026-11-02', date_to: '2026-11-02', day_part: 'first_half', half_split: '12:30' }, '2026-11-02T12:45'), false);
+  assert.equal(L.covers({ date_from: '2026-11-02', date_to: '2026-11-02', day_part: 'second_half', half_split: '12:30' }, '2026-11-02T12:45'), true);
+  assert.equal(L.readSplit('25:00'), null); assert.equal(L.readSplit('12:30'), '12:30');
+
+  // Fee card: everyone who talks to families can read it; only the Admin changes it.
+  let r = await S.get('/api/fees');
+  assert.equal(r.status, 200); assert.equal(r.data.card.rate_1to1, 225); assert.equal(r.data.card.rate_batch3, 160); assert.equal(r.data.card.rate_batch10, 80);
+  assert.match(r.data.message, /One to one:\* ₹225 per class · 25 classes: ₹5,625/); assert.match(r.data.message, /save ₹1,625/);
+  assert.match(r.data.message, /1\. Foundation \(Starter\)/); assert.match(r.data.message, /\/stories/);
+  assert.equal((await S.put('/api/settings/fees', { ...r.data.card })).status, 403);
+  assert.equal((await M.put('/api/settings/fees', { ...r.data.card, rate_1to1: 0 })).status, 400);
+  r = await M.put('/api/settings/fees', { ...r.data.card, rate_batch10: 90, message: 'Batch of 10: ₹{rate_batch10} · {package} classes ₹{package_batch10}' });
+  assert.equal(r.status, 200, JSON.stringify(r.data)); assert.equal(r.data.message, 'Batch of 10: ₹90 · 25 classes ₹2,250');
+  assert.equal((await S.get('/api/fees')).data.card.rate_batch10, 90);
+  await db.run(`DELETE FROM app_settings WHERE key = 'fee_card'`);
+
+  // Short Add candidate: one name field, the relationship is optional.
+  r = await S.post('/api/candidates', { student_name: 'Kiran', age: 8, phone: '+971 50 222 3301', parent_name: 'Ramesh', onboarding: 'demo', time_confirmation: 'Not Confirmed', idempotency_key: 'r3b-1' });
+  assert.equal(r.status, 201, JSON.stringify(r.data)); const kiran = r.data;
+  assert.equal(kiran.student_name, 'Kiran'); assert.equal(kiran.parent_relationship, null); assert.equal(kiran.sales_rep_id, salesId);
+
+  // Delete: a reason is needed; Sales can delete their own (no demo result); not another rep's; never after admission.
+  assert.equal((await S.del(`/api/candidates/${kiran.id}`, {})).status, 400);
+  const other = (await M.post('/api/candidates', { student_name: 'Other Rep', age: 9, phone: '+91 90000 77001', parent_name: 'P', sales_rep_id: managerId, idempotency_key: 'r3b-2' })).data;
+  assert.equal((await S.del(`/api/candidates/${other.id}`, { reason: 'Wrong number' })).status, 403);
+  const lead = await db.get('SELECT id FROM leads WHERE candidate_id IS NULL ORDER BY id LIMIT 1');
+  if (lead && lead.id) await db.run('UPDATE leads SET candidate_id = ? WHERE id = ?', [kiran.id, lead.id]);
+  r = await S.del(`/api/candidates/${kiran.id}`, { reason: 'Added twice by mistake' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal((await S.get(`/api/candidates/${kiran.id}`)).status, 404);
+  const ev = await db.get(`SELECT * FROM audit_events WHERE entity = 'candidate' AND entity_id = ? AND action = 'deleted'`, [kiran.id]);
+  assert.ok(ev && /Added twice/.test(ev.reason || ''), 'kept in the change log with the reason');
+  if (lead && lead.id) assert.equal((await db.get('SELECT candidate_id FROM leads WHERE id = ?', [lead.id])).candidate_id, null, 'call history stays');
+  assert.equal((await M.del(`/api/candidates/${other.id}`, { reason: 'Test entry' })).status, 200, 'Manager deletes any candidate without an admission');
+  const enrolled = await db.get(`SELECT c.id FROM candidates c JOIN students s ON s.candidate_id = c.id JOIN enrollments e ON e.student_id = s.id LIMIT 1`);
+  assert.equal((await M.del(`/api/candidates/${enrolled.id}`, { reason: 'Test' })).status, 400, 'after admission: archive the student instead');
+
+  // Paid in full at admission: no ₹0 balance row; a balance added later gets its own Final payment.
+  const tch = (await M.post('/api/teachers', { name: 'Fee Teacher', supports_1to1: true, supports_3to1: true,
+    hours: [1, 2, 3, 4, 5].map(d => ({ weekday: d, start_time: '06:00', end_time: '22:00' })) })).data.id;
+  const dc = (await S.post('/api/candidates', { student_name: 'Full Payer', age: 30, phone: '+91 90000 77101', onboarding: 'direct', target_at: '2026-10-16T17:00', idempotency_key: 'r3b-3' })).data;
+  r = await M.post('/api/admissions', { candidate_id: dc.id, course: 'Reader', class_mode: '1:1', teacher_id: tch, start_date: '2026-10-19', slot_days: [1, 2, 3, 4, 5], slot_time: '19:00',
+    total_classes: 25, total_fee: 5625, rate_card_fee: 5625, platform: 'Google Meet', advance: { amount: 5625, status: 'Paid', date: '2026-10-15', method: 'UPI' },
+    final: { amount: 0, status: 'Pending', date: '2026-10-15' }, idempotency_key: 'r3b-adm' });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  let pays = await db.all('SELECT stage, amount, status FROM payments WHERE enrollment_id = ? ORDER BY id', [r.data.id]);
+  assert.deepEqual(pays.map(p => p.stage), ['Advance']);
+  assert.equal((await M.put(`/api/enrollments/${r.data.id}/fee-plan`, { total_fee: 6125, advance_amount: 5625, final_amount: 500, reason: 'Two extra classes' })).status, 200);
+  pays = await db.all('SELECT stage, amount, status FROM payments WHERE enrollment_id = ? ORDER BY id', [r.data.id]);
+  assert.deepEqual(pays.map(p => [p.stage, p.amount, p.status]), [['Advance', 5625, 'Paid'], ['Final', 500, 'Pending']]);
 });

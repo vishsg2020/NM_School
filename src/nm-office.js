@@ -75,20 +75,21 @@ async function sync(db, { force = false, reason = 'manual' } = {}) {
         const byEmail = new Map(teachers.map(x => [x.email, x.id]));
         await t.run(`DELETE FROM teacher_leave WHERE source = 'nm_office' AND date_to >= ? AND date_from <= ?`, [from, to]);
         const unmatched = new Map(); const seen = new Map();
+        const split = leave.readSplit(lv.data.half_day_split); // NM Office's half-day split ('13:00'); read, never assumed
         for (const e of lv.data.entries || []) {
           const tid = byEmail.get(String(e.email || '').toLowerCase());
           if (!tid) { unmatched.set(String(e.email || '').toLowerCase(), e.name || e.email); continue; }
           const part = ['full', 'first_half', 'second_half'].includes(e.day_part) ? e.day_part : 'full';
-          await t.run(`INSERT INTO teacher_leave (teacher_id, date_from, date_to, day_part, kind, status, source, office_id) VALUES (?,?,?,?,?,?, 'nm_office', ?)`,
-            [tid, e.from, e.to, part, e.kind === 'unavailable' ? 'unavailable' : 'leave', e.status === 'pending' ? 'pending' : 'approved', e.id]);
-          if (e.status !== 'pending') seen.set(Number(e.id), { tid, from: e.from, to: e.to, part, name: e.name });
+          await t.run(`INSERT INTO teacher_leave (teacher_id, date_from, date_to, day_part, half_split, kind, status, source, office_id) VALUES (?,?,?,?,?,?,?, 'nm_office', ?)`,
+            [tid, e.from, e.to, part, part === 'full' ? null : split, e.kind === 'unavailable' ? 'unavailable' : 'leave', e.status === 'pending' ? 'pending' : 'approved', e.id]);
+          if (e.status !== 'pending') seen.set(Number(e.id), { tid, from: e.from, to: e.to, part, name: e.name, split: part === 'full' ? null : split });
         }
         out.unmatched = [...unmatched.entries()].map(([email, name]) => ({ email, name }));
         // Cases already made for NM Office leave: anything changed or removed is flagged, never undone.
         const cases = await t.all(`SELECT * FROM leave_cases WHERE source = 'nm_office' AND status IN ('open', 'done', 'changed') AND date_to >= ?`, [from]);
         for (const k of cases) {
           const now2 = seen.get(Number(k.office_id));
-          const same = now2 && now2.from === k.date_from && now2.to === k.date_to && now2.part === k.day_part && now2.tid === k.teacher_id;
+          const same = now2 && now2.from === k.date_from && now2.to === k.date_to && now2.part === k.day_part && now2.tid === k.teacher_id && (now2.split || null) === (k.half_split || null);
           if (same) { seen.delete(Number(k.office_id)); continue; }
           if (k.status === 'changed' && k.change_note) { if (now2) seen.delete(Number(k.office_id)); continue; }
           const note = now2 ? `Leave changed in NM Office: now ${now2.from} – ${now2.to}${now2.part !== 'full' ? ' (' + now2.part.replace('_', ' ') + ')' : ''}` : 'Leave was cancelled in NM Office';
@@ -102,7 +103,7 @@ async function sync(db, { force = false, reason = 'manual' } = {}) {
           if (e.to < today()) continue;
           const exists = await t.get(`SELECT 1 AS x FROM leave_cases WHERE source = 'nm_office' AND office_id = ?`, [officeId]);
           if (exists) continue;
-          const k = await leave.createCase(t, { teacherId: e.tid, from: e.from, to: e.to, dayPart: e.part, source: 'nm_office', officeId });
+          const k = await leave.createCase(t, { teacherId: e.tid, from: e.from, to: e.to, dayPart: e.part, split: e.split, source: 'nm_office', officeId });
           if (k.choices) {
             out.leave_cases++;
             await notify(t, mgrs, { kind: 'leave_new', title: `Leave from NM Office: ${e.name} ${e.from} – ${e.to}`, body: `${k.choices} famil${k.choices === 1 ? 'y' : 'ies'} to ask`, link: `#/leave?case=${k.id}` });
@@ -113,7 +114,7 @@ async function sync(db, { force = false, reason = 'manual' } = {}) {
       return out;
     });
     const next = { ...st, versions: v, window_from: from, checked_at: now, synced_at: now, ok: true, message: 'Synced',
-      etag_holidays: hol.notModified ? st.etag_holidays : hol.etag, etag_leave: lv.notModified ? st.etag_leave : lv.etag, unmatched: result.unmatched, last: result };
+      etag_holidays: hol.notModified ? st.etag_holidays : hol.etag, etag_leave: lv.notModified ? st.etag_leave : lv.etag, half_day_split: lv.notModified ? st.half_day_split : leave.readSplit(lv.data.half_day_split), unmatched: result.unmatched, last: result };
     await saveState(db, next);
     return { ok: true, changed: true, ...result };
   } catch (e) {

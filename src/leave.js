@@ -15,7 +15,12 @@ const { nowMs } = require('./onboarding');
 const tz = require('./tz');
 
 const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const HALF_DAY_SPLIT = 13 * 60; // first_half = classes starting before 1:00 PM IST
+const HALF_DAY_SPLIT = 13 * 60; // first_half = classes starting before 1:00 PM IST, unless the leave says otherwise
+const RE_HM = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** The split for a leave row: its own half_split ('HH:MM', from NM Office) or 13:00. */
+const splitOf = l => (l && RE_HM.test(l.half_split || '') ? minutesOf(l.half_split) : HALF_DAY_SPLIT);
+/** A valid 'HH:MM' from NM Office, or null. */
+const readSplit = v => (RE_HM.test(String(v || '')) ? String(v) : null);
 const DEFAULT_LEAD_MIN = 180;   // apply the default 3 hours before the first affected class
 const MAX_PIN_FAILS = 5;
 const nowIst = () => new Date(nowMs() + 330 * 60000).toISOString().slice(0, 16);
@@ -25,8 +30,8 @@ const addDays = (d, n) => addMinutes(`${d}T00:00`, n * 1440).slice(0, 10);
 function covers(l, at) {
   const d = at.slice(0, 10);
   if (d < l.date_from || d > l.date_to) return false;
-  if (l.day_part === 'first_half') return minutesOf(at.slice(11)) < HALF_DAY_SPLIT;
-  if (l.day_part === 'second_half') return minutesOf(at.slice(11)) >= HALF_DAY_SPLIT;
+  if (l.day_part === 'first_half') return minutesOf(at.slice(11)) < splitOf(l);
+  if (l.day_part === 'second_half') return minutesOf(at.slice(11)) >= splitOf(l);
   return true;
 }
 
@@ -50,13 +55,13 @@ async function bookingWarnings(h, teacherId, at, teacherName = 'The teacher') {
 }
 
 /** Scheduled classes of a teacher hit by a leave (from now on). */
-async function affectedClasses(h, { teacherId, from, to, dayPart = 'full' }) {
+async function affectedClasses(h, { teacherId, from, to, dayPart = 'full', split = null }) {
   const rows = await h.all(`SELECT cl.id, cl.scheduled_at, cl.duration_min, cl.format, cl.enrollment_id, e.student_id, e.course, e.class_mode,
       e.slot_time, c.student_name, c.first_name, c.phone, c.family_tz
     FROM classes cl JOIN enrollments e ON e.id = cl.enrollment_id JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id
     WHERE cl.teacher_id = ? AND cl.status = 'Scheduled' AND cl.counted = 0 AND substr(cl.scheduled_at,1,10) BETWEEN ? AND ? AND cl.scheduled_at > ?
     ORDER BY cl.scheduled_at`, [teacherId, from, to, nowIst()]);
-  return rows.filter(r => covers({ date_from: from, date_to: to, day_part: dayPart }, r.scheduled_at));
+  return rows.filter(r => covers({ date_from: from, date_to: to, day_part: dayPart, half_split: split }, r.scheduled_at));
 }
 
 /** Group the affected classes: one choice per 1:1 student, one per group session time (3:1 / 10:1). */
@@ -97,8 +102,8 @@ async function findSubstitute(h, choice, { exclude, taken = new Set() }) {
 }
 
 /** Works out the choices for a leave (no writes). */
-async function planLeave(h, { teacherId, from, to, dayPart }) {
-  const choices = groupChoices(await affectedClasses(h, { teacherId, from, to, dayPart }));
+async function planLeave(h, { teacherId, from, to, dayPart, split = null }) {
+  const choices = groupChoices(await affectedClasses(h, { teacherId, from, to, dayPart, split }));
   const taken = new Set();
   for (const c of choices) {
     const subs = await findSubstitute(h, c, { exclude: teacherId, taken });
@@ -111,10 +116,10 @@ async function planLeave(h, { teacherId, from, to, dayPart }) {
 const managers = async h => (await h.all(`SELECT id FROM users WHERE role IN ('admin', 'manager') AND active = 1`)).map(r => r.id);
 
 /** Creates the case and its choices (one link per 1:1 student). */
-async function createCase(t, { teacherId, from, to, dayPart = 'full', source = 'school', leaveId = null, officeId = null, defaultAction = 'substitute', user = null }) {
-  const choices = await planLeave(t, { teacherId, from, to, dayPart });
-  const k = await t.get(`INSERT INTO leave_cases (teacher_id, date_from, date_to, day_part, source, leave_id, office_id, default_action, status, created_by)
-    VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING id`, [teacherId, from, to, dayPart, source, leaveId, officeId, defaultAction, choices.length ? 'open' : 'done', user ? user.id : null]);
+async function createCase(t, { teacherId, from, to, dayPart = 'full', split = null, source = 'school', leaveId = null, officeId = null, defaultAction = 'substitute', user = null }) {
+  const choices = await planLeave(t, { teacherId, from, to, dayPart, split });
+  const k = await t.get(`INSERT INTO leave_cases (teacher_id, date_from, date_to, day_part, half_split, source, leave_id, office_id, default_action, status, created_by)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, [teacherId, from, to, dayPart, split, source, leaveId, officeId, defaultAction, choices.length ? 'open' : 'done', user ? user.id : null]);
   for (const c of choices) await insertChoice(t, k.id, c);
   return { id: k.id, choices: choices.length };
 }
@@ -293,6 +298,6 @@ async function decideHoliday(t, date, { decision, handling }, user) {
 }
 
 module.exports = {
-  DAY, HALF_DAY_SPLIT, DEFAULT_LEAD_MIN, MAX_PIN_FAILS, covers, leaveBetween, bookingWarnings, affectedClasses, planLeave, createCase, insertChoice,
+  DAY, HALF_DAY_SPLIT, splitOf, readSplit, DEFAULT_LEAD_MIN, MAX_PIN_FAILS, covers, leaveBetween, bookingWarnings, affectedClasses, planLeave, createCase, insertChoice,
   groupChoices, findSubstitute, appendMakeup, moveClasses, applyChoice, applyDefaults, publicView, familyAnswer, holidayClasses, decideHoliday, managers, nowIst,
 };
