@@ -19,12 +19,11 @@ const app = document.getElementById('app');
 
 // Each menu item belongs to an access area (Settings → Roles & access); admin: true = Admin only.
 const NAV = [
-  { group: null, items: [{ path: 'dashboard', label: 'Dashboard', area: 'dashboard' }] },
+  { group: null, items: [{ path: 'dashboard', label: 'Dashboard', area: 'dashboard' }, { path: 'share', label: 'Share with a family', area: 'calls' }] },
   { group: 'Onboarding', items: [
     { path: 'pretests', label: 'Student Onboarding', area: 'pretests', badge: 'onboarding_attention' },
     { path: 'calls', label: 'Calls', area: 'calls' },
     { path: 'slots', label: 'Free class times', area: 'slots' },
-    { path: 'share', label: 'Share with a family', area: 'calls' },
   ] },
   { group: 'Students', items: [
     { path: 'admissions', label: 'Admissions', area: 'admissions', badge: 'awaiting_setup' },
