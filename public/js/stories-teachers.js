@@ -26,7 +26,6 @@ const withNames = (parent, text) => {
   });
   return parent;
 };
-const plural = (n) => n + (n > 1 ? ' messages' : ' message');
 
 const tabs = document.getElementById('tabs');
 const book = document.getElementById('book');
@@ -41,7 +40,7 @@ TEACHERS.forEach((t, i) => {
   tab.setAttribute('role', 'tab');
   tab.setAttribute('aria-controls', 'pg-' + t.id);
   const tb = el('b', '', t.ml);
-  const ts = el('span', '', t.en + ' · named in ' + plural(t.count));
+  const ts = el('span', '', t.en);
   ts.lang = 'en';
   tab.append(tb, ts);
   tab.addEventListener('click', () => show(i, true));
@@ -57,9 +56,7 @@ TEACHERS.forEach((t, i) => {
   const sm = el('small', '', t.en);
   sm.lang = 'en';
   h.append(sm);
-  const count = el('div', 'count', 'Named in ' + t.count + ' of the 30 messages');
-  count.lang = 'en';
-  pg.append(to, h, count);
+  pg.append(to, h);
 
   const pn = t.notes[t.pull];
   const pull = el('p', 'pull');
