@@ -88,7 +88,7 @@ function createApp(db) {
   app.get('/m/:token', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'monitor.html')));
   app.get('/c/:token', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'leave.html')));
   app.get(/^\/stories\/before-now\/?$/, (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'stories-before-now.html')));
-  app.get(/^\/stories\/simple\/?$/, (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'stories-simple.html')));
+  app.get(/^\/stories\/(simple|v2)\/?$/, (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'stories-simple.html')));
   app.get(/^\/stories(\/.*)?$/, (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'stories.html')));
   app.get(/^\/(?!api\/).*/, (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
 

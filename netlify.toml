@@ -63,7 +63,12 @@
   to = "/stories.html"
   status = 200
 
-# The earlier one-story-per-screen version (Back/Next), kept for families who prefer it.
+# The earlier one-story-per-screen version ("v2", Back/Next), kept for families who prefer it.
+[[redirects]]
+  from = "/stories/v2"
+  to = "/stories-simple.html"
+  status = 200
+
 [[redirects]]
   from = "/stories/simple"
   to = "/stories-simple.html"

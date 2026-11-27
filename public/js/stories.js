@@ -168,7 +168,7 @@ function toast(text) {
 }
 
 $('st-share').addEventListener('click', async () => {
-  const url = location.origin + '/stories/simple';
+  const url = location.origin + '/stories/v2';
   const data = { title: "Parents' stories · Nalla Malayalam Language Academy", text: 'Real messages from Nalla Malayalam Language Academy parents.', url };
   try {
     if (navigator.share) { await navigator.share(data); return; }
