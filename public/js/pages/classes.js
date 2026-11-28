@@ -254,7 +254,7 @@ export async function activityForm(id, after) {
         form.querySelector('#notice-q').textContent = student ? 'Did the family tell us in advance? *' : 'Did the teacher give at least 10 minutes\' notice? *';
         form.querySelector('#notice-yes').textContent = student ? 'Yes, informed before the class' : 'Yes, at least 10 minutes before';
         form.querySelector('#notice-hint').textContent = student
-          ? 'The missed class does not use up the package: a make-up class is added at the end and the end date moves. After 2 misses without notice, further ones are charged.'
+          ? 'Counts as notice only if the family told us at least 1 day before. The missed class does not use up the package: a make-up class is added at the end and the end date moves. After 2 misses without notice, further ones are charged.'
           : 'A make-up class is added at the end. Counts as an emergency absence on the teacher pay statement.';
       };
       st.addEventListener('change', syncNotice); syncNotice();
