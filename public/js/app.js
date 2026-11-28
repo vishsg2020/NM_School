@@ -12,6 +12,7 @@ import * as pay from './pages/pay.js';
 import * as calls from './pages/calls.js';
 import * as slots from './pages/slots.js';
 import * as share from './share.js';
+import * as todayPage from './pages/today.js';
 import * as leave from './pages/leave.js';
 import { openNotifications, refreshBell } from './pages/notifications.js';
 
@@ -19,7 +20,7 @@ const app = document.getElementById('app');
 
 // Each menu item belongs to an access area (Settings → Roles & access); admin: true = Admin only.
 const NAV = [
-  { group: null, items: [{ path: 'dashboard', label: 'Dashboard', area: 'dashboard' }, { path: 'share', label: 'Share with a family', area: 'share' }] },
+  { group: null, items: [{ path: 'dashboard', label: 'Dashboard', area: 'dashboard' }, { path: 'today', label: 'Today', area: 'dashboard', badge: 'today_total' }, { path: 'share', label: 'Share with a family', area: 'share' }] },
   { group: 'Onboarding', items: [
     { path: 'pretests', label: 'Student Onboarding', area: 'pretests', badge: 'onboarding_attention' },
     { path: 'calls', label: 'Calls', area: 'calls' },
@@ -43,7 +44,7 @@ const NAV = [
   ] },
 ];
 // Area of each page, for view-only mode (pages a role may only view hide their change buttons).
-const PAGE_AREA = { dashboard: 'dashboard', pretests: 'pretests', candidate: 'pretests', calls: 'calls', lead: 'calls', slots: 'slots', share: 'share', leave: 'leave', admissions: 'admissions',
+const PAGE_AREA = { dashboard: 'dashboard', today: 'dashboard', pretests: 'pretests', candidate: 'pretests', calls: 'calls', lead: 'calls', slots: 'slots', share: 'share', leave: 'leave', admissions: 'admissions',
   payments: 'payments', students: 'students', student: 'students', calendar: 'classes', classes: 'classes', teachers: 'teachers', pay: 'teachers', reports: 'reports' };
 const READ_ONLY_PAGES = new Set(['dashboard', 'reports']); // nothing to change there anyway
 const showItem = i => (i.admin ? isAdmin() : canView(i.area));
@@ -66,6 +67,7 @@ const ROUTES = {
   calls: calls.render,
   slots: slots.render,
   share: share.renderPage,
+  today: todayPage.render,
   leave: leave.render,
   lead: calls.renderLead,
   account: users.renderAccount,
@@ -136,6 +138,11 @@ function renderShell() {
 }
 
 export async function refreshBadges() {
+  if (canView('dashboard')) {
+    get('/api/today?count=1').then(r => document.querySelectorAll('[data-badge="today_total"]').forEach(b => {
+      b.textContent = r.count; b.classList.toggle('hidden', !r.count); b.setAttribute('aria-label', `${r.count} things to do today`);
+    })).catch(() => {});
+  }
   if (!canView('admissions') || !canView('dashboard')) return;
   try {
     const d = await get('/api/dashboard');

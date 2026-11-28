@@ -80,6 +80,7 @@ function createApp(db) {
   require('./routes/slots')(app, ctx);
   require('./routes/leave')(app, ctx);
   require('./routes/billing')(app, ctx);
+  require('./routes/today')(app, ctx);
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
   app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html', maxAge: '1h' }));

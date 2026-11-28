@@ -2115,3 +2115,45 @@ test('Round 3b: fee card and Fees & courses message, short Add candidate, delete
   pays = await db.all('SELECT stage, amount, status FROM payments WHERE enrollment_id = ? ORDER BY id', [r.data.id]);
   assert.deepEqual(pays.map(p => [p.stage, p.amount, p.status]), [['Advance', 5625, 'Paid'], ['Final', 500, 'Pending']]);
 });
+
+test('Today: overdue / today / coming up, per role, any day', async () => {
+  assert.equal((await M.get('/api/today?date=2026-13-01')).status, 400);
+  // A demo today with no teacher: the Manager and the candidate's sales rep see it; a teacher doesn't.
+  const r0 = await S.post('/api/candidates', { student_name: 'Today Demo', age: 9, phone: '+91 90000 66001', parent_name: 'P', onboarding: 'demo',
+    pretest_at: '2026-10-15T23:30', time_confirmation: 'Confirmed', idempotency_key: 'today-1' });
+  assert.equal(r0.status, 201, JSON.stringify(r0.data));
+  let d = (await M.get('/api/today')).data;
+  assert.equal(d.day, '2026-10-15');
+  const demo = d.items.find(i => i.kind === 'demo' && i.action.id === r0.data.id);
+  assert.ok(demo && demo.bucket === 'today' && demo.label === 'Demo, no teacher', JSON.stringify(demo));
+  const s = (await S.get('/api/today')).data;
+  assert.ok(s.items.some(i => i.action.id === r0.data.id && i.kind === 'demo'));
+  assert.ok(!s.items.some(i => i.kind === 'fee' || i.kind === 'class'), 'sales: no fees or classes');
+  // The day before, the same demo is "coming up"; two days before, it isn't there.
+  d = (await M.get('/api/today?date=2026-10-14')).data;
+  assert.equal(d.items.find(i => i.action.id === r0.data.id && i.kind === 'demo').bucket, 'upcoming');
+  d = (await M.get('/api/today?date=2026-10-13')).data;
+  assert.ok(!d.items.some(i => i.action.id === r0.data.id && i.kind === 'demo'));
+  // Pending fees due on or before the day are listed; a past due date is overdue with its days.
+  d = (await M.get('/api/today')).data;
+  const pend = await db.all(`SELECT id, date FROM payments WHERE status = 'Pending' AND date <= '2026-10-16'`);
+  for (const p of pend) {
+    const it = d.items.find(i => i.kind === 'fee' && i.action.id === p.id);
+    assert.ok(it, 'fee listed ' + p.id);
+    assert.equal(it.bucket, p.date < '2026-10-15' ? 'overdue' : p.date === '2026-10-15' ? 'today' : 'upcoming');
+  }
+  // Classes whose time has passed and are still Scheduled are "to update".
+  const late = await db.all(`SELECT id FROM classes WHERE status = 'Scheduled' AND format = '1:1' AND scheduled_at < '2026-10-15T00:00'`);
+  for (const c of late) assert.ok(d.items.some(i => i.kind === 'class' && i.action.id === c.id && i.bucket === 'overdue'), 'class to update ' + c.id);
+  // The menu count is overdue + today.
+  assert.equal((await M.get('/api/today?count=1')).data.count, d.counts.overdue + d.counts.today);
+  // Paused more than a week.
+  const e = await db.get(`SELECT id FROM enrollments WHERE status = 'Active' LIMIT 1`);
+  await db.run(`UPDATE enrollments SET status = 'Paused' WHERE id = ?`, [e.id]);
+  await db.run(`INSERT INTO enrollment_pauses (enrollment_id, paused_from, reason) VALUES (?, '2026-10-01', 'Travelling')`, [e.id]);
+  d = (await M.get('/api/today')).data;
+  const pz = d.items.find(i => i.kind === 'paused');
+  assert.ok(pz && pz.bucket === 'overdue' && pz.late === '14 days', JSON.stringify(pz));
+  await db.run(`DELETE FROM enrollment_pauses WHERE enrollment_id = ? AND paused_from = '2026-10-01'`, [e.id]);
+  await db.run(`UPDATE enrollments SET status = 'Active' WHERE id = ?`, [e.id]);
+});

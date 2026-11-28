@@ -77,7 +77,7 @@ export async function renderActivity(page, { query }) {
           + (r.feedback_rating ? `<span class="sub">Parent ${starsText(r.feedback_rating)}</span>` : r.feedback_token && !r.feedback_at ? '<span class="sub">Feedback link sent</span>' : '') },
         { label: 'Topics', cell: r => esc(r.topics || '—') },
         { label: 'Remaining', cls: 'num', cell: r => `${r.remaining_classes} <span class="sub">of ${r.total_classes}</span>` },
-        { label: 'Actions', cls: 'cell-actions', cell: r => `${r.status === 'Scheduled' && r.meet_link && r.scheduled_at.slice(0, 10) >= todayLocal() ? `<a class="btn small primary" href="${esc(r.meet_link)}" target="_blank" rel="noopener">Join Meet</a> ` : ''}<button class="btn small ${r.status === 'Scheduled' && !r.meet_link ? 'primary' : ''}" type="button" data-open="${r.id}">${r.status === 'Scheduled' ? 'Record' : 'View'}</button>`
+        { label: 'Actions', cls: 'cell-actions', cell: r => `${r.status === 'Scheduled' && r.meet_link && r.scheduled_at.slice(0, 10) >= todayLocal() ? `<a class="btn small primary" href="${esc(r.meet_link)}" target="_blank" rel="noopener">Join Meet</a> ` : ''}<button class="btn small ${r.status === 'Scheduled' && !r.meet_link ? 'primary' : ''}" type="button" data-open="${r.id}">${r.status === 'Scheduled' ? 'Update class' : 'View'}</button>`
           + (r.status === 'Scheduled' ? ` <details class="rowmenu"><summary class="btn small" aria-label="More actions for ${esc(r.class_code)}">⋯</summary><div class="rowmenu-list">
               <button type="button" data-change="${r.id}">Change date / time${isMgr ? ' / teacher' : ''}</button>
               <button type="button" class="danger-text" data-del="${r.id}">Delete this class</button></div></details>` : '') },

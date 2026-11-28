@@ -1,0 +1,183 @@
+'use strict';
+// "Today" (menu item under Dashboard): everything that needs doing for a chosen day, in three columns:
+//   overdue  – due before that day and still open
+//   today    – due that day
+//   upcoming – the next day (get ready)
+// Each section only shows when the person's role can see that area (Settings → Roles & access), and Sales / Teachers
+// see only their own records. Nothing is stored: every item is worked out from the records each time.
+const { bad, isValidDate, today, nowParts, addMinutes } = require('../util');
+const { nowMs } = require('../onboarding');
+
+const PAUSED_DAYS = 7;
+const addDays = (d, n) => addMinutes(`${d}T00:00`, n * 1440).slice(0, 10);
+/** Now in IST 'YYYY-MM-DDTHH:MM' (tests pin it with NOW_OVERRIDE, or the day with TODAY_OVERRIDE). */
+function nowIst() {
+  if (process.env.NOW_OVERRIDE) return new Date(nowMs() + 330 * 60000).toISOString().slice(0, 16);
+  return `${today()}T${nowParts().time}`;
+}
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dd = d => (d ? `${Number(d.slice(8, 10))} ${MON[Number(d.slice(5, 7)) - 1]}` : '');
+const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5);
+
+module.exports = (app, { db, access }) => {
+  const { perm } = access;
+
+  async function build(user, day) {
+    const p = await access.permsFor(user.access_role);
+    const can = a => p[a] && p[a] !== 'none';
+    const mgr = user.role === 'manager'; const sales = user.role === 'sales'; const teacher = user.role === 'teacher';
+    const now = nowIst(); const t = today(); const next = addDays(day, 1);
+    const bucket = d => (d < day ? 'overdue' : d === day ? 'today' : 'upcoming');
+    const items = [];
+    const add = (bkt, x) => { if (bkt) items.push({ bucket: bkt, ...x }); };
+
+    // ---- Classes to update: the class time has passed and nobody has said what happened.
+    if (can('classes') && (mgr || teacher)) {
+      const rows = await db.all(`SELECT cl.id, cl.scheduled_at, cl.format, cl.teacher_id, t.name AS teacher_name, e.course, c.student_name
+        FROM classes cl JOIN enrollments e ON e.id = cl.enrollment_id JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id
+        JOIN teachers t ON t.id = cl.teacher_id
+        WHERE cl.status = 'Scheduled' AND cl.scheduled_at < @now AND substr(cl.scheduled_at,1,10) <= @day ${teacher ? 'AND cl.teacher_id = @tid' : ''}
+        ORDER BY cl.scheduled_at, c.student_name`, { now, day, tid: user.teacher_id || -1 });
+      // A group (3:1 / 10:1) is one session for the teacher: one card, all the students.
+      const groups = new Map();
+      for (const r of rows) {
+        const key = r.format === '1:1' ? `c${r.id}` : `g${r.teacher_id}|${r.scheduled_at}|${r.format}`;
+        if (!groups.has(key)) groups.set(key, { ...r, names: [] });
+        groups.get(key).names.push(r.student_name);
+      }
+      for (const g of groups.values()) {
+        const group = g.format !== '1:1';
+        add(bucket(g.scheduled_at.slice(0, 10)), {
+          kind: 'class', label: 'Class to update', at: g.scheduled_at,
+          title: group ? `Batch of ${g.format === '3:1' ? 3 : 10} (${g.names.join(', ')})` : `${g.student_name} · ${g.course} ${g.format}`,
+          sub: g.teacher_name, action: { type: 'class', id: g.id },
+        });
+      }
+    }
+
+    // ---- Fees to collect: pending fees due on or before the day (and the next day, to get ready).
+    if (can('payments') && mgr) {
+      const rows = await db.all(`SELECT p.id, p.stage, p.amount, p.date, p.status, p.method, p.reference, c.student_name, s.id AS student_id,
+          (SELECT MAX(f.created_at) FROM payment_followups f WHERE f.payment_id = p.id AND f.kind = 'reminder') AS reminded_at,
+          (SELECT f.next_date FROM payment_followups f WHERE f.payment_id = p.id AND f.next_date IS NOT NULL ORDER BY f.id DESC LIMIT 1) AS promised
+        FROM payments p JOIN enrollments e ON e.id = p.enrollment_id JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id
+        WHERE p.status = 'Pending' AND p.date <= @next ORDER BY p.date, c.student_name`, { next });
+      for (const r of rows) {
+        const late = r.date < day ? daysBetween(r.date, day) : 0;
+        add(bucket(r.date), {
+          kind: 'fee', label: late ? 'Fee overdue' : 'Fee due', at: r.date, late: late ? `${late} day${late === 1 ? '' : 's'}` : null,
+          amount: r.amount, title: `${r.student_name} · ${r.stage === 'Extra' ? 'Extra class' : r.stage}`,
+          sub: [r.promised ? `promised ${dd(r.promised)}` : null, r.reminded_at ? `reminder sent ${dd(r.reminded_at.slice(0, 10))}` : null].filter(Boolean).join(' · '),
+          action: { type: 'fee', id: r.id, student_id: r.student_id, payment: { id: r.id, stage: r.stage, amount: r.amount, status: r.status, date: r.date, method: r.method, reference: r.reference, student_name: r.student_name } },
+        });
+      }
+    }
+
+    // ---- Demos to sort out: no teacher or time not confirmed (that day and the next), and demos done with no result.
+    if (can('pretests') || (teacher && can('results'))) {
+      const scope = sales ? 'AND c.sales_rep_id = @me' : teacher ? 'AND c.pretest_teacher_id = @tid' : '';
+      const rows = await db.all(`SELECT c.id, c.student_name, c.pretest_at, c.pretest_teacher_id, c.time_confirmation, c.family_tz, t.name AS teacher_name,
+          u.name AS rep_name, (SELECT 1 FROM pretest_results r WHERE r.candidate_id = c.id) AS has_result
+        FROM candidates c LEFT JOIN teachers t ON t.id = c.pretest_teacher_id LEFT JOIN users u ON u.id = c.sales_rep_id
+        WHERE c.onboarding = 'demo' AND c.pretest_at IS NOT NULL AND c.status NOT IN ('Cancelled', 'Completed')
+          AND substr(c.pretest_at,1,10) <= @next ${scope} ORDER BY c.pretest_at`, { next, me: user.id, tid: user.teacher_id || -1 });
+      for (const r of rows) {
+        if (r.has_result) continue;
+        const d = r.pretest_at.slice(0, 10);
+        const who = r.teacher_name ? `Teacher: ${r.teacher_name}` : `Sales: ${r.rep_name || '—'}`;
+        if (r.pretest_at < now && r.pretest_teacher_id) {
+          add(bucket(d), { kind: 'demo', label: 'Demo result', at: r.pretest_at, title: r.student_name, sub: who, action: { type: 'candidate', id: r.id, label: teacher ? 'Record result' : 'Open' } });
+        } else if (!teacher && !r.pretest_teacher_id && (mgr || sales)) {
+          add(bucket(d), { kind: 'demo', label: 'Demo, no teacher', at: r.pretest_at, title: r.student_name, sub: `Sales: ${r.rep_name || '—'}`, tz: r.family_tz,
+            action: { type: 'candidate', id: r.id, label: mgr ? 'Assign teacher' : 'Open', primary: mgr } });
+        } else if (!teacher && r.time_confirmation !== 'Confirmed' && d >= day) {
+          add(bucket(d), { kind: 'demo', label: 'Demo, time not confirmed', at: r.pretest_at, title: r.student_name, sub: who, tz: r.family_tz, action: { type: 'candidate', id: r.id, label: 'Open' } });
+        }
+      }
+    }
+
+    // ---- Calls to make: "Call later" leads whose call-back time has come, not called since.
+    if (can('calls') && (mgr || sales)) {
+      const rows = await db.all(`SELECT l.id, l.name, l.phone, u.name AS rep_name, lc.callback_at, lc.response, lc.notes
+        FROM leads l LEFT JOIN users u ON u.id = l.assigned_rep_id
+        JOIN LATERAL (SELECT response, callback_at, notes FROM lead_calls WHERE lead_id = l.id ORDER BY called_at DESC, id DESC LIMIT 1) lc ON true
+        WHERE lc.response = 'Call Later' AND COALESCE(substr(lc.callback_at,1,10), '0000') <= @next
+          AND NOT EXISTS (SELECT 1 FROM students s JOIN enrollments e ON e.student_id = s.id WHERE s.candidate_id = l.candidate_id)
+          ${sales ? 'AND (l.assigned_rep_id = @me OR l.assigned_rep_id IS NULL)' : ''}
+        ORDER BY lc.callback_at NULLS FIRST`, { next, me: user.id });
+      for (const r of rows) {
+        const d = r.callback_at ? r.callback_at.slice(0, 10) : day;
+        const late = d < day ? daysBetween(d, day) : 0;
+        add(bucket(d), { kind: 'call', label: 'Call back', at: r.callback_at || null, late: late ? `${late} day${late === 1 ? '' : 's'}` : null,
+          title: `${r.phone}${r.name ? ' · ' + r.name : ''}`, sub: [r.notes ? r.notes.slice(0, 60) : null, `Rep: ${r.rep_name || 'unassigned'}`].filter(Boolean).join(' · '),
+          action: { type: 'lead', id: r.id } });
+      }
+    }
+
+    // ---- Courses finishing: last class that day, or 3 or fewer left (and no renewal yet).
+    if (can('students') && (mgr || teacher)) {
+      const rows = await db.all(`SELECT e.id, e.course, e.class_mode, e.next_level, e.total_classes - e.completed_classes AS left_n, s.id AS student_id, c.student_name,
+          (SELECT MAX(substr(scheduled_at,1,10)) FROM classes WHERE enrollment_id = e.id AND status NOT IN ('Cancelled','Rescheduled')) AS last_day
+        FROM enrollments e JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id
+        WHERE e.status = 'Active' AND e.total_classes - e.completed_classes <= 3 AND NOT EXISTS (SELECT 1 FROM enrollments y WHERE y.renewal_of = e.id)
+          ${teacher ? 'AND e.teacher_id = @tid' : ''}`, { tid: user.teacher_id || -1 });
+      for (const r of rows) {
+        const lastToday = r.last_day === day;
+        if (r.last_day && r.last_day < day && !lastToday) { /* finished classes, last not recorded: shows under classes to update */ }
+        add(lastToday ? 'today' : 'upcoming', { kind: 'course', label: lastToday ? 'Last class' : `${r.left_n} class${r.left_n === 1 ? '' : 'es'} left`,
+          at: lastToday ? day : r.last_day, title: `${r.student_name} · ${r.course} ${r.class_mode}`,
+          sub: [r.next_level ? `Teacher recommends: ${r.next_level}` : null, !lastToday && r.last_day ? `ends ${dd(r.last_day)}` : null].filter(Boolean).join(' · '),
+          action: { type: 'student', id: r.student_id, label: mgr ? 'Renew' : 'Open', primary: mgr } });
+      }
+    }
+
+    // ---- Paused for more than a week.
+    if (can('students') && mgr) {
+      const rows = await db.all(`SELECT e.id, e.course, e.class_mode, s.id AS student_id, c.student_name, ep.paused_from, ep.reason
+        FROM enrollments e JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id
+        JOIN LATERAL (SELECT paused_from, reason FROM enrollment_pauses WHERE enrollment_id = e.id AND restarted_on IS NULL ORDER BY id DESC LIMIT 1) ep ON true
+        WHERE e.status = 'Paused' AND ep.paused_from <= @cut`, { cut: addDays(day, -PAUSED_DAYS - 1) });
+      for (const r of rows) {
+        const n = daysBetween(r.paused_from, day);
+        add('overdue', { kind: 'paused', label: 'Paused', late: `${n} days`, at: r.paused_from, title: `${r.student_name} · ${r.course} ${r.class_mode}`,
+          sub: `since ${dd(r.paused_from)} · "${r.reason}"`, action: { type: 'student', id: r.student_id, label: 'Restart', primary: true } });
+      }
+    }
+
+    // ---- Also waiting: admissions to set up, families who haven't answered a leave link, study material to send.
+    if (can('admissions') && mgr) {
+      const rows = await db.all(`SELECT c.id, c.student_name, c.onboarding, pr.submitted_at
+        FROM candidates c LEFT JOIN pretest_results pr ON pr.candidate_id = c.id LEFT JOIN students s ON s.candidate_id = c.id
+        WHERE NOT EXISTS (SELECT 1 FROM enrollments e WHERE e.student_id = s.id) AND c.status NOT IN ('Cancelled')
+          AND ((pr.admission_status = 'Confirmed' AND s.id IS NOT NULL) OR (c.onboarding = 'direct' AND c.status = 'Direct Admission'))`);
+      for (const r of rows) add('today', { kind: 'other', label: 'Admission to set up', title: r.student_name,
+        sub: r.onboarding === 'direct' ? 'Direct admission' : `Demo confirmed ${dd(String(r.submitted_at || '').slice(0, 10))}`, action: { type: 'candidate', id: r.id, label: 'Set up', primary: true } });
+      const mat = await db.all(`SELECT s.id AS student_id, c.student_name FROM enrollments e JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id
+        WHERE e.material_status = 'Pending'`);
+      for (const r of mat) add('today', { kind: 'other', label: 'Study material to send', title: r.student_name, sub: '', action: { type: 'student', id: r.student_id, label: 'Open' } });
+    }
+    if (can('leave') && mgr) {
+      const rows = await db.all(`SELECT k.id, t.name AS teacher_name, k.date_from, k.date_to, MIN(ch.first_at) AS first_at, COUNT(*)::int AS n
+        FROM leave_choices ch JOIN leave_cases k ON k.id = ch.case_id JOIN teachers t ON t.id = k.teacher_id
+        WHERE ch.answer IS NULL AND ch.token IS NOT NULL AND k.status = 'open' AND ch.first_at >= @now
+        GROUP BY k.id, t.name, k.date_from, k.date_to`, { now });
+      for (const r of rows) add(r.first_at.slice(0, 10) <= next ? 'today' : 'upcoming', { kind: 'other', label: 'Leave: no answer yet', at: r.first_at,
+        title: `${r.n} famil${r.n === 1 ? 'y hasn\'t' : 'ies haven\'t'} answered`, sub: `${r.teacher_name} off ${dd(r.date_from)}${r.date_to !== r.date_from ? ' – ' + dd(r.date_to) : ''}`,
+        action: { type: 'leave', id: r.id } });
+    }
+
+    const order = { overdue: 0, today: 1, upcoming: 2 };
+    items.sort((a, b) => order[a.bucket] - order[b.bucket] || String(a.at || '').localeCompare(String(b.at || '')));
+    const counts = { overdue: 0, today: 0, upcoming: 0 }; const kinds = {};
+    for (const i of items) { counts[i.bucket]++; kinds[i.kind] = (kinds[i.kind] || 0) + 1; }
+    return { day, today: t, next, now, counts, kinds, items };
+  }
+
+  app.get('/api/today', perm('dashboard'), async (req, res) => {
+    const day = req.query.date ? String(req.query.date) : today();
+    if (!isValidDate(day)) throw bad('Date is not valid');
+    const r = await build(req.user, day);
+    if (req.query.count) return res.json({ count: r.counts.overdue + r.counts.today });
+    res.json(r);
+  });
+};
