@@ -75,6 +75,7 @@ export async function renderActivity(page, { query }) {
         ...(isMgr ? [{ label: 'Teacher', cell: r => esc(r.teacher_name) }] : []),
         { label: 'Status', cell: r => pill(r.status).__raw + (r.attendance ? ' ' + pill(r.attendance).__raw : '')
           + (r.feedback_rating ? `<span class="sub">Parent ${starsText(r.feedback_rating)}</span>` : r.feedback_token && !r.feedback_at ? '<span class="sub">Feedback link sent</span>' : '') },
+        { label: 'Family joined', cell: r => joinedText(r) },
         { label: 'Topics', cell: r => esc(r.topics || '—') },
         { label: 'Remaining', cls: 'num', cell: r => `${r.remaining_classes} <span class="sub">of ${r.total_classes}</span>` },
         { label: 'Actions', cls: 'cell-actions', cell: r => `${r.status === 'Scheduled' && r.meet_link && r.scheduled_at.slice(0, 10) >= todayLocal() ? `<a class="btn small primary" href="${esc(r.meet_link)}" target="_blank" rel="noopener">Join Meet</a> ` : ''}<button class="btn small ${r.status === 'Scheduled' && !r.meet_link ? 'primary' : ''}" type="button" data-open="${r.id}">${r.status === 'Scheduled' ? 'Update class' : 'View'}</button>`
@@ -175,6 +176,17 @@ export function deleteClass(c, after) {
   });
 }
 
+/** The family's "Join class" tap on the student page: on time, minutes late, or not via the page. */
+const mins = t => Number(t.slice(11, 13)) * 60 + Number(t.slice(14, 16));
+export function joinedText(r) {
+  if (r.family_joined_at) {
+    const late = r.family_joined_at.slice(0, 10) === r.scheduled_at.slice(0, 10) ? mins(r.family_joined_at) - mins(r.scheduled_at) : 0;
+    return late > 2 ? `<span class="joined-late">${fmtTime(r.family_joined_at.slice(11, 16))} · ${late} min late</span>` : `<span class="joined-ok">✓ ${fmtTime(r.family_joined_at.slice(11, 16))} · on time</span>`;
+  }
+  if (!r.meet_link || r.status === 'Scheduled' && r.scheduled_at.slice(0, 10) >= todayLocal()) return '<span class="muted">—</span>';
+  return ['Completed', 'Scheduled'].includes(r.status) ? '<span class="muted">not via the page</span>' : '<span class="muted">—</span>';
+}
+
 export async function activityForm(id, after) {
   const c = await get('/api/classes/' + id);
   const isMgr = can('manager');
@@ -192,6 +204,7 @@ export async function activityForm(id, after) {
         <dt>Package</dt><dd>${c.completed_classes} completed · <strong>${c.remaining_classes} remaining</strong> of ${c.total_classes}</dd>
         ${raw(c.recorded_at ? `<dt>Last recorded</dt><dd>${esc(c.recorded_by_name)} · ${esc(new Date(c.recorded_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }))}</dd>` : '')}
       </dl>
+      ${raw(c.family_joined_at ? `<p class="notice info">The family tapped <b>Join class</b> on their student page at ${esc(fmtTime(c.family_joined_at.slice(11, 16)))}${(() => { const l = c.family_joined_at.slice(0, 10) === c.scheduled_at.slice(0, 10) ? mins(c.family_joined_at) - mins(c.scheduled_at) : 0; return l > 2 ? ` (${l} min late)` : ''; })()}.</p>` : '')}
       <div class="row act-tools">${raw(c.status === 'Scheduled' ? `<button class="btn small" type="button" id="a-change">Change date / time${isMgr ? ' / teacher' : ''}</button>` : '')}${raw(isMgr && c.status !== 'Scheduled' && !legacy ? '<button class="btn small" type="button" id="a-reopen">Reopen class</button>' : '')}</div>
       <div class="grid2">
         <div class="field"><label for="a-st">What happened?</label>${raw(legacy

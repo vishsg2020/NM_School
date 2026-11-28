@@ -12,6 +12,7 @@ const { emailHooks } = require('../email');
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const { PRETEST_MINUTES } = require('./candidates');
 const { endDateFor, closedDates, refreshEndDate, plannedEndDate, missedSummary } = require('../school-rules');
+const RISK = require('../at-risk');
 
 // Student list sort options (ST-01). Newest admission first by default.
 const STUDENT_SORTS = {
@@ -774,6 +775,11 @@ module.exports = (app, { db , access }) => {
     if (q.status === 'archived') where.push('s.archived_at IS NOT NULL'); else where.push('s.archived_at IS NULL');
     if (q.status === 'flagged') where.push('s.flagged_at IS NOT NULL');
     if (q.status === 'events') where.push("s.events_optin = 'yes'"); // asked to hear about events and workshops
+    let risk = null; // At risk: 2+ signs or flagged (Manager only); the signs go back with each row.
+    if (q.status === 'risk' && req.user.role === 'manager') {
+      risk = new Map((await RISK.compute(db)).filter(x => x.at_risk).map(x => [x.student_id, x]));
+      where.push(risk.size ? `s.id IN (${[...risk.keys()].map(Number).join(',')})` : 'false');
+    }
     if (q.q) { where.push('(c.student_name ILIKE @q OR c.parent_name ILIKE @q OR c.lead_id ILIKE @q OR s.student_code ILIKE @q)'); p.q = `%${q.q}%`; }
     if (q.status === 'awaiting') where.push('NOT EXISTS (SELECT 1 FROM enrollments x WHERE x.student_id = s.id)');
     if (q.status === 'enrolled') where.push('EXISTS (SELECT 1 FROM enrollments x WHERE x.student_id = s.id)');
@@ -804,6 +810,7 @@ module.exports = (app, { db , access }) => {
       LEFT JOIN enrollments e ON e.id = (SELECT x.id FROM enrollments x WHERE x.student_id = s.id ORDER BY (x.status='Active') DESC, x.id DESC LIMIT 1)
       LEFT JOIN teachers t ON t.id = e.teacher_id
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY ${STUDENT_SORTS[q.sort] || STUDENT_SORTS.newest}`, p);
+    if (risk) for (const r of rows) { const x = risk.get(r.id); Object.assign(r, { risk_signs: x.signs, risk_checked_at: x.checked_at, risk_check_note: x.check_note, risk_checked_by: x.checked_by }); }
     res.json(rows);
   });
 

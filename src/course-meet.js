@@ -20,8 +20,19 @@ async function ensureCourseMeet(db, enrollmentId, { renew = false, user = null }
   if ((e.platform || 'Google Meet') !== 'Google Meet') throw new Error(`This course is held on ${e.platform}, so there is no Meet link`);
   if (e.meet_link && !renew) return { meet_link: e.meet_link };
   if (!e.slot_days || !e.slot_time) throw new Error('Set the weekly days and time first');
-  let link = null;
+  let link = null; let kept = false;
   if (isGroup(e.class_mode) && !renew) link = await groupLink(db, e);
+  // A renewed 1:1 course keeps the link the family already has; the calendar event is stretched to the new end date.
+  if (!link && !renew && e.renewal_of) {
+    const prev = await db.get('SELECT meet_link, meet_event_id, platform, class_mode FROM enrollments WHERE id = ?', [e.renewal_of]);
+    if (prev && prev.meet_link && (prev.platform || 'Google Meet') === 'Google Meet' && !isGroup(prev.class_mode) && !isGroup(e.class_mode)) {
+      link = { meet_link: prev.meet_link, meet_event_id: prev.meet_event_id }; kept = true;
+      if (prev.meet_event_id) {
+        const s = await google.readSettings(db);
+        if (google.isConnected(s)) await google.extendCourseMeeting(db, s, prev.meet_event_id, e).catch(() => null); // the link works either way
+      }
+    }
+  }
   if (!link) {
     const s = await google.readSettings(db);
     if (!google.isConnected(s)) throw new Error('Connect the Google account in Settings to make Meet links');
@@ -34,7 +45,7 @@ async function ensureCourseMeet(db, enrollmentId, { renew = false, user = null }
     await db.run(`UPDATE enrollments SET meet_link = ?, meet_event_id = ? WHERE id <> ? AND teacher_id = ? AND class_mode = ? AND slot_time = ? AND status IN ('Active','Upcoming')`,
       [link.meet_link, link.meet_event_id, e.id, e.teacher_id, e.class_mode, e.slot_time]);
   }
-  await audit(db, user, 'enrollment', e.id, renew ? 'meet_renewed' : 'meet_created', { meet_link: e.meet_link }, { meet_link: link.meet_link });
+  await audit(db, user, 'enrollment', e.id, renew ? 'meet_renewed' : kept ? 'meet_kept_from_last_course' : 'meet_created', { meet_link: e.meet_link }, { meet_link: link.meet_link });
   return { meet_link: link.meet_link };
 }
 

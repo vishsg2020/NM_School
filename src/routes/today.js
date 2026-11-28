@@ -7,6 +7,7 @@
 // see only their own records. Nothing is stored: every item is worked out from the records each time.
 const { bad, isValidDate, today, nowParts, addMinutes } = require('../util');
 const { nowMs } = require('../onboarding');
+const RISK = require('../at-risk');
 
 const PAUSED_DAYS = 7;
 const addDays = (d, n) => addMinutes(`${d}T00:00`, n * 1440).slice(0, 10);
@@ -152,6 +153,15 @@ module.exports = (app, { db, access }) => {
         const n = daysBetween(r.paused_from, day);
         add('overdue', { kind: 'paused', label: 'Paused', late: `${n} days`, at: r.paused_from, title: `${r.student_name} · ${r.course} ${r.class_mode}`,
           sub: `since ${dd(r.paused_from)} · "${r.reason}"`, action: { type: 'student', id: r.student_id, label: 'Restart', primary: true } });
+      }
+    }
+
+    // ---- At risk of leaving: 2+ signs or flagged; hidden 14 days after "Called the family" unless a new sign appears.
+    if (can('students') && mgr && day === t) {
+      for (const r of (await RISK.compute(db)).filter(x => x.at_risk && !x.hidden)) {
+        add('overdue', { kind: 'risk', label: 'At risk', title: `${r.student_name}${r.course ? ' · ' + r.course : ''}`,
+          sub: r.signs.map(x => x.text).join(' · ') + (r.checked_at ? ` · last called ${dd(r.checked_at.slice(0, 10))}` : ''),
+          action: { type: 'risk', id: r.student_id, name: r.student_name } });
       }
     }
 

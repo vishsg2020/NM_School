@@ -3,6 +3,7 @@ import { paymentForm, feePlanForm, enrollmentForm, openAdmission, paymentLinkFor
 import { scheduleForm } from './classes.js';
 import { historyList, shrinkImage, guessType, toBase64 } from './pretests.js';
 import { familyLabel } from '../tz.js';
+import { calledForm } from './today.js';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const slotText = e => (e.slot_days ? `${e.slot_days.split(',').map(d => DAYS[d]).join(', ')} at ${fmtTime(e.slot_time)} IST` : '—');
@@ -15,7 +16,7 @@ export async function renderList(page, { query }) {
     <div class="sub">${can('teacher') ? 'Students you teach.' : 'Every child with a Confirmed pre-test.'}</div></div></div>
     <form class="filters" id="sf" role="search" aria-label="Filter students">
       <div class="field grow"><label for="s-q">Search</label><input id="s-q" name="q" type="search" value="${f.q}" placeholder="Student, parent, Lead ID, Student ID"></div>
-      ${raw(can('manager') ? `<div class="field"><label for="s-st">Enrollment</label><select id="s-st" name="status">${options([['active', 'Active enrollment'], ['finishing', 'Finishing soon (3 or fewer classes left)'], ['renewed', 'Renewed'], ['enrolled', 'Admitted (any enrollment)'], ['awaiting', 'Awaiting admission setup'], ['flagged', '⚑ Flagged'], ['events', 'Wants event news'], ['archived', 'Removed (archived)']], f.status, 'All')}</select></div>` : '')}
+      ${raw(can('manager') ? `<div class="field"><label for="s-st">Enrollment</label><select id="s-st" name="status">${options([['active', 'Active enrollment'], ['finishing', 'Finishing soon (3 or fewer classes left)'], ['renewed', 'Renewed'], ['enrolled', 'Admitted (any enrollment)'], ['awaiting', 'Awaiting admission setup'], ['flagged', '⚑ Flagged'], ['risk', 'At risk of leaving'], ['events', 'Wants event news'], ['archived', 'Removed (archived)']], f.status, 'All')}</select></div>` : '')}
       <div class="field"><label for="s-sort">Sort by</label><select id="s-sort" name="sort">${raw(options([['newest', 'Newest admission first'], ['oldest', 'Oldest first'], ['name', 'Name A–Z'], ['remaining', 'Fewest classes remaining'], ['end_date', 'End date (soonest)'], ['teacher', 'Teacher']], f.sort))}</select></div>
       <input type="hidden" name="admitted" value="${f.admitted}"><input type="hidden" name="material" value="${query.material || ''}">${raw(linked.hidden)}
       <button class="btn" type="button" id="s-clear">Clear filters</button>
@@ -23,6 +24,7 @@ export async function renderList(page, { query }) {
     ${raw(linked.note)}
     ${raw(f.admitted ? `<p class="notice info">Showing students admitted in ${esc(f.admitted)}.</p>` : '')}
     ${raw(f.status === 'events' ? '<p class="notice info">Families who asked to hear about Nalla Malayalam events and workshops (on their student page after a course). <a class="btn small" href="/api/event-contacts.xlsx">Download list (Excel)</a></p>' : '')}
+    ${raw(f.status === 'risk' ? '<p class="notice info">Students with 2 or more signs (missed classes, fee overdue, a low rating, not renewing, paused long), or flagged. A call usually sorts it out. Change the signs in Settings.</p>' : '')}
     ${raw(f.status === 'finishing' ? '<p class="notice info">Active courses with 3 or fewer classes left and no renewal yet. Use <b>Renew</b> to set up the next course before this one ends.</p>' : '')}
     <p class="result-count" id="s-count" aria-live="polite"></p>
     <div id="s-list">${raw(stateBox('loading'))}</div>`;
@@ -47,7 +49,7 @@ export async function renderList(page, { query }) {
     drawMat().catch(e => { box.innerHTML = stateBox('error', 'Could not load', e.message); });
   }
   const form = page.querySelector('#sf'); const list = page.querySelector('#s-list');
-  let seq = 0;
+  let seq = 0; let lastRows = [];
   async function load() {
     const d = Object.fromEntries(new FormData(form)); setQuery(d);
     try { localStorage.setItem('nm.students.sort', d.sort); } catch { /* private mode */ }
@@ -55,15 +57,19 @@ export async function renderList(page, { query }) {
     try {
       const rows = await get('/api/students?' + new URLSearchParams(Object.entries(d).filter(([, v]) => v)));
       if (my !== seq) return;
+      lastRows = rows;
       page.querySelector('#s-count').textContent = `${rows.length} student${rows.length === 1 ? '' : 's'}`;
       list.innerHTML = table([
         { label: 'Student', cell: r => `<a href="#/student/${r.id}">${esc(r.student_name)}</a>${r.flagged_at ? ` <span class="pill red" title="${esc(r.flag_note)}">⚑</span>` : ''}${r.archived_at ? ' <span class="pill red">Removed</span>' : ''}<span class="sub">${esc(r.student_code)} · ${esc(r.lead_id)}${r.age ? ' · age ' + r.age : ''}</span>` },
         { label: 'Parent', cell: r => esc(r.parent_name || '—') + (r.phone ? `<span class="sub">${esc(r.phone)}</span>` : '') },
         { label: 'Course', cell: r => (r.course ? `${esc(r.course)}<span class="sub">${esc(r.class_mode)} · ${esc(r.teacher_name)}</span>` : pill('Awaiting setup', 'amber').__raw) },
         { label: 'Progress', cls: 'progress-cell', cell: r => (r.course ? `<progress max="${r.total_classes}" value="${r.completed_classes}" aria-label="Classes completed"></progress><span class="sub">${r.completed_classes} of ${r.total_classes} done · ${r.remaining_classes} left</span>` : '—') },
-        { label: 'Admitted', cell: r => (r.admission_date ? `<span class="nowrap">${esc(fmtDate(r.admission_date))}</span>` : '—') },
-        { label: 'End date', cell: r => (r.end_date ? `<span class="nowrap">${esc(fmtDate(r.end_date))}</span>` : '—') },
+        ...(d.status === 'risk' ? [] : [{ label: 'Admitted', cell: r => (r.admission_date ? `<span class="nowrap">${esc(fmtDate(r.admission_date))}</span>` : '—') },
+          { label: 'End date', cell: r => (r.end_date ? `<span class="nowrap">${esc(fmtDate(r.end_date))}</span>` : '—') }]),
         { label: 'Status', cell: r => (r.enrollment_status ? pill(r.enrollment_status).__raw : '—') + (r.renewal_id ? '<span class="sub">Renewal saved</span>' : '') },
+        ...(d.status === 'risk' && can('manager') ? [{ label: 'Signs', cell: r => `<span class="risk-signs">${(r.risk_signs || []).map(x => pill(x.text, x.key === 'flagged' ? 'red' : 'amber').__raw).join('')}</span>` },
+          { label: 'Last call', cell: r => (r.risk_checked_at ? `<span class="risk-call">${esc(fmtDate(r.risk_checked_at.slice(0, 10)))}<span class="sub">${esc(r.risk_checked_by || '')}${r.risk_check_note ? ': “' + esc(r.risk_check_note) + '”' : ''}</span></span>` : '<span class="muted">Not called</span>') },
+          { label: '', cls: 'cell-actions', cell: r => `<button class="btn small primary" type="button" data-called="${r.id}">Called the family</button>` }] : []),
         ...(d.status === 'finishing' && can('manager') ? [{ label: 'Next', cell: r => `${r.next_level ? `Teacher says: <b>${esc(r.next_level)}</b>` : '<span class="muted">No end-of-course report yet</span>'}` },
           { label: '', cls: 'cell-actions', cell: r => `<button class="btn small primary" type="button" data-renew="${r.enrollment_id}" data-sid="${r.id}">Renew</button>` }] : []),
       ], rows, { empty: 'No students found', emptyHint: can('teacher') ? ' Students appear when the Manager assigns them to you.' : '' });
@@ -73,6 +79,8 @@ export async function renderList(page, { query }) {
   form.addEventListener('input', e => { clearTimeout(t); t = setTimeout(load, e.target.type === 'search' ? 250 : 0); });
   form.addEventListener('submit', e => { e.preventDefault(); load(); });
   list.addEventListener('click', async ev => {
+    const k = ev.target.closest('[data-called]');
+    if (k) { const r = lastRows.find(x => String(x.id) === k.dataset.called); calledForm({ action: { id: r.id, name: r.student_name }, sub: (r.risk_signs || []).map(x => x.text).join(' · ') }, load); return; }
     const b = ev.target.closest('[data-renew]'); if (!b) return;
     const [e, st] = await Promise.all([get('/api/enrollments/' + b.dataset.renew), get('/api/students/' + b.dataset.sid)]);
     openAdmission(st, load, { renew: e });

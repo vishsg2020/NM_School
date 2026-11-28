@@ -2206,3 +2206,67 @@ test('After the course: KVS coupon, WhatsApp community, events answer on the stu
   assert.ok(!td.items.some(i => i.label === 'Course completed' && i.action.id === e.student_id), 'gone once sent');
   await db.run(`DELETE FROM app_settings WHERE key = 'after_course'`);
 });
+
+test('At risk: signs, Today card, Students filter, "Called the family"; join tracking; renewal keeps the Meet link', async () => {
+  assert.equal((await M.get('/api/settings/at-risk')).data.min_signs, 2);
+  assert.equal((await S.get('/api/at-risk')).status, 403);
+  assert.equal((await M.put('/api/settings/at-risk', { misses: 0, weeks: 4, fee_days: 7, paused_days: 14, min_signs: 2 })).status, 400);
+  // A student with two signs: 2 missed classes in 4 weeks and a fee 10+ days overdue.
+  const e = await db.get(`SELECT e.* FROM enrollments e JOIN students s ON s.id = e.student_id WHERE e.status = 'Active' AND s.archived_at IS NULL AND s.flagged_at IS NULL
+    AND (SELECT COUNT(*) FROM classes c WHERE c.enrollment_id = e.id) >= 2 ORDER BY e.id LIMIT 1`);
+  const cls = await db.all('SELECT id, status, scheduled_at FROM classes WHERE enrollment_id = ? ORDER BY id LIMIT 2', [e.id]);
+  await db.run(`UPDATE classes SET status = 'Student Absent', scheduled_at = '2026-10-0' || (id % 2 + 5) || 'T18:00' WHERE id IN (?, ?)`, [cls[0].id, cls[1].id]);
+  const pay = await db.get('SELECT id, status, date FROM payments WHERE enrollment_id = ? ORDER BY id LIMIT 1', [e.id]);
+  await db.run(`UPDATE payments SET status = 'Pending', date = '2026-10-01' WHERE id = ?`, [pay.id]);
+  let list = (await M.get('/api/at-risk')).data;
+  let me = list.find(x => x.student_id === e.student_id);
+  assert.ok(me && me.at_risk && !me.hidden, JSON.stringify(me));
+  assert.deepEqual(me.signs.map(x => x.key).sort(), ['fee', 'misses']);
+  assert.match(me.signs.find(x => x.key === 'fee').text, /14 days overdue/);
+  let td = (await M.get('/api/today')).data;
+  assert.ok(td.items.some(i => i.kind === 'risk' && i.action.id === e.student_id && i.bucket === 'overdue'));
+  assert.ok(!(await T1.get('/api/today')).data.items.some(i => i.kind === 'risk'), 'teachers do not see it');
+  const st = (await M.get('/api/students?status=risk')).data.find(x => x.id === e.student_id);
+  assert.ok(st && st.risk_signs.length === 2);
+  // Called the family: a note is needed; then hidden for 14 days.
+  assert.equal((await M.post(`/api/students/${e.student_id}/risk-check`, {})).status, 400);
+  assert.equal((await M.post(`/api/students/${e.student_id}/risk-check`, { note: 'Exams, back next week' })).status, 200);
+  td = (await M.get('/api/today')).data;
+  assert.ok(!td.items.some(i => i.kind === 'risk' && i.action.id === e.student_id), 'hidden after the call');
+  assert.ok((await M.get('/api/students?status=risk')).data.some(x => x.id === e.student_id && x.risk_check_note === 'Exams, back next week'), 'still listed under Students');
+  // A new sign brings the card back.
+  await db.run(`UPDATE students SET flagged_at = '2026-10-15T10:00:00Z', flag_note = 'Parent unhappy' WHERE id = ?`, [e.student_id]);
+  td = (await M.get('/api/today')).data;
+  assert.ok(td.items.some(i => i.kind === 'risk' && i.action.id === e.student_id), 'back with a new sign');
+  // Restore.
+  await db.run(`UPDATE students SET flagged_at = NULL, flag_note = NULL, risk_checked_at = NULL, risk_signs = NULL WHERE id = ?`, [e.student_id]);
+  await db.run('UPDATE payments SET status = ?, date = ? WHERE id = ?', [pay.status, pay.date, pay.id]);
+  for (const c of cls) await db.run('UPDATE classes SET status = ?, scheduled_at = ? WHERE id = ?', [c.status, c.scheduled_at, c.id]);
+
+  // Join tracking: the family taps "Join class" 5 minutes after the start.
+  const tok = 'join-test-token-123';
+  await db.run('UPDATE enrollments SET share_token = ? WHERE id = ?', [tok, e.id]);
+  const c = await db.get(`SELECT id FROM classes WHERE enrollment_id = ? AND status = 'Scheduled' ORDER BY scheduled_at LIMIT 1`, [e.id]);
+  await db.run(`UPDATE classes SET scheduled_at = '2026-10-15T18:00' WHERE id = ?`, [c.id]);
+  process.env.NOW_OVERRIDE = '2026-10-15T18:05:00+05:30';
+  try {
+    assert.equal((await anon.post('/api/public/student/nope/join', {})).status, 404);
+    let r = await anon.post(`/api/public/student/${tok}/join`, {});
+    assert.equal(r.status, 200); assert.equal(r.data.class, c.id);
+    process.env.NOW_OVERRIDE = '2026-10-15T18:09:00+05:30';
+    await anon.post(`/api/public/student/${tok}/join`, {}); // a second tap keeps the first time
+    assert.equal((await M.get('/api/classes/' + c.id)).data.family_joined_at, '2026-10-15T18:05');
+    process.env.NOW_OVERRIDE = '2026-10-16T09:00:00+05:30';
+    r = await anon.post(`/api/public/student/${tok}/join`, {});
+    assert.equal(r.data.class, null, 'no class now: the link still opens');
+  } finally { delete process.env.NOW_OVERRIDE; }
+
+  // A renewed 1:1 course on Google Meet keeps the link the family already has.
+  const { ensureCourseMeet } = require('../src/course-meet');
+  const two = await db.all(`SELECT id FROM enrollments WHERE class_mode = '1:1' AND slot_days IS NOT NULL AND slot_time IS NOT NULL ORDER BY id LIMIT 2`);
+  await db.run(`UPDATE enrollments SET meet_link = 'https://meet.google.com/keep-me-now', meet_event_id = NULL, platform = 'Google Meet' WHERE id = ?`, [two[0].id]);
+  await db.run(`UPDATE enrollments SET meet_link = NULL, meet_event_id = NULL, platform = 'Google Meet', renewal_of = ? WHERE id = ?`, [two[0].id, two[1].id]);
+  assert.equal((await ensureCourseMeet(db, two[1].id)).meet_link, 'https://meet.google.com/keep-me-now');
+  assert.equal((await db.get('SELECT meet_link FROM enrollments WHERE id = ?', [two[1].id])).meet_link, 'https://meet.google.com/keep-me-now');
+  await db.run('UPDATE enrollments SET renewal_of = NULL WHERE id = ?', [two[1].id]);
+});

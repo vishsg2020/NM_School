@@ -1,11 +1,11 @@
 // Today (menu, under Dashboard): what needs doing for a day, in three columns: Overdue · do first, Today, Coming up · get ready.
 // Each card has its kind (coloured edge) and one button. The day can be moved with ‹ › or picked.
-import { get, esc, html, raw, fmtTime, todayLocal, addDays, go, toast } from '../core.js';
+import { get, esc, html, raw, fmtTime, todayLocal, addDays, go, toast, drawer, api, onSubmit } from '../core.js';
 import { familyAfter } from '../tz.js';
 import { activityForm } from './classes.js';
 import { paymentForm, sendReminder } from './admissions.js';
 
-const KIND = { class: 'cl', fee: 'fe', demo: 'de', call: 'ca', course: 'co', paused: 'pa', other: 'ot' };
+const KIND = { class: 'cl', fee: 'fe', demo: 'de', call: 'ca', course: 'co', paused: 'pa', risk: 'rk', other: 'ot' };
 const COLS = [['overdue', 'Overdue', 'do first'], ['today', 'Today', ''], ['upcoming', 'Coming up', 'get ready']];
 const LONG = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 const SHORT = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -22,6 +22,7 @@ function whenText(x, day) {
 function button(x) {
   const a = x.action;
   if (a.type === 'class') return `<button class="btn small primary" type="button" data-class="${a.id}">Update class</button>`;
+  if (a.type === 'risk') return `<div class="row tc-btns"><a class="btn small" href="#/student/${a.id}">Open</a><button class="btn small primary" type="button" data-called="${a.id}">Called the family</button></div>`;
   if (a.type === 'fee') return `<div class="row tc-btns"><button class="btn small" type="button" data-remind="${a.id}">Remind</button><button class="btn small primary" type="button" data-paid="${a.id}">Mark paid</button></div>`;
   const href = { candidate: `#/candidate/${a.id}`, lead: `#/lead/${a.id}`, student: `#/student/${a.id}`, leave: `#/leave?case=${a.id}` }[a.type];
   const label = a.label || (a.type === 'lead' ? 'Log call' : 'Open');
@@ -74,6 +75,23 @@ export async function render(page, { query }) {
   page.onclick = e => {
     const c = e.target.closest('[data-class]'); if (c) { activityForm(c.dataset.class, reload); return; }
     const r = e.target.closest('[data-remind]'); if (r) { sendReminder(r.dataset.remind, null, () => { toast('Reminder recorded'); reload(); }); return; }
+    const k = e.target.closest('[data-called]'); if (k) { const x = d.items.find(i => i.action.type === 'risk' && String(i.action.id) === k.dataset.called); calledForm(x, reload); return; }
     const p = e.target.closest('[data-paid]'); if (p) { const x = byId(p.dataset.paid); if (x) paymentForm({ ...x.action.payment, status: 'Paid', date: todayLocal(), method: x.action.payment.method || 'UPI' }, reload); }
   };
+}
+
+/** At risk → "Called the family": a short note; the card goes for 14 days unless a new sign appears. */
+export function calledForm(x, after) {
+  drawer({
+    title: `Called the family · ${x.action.name}`,
+    body: html`<form id="rk-form" novalidate>
+      <p class="small">${x.sub}</p>
+      <div class="field"><label for="rk-note">What did the family say? *</label><textarea id="rk-note" name="note" maxlength="500" required placeholder="e.g. Exams this month, back from the 10th. Happy with the teacher."></textarea></div>
+      <p class="small muted">The student leaves the list for 14 days, unless a new sign appears.</p>
+    </form>`,
+    foot: '<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="rk-form">Save</button>',
+    onMount: (dlg, close) => onSubmit(dlg.querySelector('#rk-form'), async v => {
+      await api('POST', `/api/students/${x.action.id}/risk-check`, v); close(); toast('Saved'); after();
+    }),
+  });
 }

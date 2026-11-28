@@ -20,7 +20,7 @@ export async function render(page, ctx) {
 }
 
 async function renderGeneral(page, { query }) {
-  const [g, fb, terms, rem, pay, co, roy, em, ac] = await Promise.all([get('/api/settings/google'), get('/api/settings/feedback'), get('/api/settings/terms'), get('/api/settings/reminders'), get('/api/settings/pay-rates'), get('/api/call-options'), get('/api/settings/royalty'), get('/api/settings/email'), get('/api/settings/after-course')]);
+  const [g, fb, terms, rem, pay, co, roy, em, ac, rk] = await Promise.all([get('/api/settings/google'), get('/api/settings/feedback'), get('/api/settings/terms'), get('/api/settings/reminders'), get('/api/settings/pay-rates'), get('/api/call-options'), get('/api/settings/royalty'), get('/api/settings/email'), get('/api/settings/after-course'), get('/api/settings/at-risk')]);
   const rate = (k, label) => html`<div class="field"><label for="pr-${k}">${label} (₹)</label><input id="pr-${k}" name="${k}" type="number" min="0" value="${pay.rates[k]}"></div>`;
   const account = g.account_email || g.suggested_account;
   const status = g.connected
@@ -120,6 +120,20 @@ async function renderGeneral(page, { query }) {
       </form>
     </section>
 
+    <section class="panel" id="at-risk"><h2>At risk of leaving</h2>
+      <p class="small muted">A student shows on Today and under Students → At risk with this many signs (or when flagged). Signs: missed classes, fee overdue, a class rated 2★ or less or "would recommend" 6 or less, 1–3 classes left with no renewal (or said "maybe"/"no" to continuing), paused too long.</p>
+      <form id="rk-set" novalidate>
+        <div class="grid3">
+          <div class="field"><label for="rk-m">Missed classes</label><input id="rk-m" name="misses" type="number" min="1" max="20" value="${rk.misses}"></div>
+          <div class="field"><label for="rk-w">…in the last (weeks)</label><input id="rk-w" name="weeks" type="number" min="1" max="26" value="${rk.weeks}"></div>
+          <div class="field"><label for="rk-f">Fee overdue by (days)</label><input id="rk-f" name="fee_days" type="number" min="1" max="90" value="${rk.fee_days}"></div>
+          <div class="field"><label for="rk-p">Paused for (days)</label><input id="rk-p" name="paused_days" type="number" min="1" max="180" value="${rk.paused_days}"></div>
+          <div class="field"><label for="rk-n">Signs needed</label><input id="rk-n" name="min_signs" type="number" min="1" max="5" value="${rk.min_signs}"></div>
+        </div>
+        <button class="btn" type="submit">Save</button>
+      </form>
+    </section>
+
     <section class="panel"><h2>Terms on the student page</h2>
       <p class="small muted">Shown to parents on the student page link (one rule per line, numbered automatically).</p>
       <form id="terms-form" novalidate>
@@ -165,6 +179,7 @@ async function renderGeneral(page, { query }) {
   });
   onSubmit(page.querySelector('#ac-form'), async v => { await api('PUT', '/api/settings/after-course', { ...v, ask_events: !!v.ask_events }); toast('After-the-course settings saved'); });
   page.querySelector('#ac-default').addEventListener('click', () => { page.querySelector('#ac-msg').value = ac.default_message; });
+  onSubmit(page.querySelector('#rk-set'), async v => { await api('PUT', '/api/settings/at-risk', v); toast('At-risk settings saved'); });
   onSubmit(page.querySelector('#terms-form'), async v => { await api('PUT', '/api/settings/terms', v); toast('Terms saved'); });
   page.querySelector('#terms-default').addEventListener('click', () => { page.querySelector('#terms-t').value = terms.default; });
   onSubmit(page.querySelector('#rem-form'), async v => { await api('PUT', '/api/settings/reminders', v); toast('Reminder settings saved'); });

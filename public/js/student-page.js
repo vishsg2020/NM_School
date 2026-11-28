@@ -109,7 +109,7 @@ function calendar(ym, classes) {
       ${s.paused_from ? `<p class="sp-missed">Classes are <b>paused</b> from ${esc(dateText(s.paused_from))}. The new end date is shared when classes restart.</p>` : ''}
       ${s.terminated_on ? `<p class="sp-missed">This course ended on <b>${esc(dateText(s.terminated_on))}</b>.</p>` : ''}
       ${next && !s.paused_from && !s.terminated_on ? `<p class="sp-next">Next class: <b>${esc(dateText(next.at.slice(0, 10)))}, ${esc(time12(next.at.slice(11, 16)))} IST${next.local ? ` (${esc(next.local)})` : ''}</b>${next.substitute ? ` · with ${esc(next.substitute)} (substitute)` : ''}</p>` : ''}
-      ${s.meet_link && !s.terminated_on ? `<a class="sp-join" href="${esc(s.meet_link)}" target="_blank" rel="noopener">Join class on Google Meet</a><p class="small muted">Same link every class. Join a few minutes early.</p>` : ''}
+      ${s.meet_link && !s.terminated_on ? `<a class="sp-join" id="sp-join" href="${esc(s.meet_link)}" target="_blank" rel="noopener">Join class on Google Meet</a><p class="small muted">Same link every class. Join a few minutes early.</p>` : ''}
       ${(() => { const m = s.classes.filter(c => c.moved && c.at.slice(0, 10) >= todayIST()); return m.length ? `<p class="small">${m.map(c => `${esc(dateText(c.at.slice(0, 10)))}: ${c.moved === 'holiday' ? 'holiday, class moved to the end of the course' : c.moved === 'leave' ? 'teacher on leave, class moved to the end of the course' : 'holiday, no class'}`).join('<br>')}</p>` : ''; })()}
       ${s.missed ? `<p class="sp-missed">Missed classes so far: <b>${s.missed}</b></p>` : ''}
       ${(s.payments || []).length ? `<section class="sp-fees"><h2>Fees</h2>${s.payments.map(p => `<div class="sp-fee"><span><b>${esc(p.stage === 'Extra' ? 'Extra class' : p.stage)} ₹${Number(p.amount).toLocaleString('en-IN')}</b>
@@ -124,6 +124,10 @@ function calendar(ym, classes) {
       <ol class="sp-terms">${s.terms.map(t => `<li>${esc(t)}</li>`).join('')}</ol>
       <p class="fb-foot">Times are India time (IST)${s.slot_local ? ', with your local time in brackets' : ''}. Questions? Reply on WhatsApp.</p>`;
     wireDone();
+    // The teacher sees that the family joined (and when). The Meet link opens either way.
+    box.querySelector('#sp-join')?.addEventListener('click', () => {
+      fetch(`/api/public/student/${encodeURIComponent(token)}/join`, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'nm-app' }, body: '{}' }).catch(() => {});
+    });
     box.querySelector('#prev').addEventListener('click', () => { ym = addMonth(ym, -1); draw(); });
     box.querySelector('#next').addEventListener('click', () => { ym = addMonth(ym, 1); draw(); });
     box.querySelectorAll('[data-pay]').forEach(b => b.addEventListener('click', async () => {

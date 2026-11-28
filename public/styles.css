@@ -779,6 +779,11 @@ details.more[open] > summary { margin-bottom: 10px; }
 .k.k-co { background: #F3EFD9; color: #6B5A10; } .tcard.k-co { border-left-color: #B39A1E; }
 .k.k-pa { background: #EEF0EF; color: #4A5651; } .tcard.k-pa { border-left-color: #8A948F; }
 .k.k-ot { background: #F2F2F2; color: #555; } .tcard.k-ot { border-left-color: #999; }
+.k.k-rk { background: #FBE4E1; color: #9A2A1E; } .tcard.k-rk { border-left-color: #C0392B; }
+.risk-signs { display: flex; flex-wrap: wrap; gap: 4px; min-width: 170px; }
+.risk-call { display: block; min-width: 180px; }
+.risk-signs .pill { white-space: normal; }
+.joined-ok { color: var(--green, #2E8B62); } .joined-late { color: var(--amber, #8A4A12); }
 .late { display: inline-block; font-size: 11.5px; background: var(--red-soft); color: var(--red); border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
 @media (max-width: 820px) {
   .ttiles { gap: 6px; } .ttile { padding: 8px 10px; } .ttile b { font-size: 22px; } .ttile span { font-size: 11.5px; }

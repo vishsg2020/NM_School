@@ -154,10 +154,17 @@ async function createCourseMeeting(db, s, e, minutes) {
   return { meet_link: meetLinkOf(ev), meet_event_id: ev.id };
 }
 
+/** A renewed course keeps its Meet link: the recurring event now runs to the new end date (on the new weekly days). */
+function extendCourseMeeting(db, s, eventId, e) {
+  const days = (e.slot_days || '').split(',').filter(Boolean).map(d => RDAY[Number(d)]);
+  if (!days.length) return null;
+  const until = (e.end_date || e.start_date).replace(/-/g, '') + 'T235959Z';
+  return calendar(db, s, 'PATCH', `${CAL}/${encodeURIComponent(eventId)}?sendUpdates=none`, { recurrence: [`RRULE:FREQ=WEEKLY;BYDAY=${days.join(',')};UNTIL=${until}`] });
+}
 const moveMeeting = (db, s, c, minutes) => calendar(db, s, 'PATCH', `${CAL}/${encodeURIComponent(c.meet_event_id)}?sendUpdates=none`, eventBody(c, minutes));
 const deleteMeeting = (db, s, eventId) => calendar(db, s, 'DELETE', `${CAL}/${encodeURIComponent(eventId)}?sendUpdates=none`);
 
 module.exports = {
   SCOPES, SUGGESTED_ACCOUNT, setFetch, readSettings, saveSettings, isConnected, authUrl, exchangeCode, revoke,
-  createMeeting, moveMeeting, deleteMeeting, createCourseMeeting,
+  createMeeting, moveMeeting, deleteMeeting, createCourseMeeting, extendCourseMeeting,
 };
