@@ -15,13 +15,14 @@ export async function renderList(page, { query }) {
     <div class="sub">${can('teacher') ? 'Students you teach.' : 'Every child with a Confirmed pre-test.'}</div></div></div>
     <form class="filters" id="sf" role="search" aria-label="Filter students">
       <div class="field grow"><label for="s-q">Search</label><input id="s-q" name="q" type="search" value="${f.q}" placeholder="Student, parent, Lead ID, Student ID"></div>
-      ${raw(can('manager') ? `<div class="field"><label for="s-st">Enrollment</label><select id="s-st" name="status">${options([['active', 'Active enrollment'], ['finishing', 'Finishing soon (3 or fewer classes left)'], ['renewed', 'Renewed'], ['enrolled', 'Admitted (any enrollment)'], ['awaiting', 'Awaiting admission setup'], ['flagged', '⚑ Flagged'], ['archived', 'Removed (archived)']], f.status, 'All')}</select></div>` : '')}
+      ${raw(can('manager') ? `<div class="field"><label for="s-st">Enrollment</label><select id="s-st" name="status">${options([['active', 'Active enrollment'], ['finishing', 'Finishing soon (3 or fewer classes left)'], ['renewed', 'Renewed'], ['enrolled', 'Admitted (any enrollment)'], ['awaiting', 'Awaiting admission setup'], ['flagged', '⚑ Flagged'], ['events', 'Wants event news'], ['archived', 'Removed (archived)']], f.status, 'All')}</select></div>` : '')}
       <div class="field"><label for="s-sort">Sort by</label><select id="s-sort" name="sort">${raw(options([['newest', 'Newest admission first'], ['oldest', 'Oldest first'], ['name', 'Name A–Z'], ['remaining', 'Fewest classes remaining'], ['end_date', 'End date (soonest)'], ['teacher', 'Teacher']], f.sort))}</select></div>
       <input type="hidden" name="admitted" value="${f.admitted}"><input type="hidden" name="material" value="${query.material || ''}">${raw(linked.hidden)}
       <button class="btn" type="button" id="s-clear">Clear filters</button>
     </form>
     ${raw(linked.note)}
     ${raw(f.admitted ? `<p class="notice info">Showing students admitted in ${esc(f.admitted)}.</p>` : '')}
+    ${raw(f.status === 'events' ? '<p class="notice info">Families who asked to hear about Nalla Malayalam events and workshops (on their student page after a course). <a class="btn small" href="/api/event-contacts.xlsx">Download list (Excel)</a></p>' : '')}
     ${raw(f.status === 'finishing' ? '<p class="notice info">Active courses with 3 or fewer classes left and no renewal yet. Use <b>Renew</b> to set up the next course before this one ends.</p>' : '')}
     <p class="result-count" id="s-count" aria-live="polite"></p>
     <div id="s-list">${raw(stateBox('loading'))}</div>`;
@@ -170,6 +171,7 @@ export async function renderProfile(page, { id }) {
       ${raw(evaluationBlock(e, isMgr))}
       ${raw(missedBlock(e, isMgr))}
       ${raw(endOfCourse(e))}
+      ${raw(isMgr && courseDone(e) ? `<div class="ac-box hidden" data-ac="${e.id}"></div>` : '')}
     </section>`).join('') + html`<section class="panel"><h2>Recent classes</h2>${raw(table([
       { label: 'Class', cell: c => `<a href="#/classes?student=${s.id}&open=${c.id}">${esc(c.class_code)}</a>` },
       { label: 'When', cell: c => esc(fmtDT(c.scheduled_at)) },
@@ -177,6 +179,8 @@ export async function renderProfile(page, { id }) {
       { label: 'Topics', cell: c => esc(c.topics || '—') },
     ], s.classes.slice(0, 12), { empty: 'No classes scheduled yet' }))}</section>`;
 
+  // Manager: course finished → the course-complete message (KVS coupon, community, events) and what the family said.
+  if (isMgr) for (const e of s.enrollments.filter(courseDone)) afterCourseBox(wrap.querySelector(`[data-ac="${e.id}"]`), e, s, reload);
   // Manager: show the parent's course feedback on finished enrollments.
   if (isMgr) {
     for (const e of s.enrollments.filter(courseDone)) {
@@ -553,3 +557,30 @@ function wireStudentActions(page, s, reload) {
     await api('POST', `/api/students/${s.id}/restore`, {}); toast('Student restored'); reload();
   });
 }
+
+
+/** Course finished: the WhatsApp message to send (coupon, community, events link) and the family's answers. */
+async function afterCourseBox(box, e, s, reload) {
+  if (!box) return;
+  let a; try { a = await get(`/api/enrollments/${e.id}/after-course`); } catch { return; }
+  if (!a.finished) return;
+  const ch = { whatsapp: 'WhatsApp', email: 'Email', call: 'Call' };
+  const ev = a.events.optin === 'yes' ? pill('Yes · ' + a.events.channels.map(c => ch[c] || c).join(', '), 'green').__raw
+    : a.events.optin === 'no' ? pill('No thanks', '').__raw : pill('Not answered yet', 'amber').__raw;
+  box.innerHTML = html`<h3>Course complete · message for the family</h3>
+    <div class="msg-preview">${a.message}</div>
+    <div class="row tc-btns"><a class="btn primary" id="ac-send-${e.id}" href="https://wa.me/${waDigits(a.phone)}?text=${encodeURIComponent(a.message)}" target="_blank" rel="noopener">Send on WhatsApp</a>
+      <button class="btn" type="button" data-ac-copy>Copy</button></div>
+    <p class="small muted">${raw((a.sent_at ? `Sent ${esc(fmtStamp(a.sent_at))}${a.sent_by ? ' by ' + esc(a.sent_by) : ''}. ` : 'Not sent yet. ')
+      + (a.coupon ? `Coupon <b>${esc(a.coupon.code)}</b>${a.coupon.valid_until ? ' until ' + esc(fmtDate(a.coupon.valid_until)) : ''}. ` : 'No coupon set (Settings → General → After the course). '))}</p>
+    <p class="small">Events and workshops: ${raw(ev)}${a.events.email ? ' · ' + esc(a.events.email) : ''}
+      · WhatsApp community: ${raw(a.community.joined_at ? pill('Joined', 'green').__raw + ` <button class="btn small" type="button" data-ac-comm="0">Undo</button>` : `${pill('Not marked', '').__raw} <button class="btn small" type="button" data-ac-comm="1">Mark joined</button>`)}</p>`;
+  box.classList.remove('hidden');
+  const sent = () => api('POST', `/api/enrollments/${e.id}/after-course/sent`, {}).then(() => window.dispatchEvent(new Event('nm:changed'))).catch(() => {});
+  box.querySelector(`#ac-send-${e.id}`).addEventListener('click', () => { sent(); setTimeout(reload, 800); });
+  box.querySelector('[data-ac-copy]').addEventListener('click', () => { copyText(a.message, 'Message copied'); sent(); });
+  box.querySelectorAll('[data-ac-comm]').forEach(b => b.addEventListener('click', async () => {
+    await api('POST', `/api/students/${s.id}/community`, { joined: b.dataset.acComm === '1' }); toast('Saved'); reload();
+  }));
+}
+const waDigits = phone => { let d = String(phone || '').replace(/\D/g, '').replace(/^00/, ''); if (d.length === 11 && d.startsWith('0')) d = d.slice(1); if (d.length === 10) d = '91' + d; return d; };

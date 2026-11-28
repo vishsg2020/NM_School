@@ -773,6 +773,7 @@ module.exports = (app, { db , access }) => {
     // Removed (archived) students are hidden unless asked for (PT-03).
     if (q.status === 'archived') where.push('s.archived_at IS NOT NULL'); else where.push('s.archived_at IS NULL');
     if (q.status === 'flagged') where.push('s.flagged_at IS NOT NULL');
+    if (q.status === 'events') where.push("s.events_optin = 'yes'"); // asked to hear about events and workshops
     if (q.q) { where.push('(c.student_name ILIKE @q OR c.parent_name ILIKE @q OR c.lead_id ILIKE @q OR s.student_code ILIKE @q)'); p.q = `%${q.q}%`; }
     if (q.status === 'awaiting') where.push('NOT EXISTS (SELECT 1 FROM enrollments x WHERE x.student_id = s.id)');
     if (q.status === 'enrolled') where.push('EXISTS (SELECT 1 FROM enrollments x WHERE x.student_id = s.id)');

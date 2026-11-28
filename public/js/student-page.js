@@ -43,8 +43,62 @@ function calendar(ym, classes) {
   const slot = s.slot_days ? `${s.slot_days.split(',').map(d => DAYS[d]).join(' · ')}` : '—';
   const next = s.classes.find(c => c.kind === 'upcoming' && c.at.slice(0, 10) >= todayIST());
 
+  // Course finished: congratulations, the KVS Bundles coupon, the WhatsApp community and the events question.
+  const ac = s.after_course;
+  const doneHtml = () => {
+    if (!ac) return '';
+    const c = ac.coupon; const ev = ac.events; const yes = ev.optin === 'yes'; const ch = new Set(ev.channels);
+    return `<section class="ac-hero"><div class="ac-big" aria-hidden="true">🎉</div><h2>${esc(s.student.split(' ')[0])} finished ${esc(s.course)}!</h2>
+        <p>${s.total_classes} classes with ${esc(s.teacher.name)} · completed ${esc(dateText(ac.finished_on))}</p></section>
+      ${c ? `<section class="ac-coupon"><b>A gift: ${esc(c.offer)}</b><div class="small">on KVS book bundles at nallamalayalam.in</div>
+        <div class="ac-code" id="ac-code">${esc(c.code)}</div>
+        ${c.valid_until ? `<div class="small">Use it by ${esc(dateText(c.valid_until))}</div>` : ''}
+        <div class="ac-btns"><button type="button" class="ac-btn" id="ac-copy">Copy code</button><a class="ac-btn primary" href="${esc(c.shop_url)}" target="_blank" rel="noopener">Shop KVS Bundles ↗</a></div></section>` : ''}
+      ${ac.community_url ? `<section class="ac-card"><b>Join the Nalla Malayalam family</b><p class="small">Our WhatsApp community: stories, tips and news for parents.</p>
+        <a class="ac-wa" href="${esc(ac.community_url)}" target="_blank" rel="noopener">Join the WhatsApp community</a></section>` : ''}
+      ${ac.ask_events ? `<section class="ac-card"><b>Events and workshops</b><p class="small">Would you like to hear about Nalla Malayalam events and workshops?</p>
+        <form id="ac-ev" novalidate>
+          <label class="ac-row"><input type="radio" name="optin" value="yes" ${yes ? 'checked' : ''}> Yes, tell me</label>
+          <label class="ac-row"><input type="radio" name="optin" value="no" ${ev.optin === 'no' ? 'checked' : ''}> No, thank you</label>
+          <fieldset class="ac-ch ${yes ? '' : 'hidden'}" id="ac-ch"><legend class="small">How should we tell you? (choose any)</legend>
+            <label class="ac-row"><input type="checkbox" name="ch" value="whatsapp" ${ch.has('whatsapp') || !ev.optin ? 'checked' : ''}> WhatsApp</label>
+            <label class="ac-row"><input type="checkbox" name="ch" value="email" ${ch.has('email') ? 'checked' : ''}> Email</label>
+            <input type="email" name="email" id="ac-email" class="${ch.has('email') ? '' : 'hidden'}" placeholder="you@example.com" value="${esc(ev.email)}" aria-label="Email address">
+            <label class="ac-row"><input type="checkbox" name="ch" value="call" ${ch.has('call') ? 'checked' : ''}> A phone call</label></fieldset>
+          <button type="submit" class="sp-join ac-save">Save</button>
+          <p class="small muted" id="ac-msg" role="status">${ev.optin ? 'Saved. You can change this any time on this page.' : 'You can change this any time on this page.'}</p>
+        </form></section>` : ''}`;
+  };
+  const wireDone = () => {
+    if (!ac) return;
+    box.querySelector('#ac-copy')?.addEventListener('click', async e => {
+      try { await navigator.clipboard.writeText(ac.coupon.code); e.target.textContent = 'Copied ✓'; } catch { e.target.textContent = ac.coupon.code; }
+    });
+    const f = box.querySelector('#ac-ev'); if (!f) return;
+    const sync = () => {
+      const yes = f.querySelector('[name=optin]:checked')?.value === 'yes';
+      f.querySelector('#ac-ch').classList.toggle('hidden', !yes);
+      f.querySelector('#ac-email').classList.toggle('hidden', !f.querySelector('[value=email]').checked);
+    };
+    f.addEventListener('change', sync);
+    f.addEventListener('submit', async ev => {
+      ev.preventDefault();
+      const msg = f.querySelector('#ac-msg'); const btn = f.querySelector('button[type=submit]');
+      const optin = f.querySelector('[name=optin]:checked')?.value;
+      if (!optin) { msg.textContent = 'Choose Yes or No.'; return; }
+      const body = { optin, channels: [...f.querySelectorAll('[name=ch]:checked')].map(x => x.value), email: f.querySelector('#ac-email').value };
+      btn.disabled = true;
+      try {
+        const r = await fetch(`/api/public/student/${encodeURIComponent(token)}/events`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'nm-app' }, body: JSON.stringify(body) });
+        const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Please try again');
+        ac.events = { optin: j.optin, channels: j.channels, email: j.email || '' };
+        msg.textContent = j.optin === 'yes' ? 'Thank you! We will tell you about our events and workshops.' : 'Saved. We won\'t send event news.';
+      } catch (e) { msg.textContent = e.message; } finally { btn.disabled = false; }
+    });
+  };
+
   const draw = () => {
-    box.innerHTML = `
+    box.innerHTML = `${doneHtml()}
       <div class="sp-teacher">${s.teacher.photo ? `<img src="/api/public/student/${encodeURIComponent(token)}/teacher-photo" alt="">` : '<span class="sp-av" aria-hidden="true"></span>'}
         <div><b>Teacher: ${esc(s.teacher.name)}</b>${s.teacher.about ? `<div class="small">${esc(s.teacher.about)}</div>` : ''}</div></div>
       <div class="sp-stats">
@@ -69,6 +123,7 @@ function calendar(ym, classes) {
       <h2 class="sp-terms-h">Terms</h2>
       <ol class="sp-terms">${s.terms.map(t => `<li>${esc(t)}</li>`).join('')}</ol>
       <p class="fb-foot">Times are India time (IST)${s.slot_local ? ', with your local time in brackets' : ''}. Questions? Reply on WhatsApp.</p>`;
+    wireDone();
     box.querySelector('#prev').addEventListener('click', () => { ym = addMonth(ym, -1); draw(); });
     box.querySelector('#next').addEventListener('click', () => { ym = addMonth(ym, 1); draw(); });
     box.querySelectorAll('[data-pay]').forEach(b => b.addEventListener('click', async () => {

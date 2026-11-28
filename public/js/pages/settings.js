@@ -20,7 +20,7 @@ export async function render(page, ctx) {
 }
 
 async function renderGeneral(page, { query }) {
-  const [g, fb, terms, rem, pay, co, roy, em] = await Promise.all([get('/api/settings/google'), get('/api/settings/feedback'), get('/api/settings/terms'), get('/api/settings/reminders'), get('/api/settings/pay-rates'), get('/api/call-options'), get('/api/settings/royalty'), get('/api/settings/email')]);
+  const [g, fb, terms, rem, pay, co, roy, em, ac] = await Promise.all([get('/api/settings/google'), get('/api/settings/feedback'), get('/api/settings/terms'), get('/api/settings/reminders'), get('/api/settings/pay-rates'), get('/api/call-options'), get('/api/settings/royalty'), get('/api/settings/email'), get('/api/settings/after-course')]);
   const rate = (k, label) => html`<div class="field"><label for="pr-${k}">${label} (₹)</label><input id="pr-${k}" name="${k}" type="number" min="0" value="${pay.rates[k]}"></div>`;
   const account = g.account_email || g.suggested_account;
   const status = g.connected
@@ -28,7 +28,7 @@ async function renderGeneral(page, { query }) {
     : pill('Not connected', 'amber');
 
   page.innerHTML = html`<div class="page-head"><div><h1>Settings</h1>
-      <div class="sub">Royalty, fee reminders, teacher pay rates, parent feedback, student page terms and the Google account used for Meet links.</div></div></div>
+      <div class="sub">Royalty, fee reminders, teacher pay rates, parent feedback, after the course, student page terms and the Google account used for Meet links.</div></div></div>
     ${raw(query.google === 'connected' ? '<div class="notice info" role="status">Google account connected. New confirmed pre-tests will get a Meet link.</div>' : '')}
     ${raw(query.google === 'error' ? `<div class="notice error" role="alert">Could not connect Google: ${esc(query.msg || 'unknown error')}</div>` : '')}
 
@@ -101,6 +101,25 @@ async function renderGeneral(page, { query }) {
       </form>
     </section>
 
+    <section class="panel" id="after-course"><h2>After the course</h2>
+      <p class="small muted">When a course's last class is completed, the family's student page shows congratulations, the KVS Bundles coupon, the WhatsApp community and a question about events. Staff send the message below from the student profile (and from Today).</p>
+      <form id="ac-form" novalidate>
+        <div class="grid3">
+          <div class="field"><label for="ac-code">KVS Bundles coupon code</label><input id="ac-code" name="coupon_code" maxlength="40" value="${ac.coupon_code}" placeholder="e.g. NMKVS15"><div class="hint">Create the code on the website first. One code for everyone; leave empty for no coupon.</div></div>
+          <div class="field"><label for="ac-offer">What it gives</label><input id="ac-offer" name="offer" maxlength="120" value="${ac.offer}" placeholder="15% off any KVS Bundle"></div>
+          <div class="field"><label for="ac-days">Use within (days)</label><input id="ac-days" name="valid_days" type="number" min="0" max="365" value="${ac.valid_days}"><div class="hint">0 = no date shown</div></div>
+        </div>
+        <div class="grid2">
+          <div class="field"><label for="ac-shop">KVS Bundles shop link</label><input id="ac-shop" name="shop_url" maxlength="300" value="${ac.shop_url}"></div>
+          <div class="field"><label for="ac-comm">WhatsApp community invite link</label><input id="ac-comm" name="community_url" maxlength="300" value="${ac.community_url}" placeholder="https://chat.whatsapp.com/…"><div class="hint">Empty = the community button is hidden.</div></div>
+        </div>
+        <div class="field"><label for="ac-msg">Course-complete message (WhatsApp)</label><textarea id="ac-msg" name="message" rows="5" maxlength="2000">${ac.message}</textarea>
+          <div class="hint">Filled in for each student: {student} {course} {coupon_line} {community_line} {page_link} {coupon_code} {offer} {shop_link} {community_link}. Empty lines are left out.</div></div>
+        <label class="check"><input type="checkbox" name="ask_events" ${ac.ask_events ? 'checked' : ''}> Ask families on the student page whether they want to hear about events and workshops (WhatsApp, email or a call)</label>
+        <div class="row top-gap"><button class="btn" type="submit">Save</button><button class="btn" type="button" id="ac-default">Use the standard message</button></div>
+      </form>
+    </section>
+
     <section class="panel"><h2>Terms on the student page</h2>
       <p class="small muted">Shown to parents on the student page link (one rule per line, numbered automatically).</p>
       <form id="terms-form" novalidate>
@@ -144,6 +163,8 @@ async function renderGeneral(page, { query }) {
     if (!ok) return;
     await api('DELETE', '/api/settings/google/connection'); toast('Google disconnected'); reload();
   });
+  onSubmit(page.querySelector('#ac-form'), async v => { await api('PUT', '/api/settings/after-course', { ...v, ask_events: !!v.ask_events }); toast('After-the-course settings saved'); });
+  page.querySelector('#ac-default').addEventListener('click', () => { page.querySelector('#ac-msg').value = ac.default_message; });
   onSubmit(page.querySelector('#terms-form'), async v => { await api('PUT', '/api/settings/terms', v); toast('Terms saved'); });
   page.querySelector('#terms-default').addEventListener('click', () => { page.querySelector('#terms-t').value = terms.default; });
   onSubmit(page.querySelector('#rem-form'), async v => { await api('PUT', '/api/settings/reminders', v); toast('Reminder settings saved'); });

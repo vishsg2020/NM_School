@@ -119,7 +119,7 @@ module.exports = (app, { db, access }) => {
       const rows = await db.all(`SELECT e.id, e.course, e.class_mode, e.next_level, e.total_classes - e.completed_classes AS left_n, s.id AS student_id, c.student_name,
           (SELECT MAX(substr(scheduled_at,1,10)) FROM classes WHERE enrollment_id = e.id AND status NOT IN ('Cancelled','Rescheduled')) AS last_day
         FROM enrollments e JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id
-        WHERE e.status = 'Active' AND e.total_classes - e.completed_classes <= 3 AND NOT EXISTS (SELECT 1 FROM enrollments y WHERE y.renewal_of = e.id)
+        WHERE e.status = 'Active' AND e.total_classes - e.completed_classes BETWEEN 1 AND 3 AND NOT EXISTS (SELECT 1 FROM enrollments y WHERE y.renewal_of = e.id)
           ${teacher ? 'AND e.teacher_id = @tid' : ''}`, { tid: user.teacher_id || -1 });
       for (const r of rows) {
         const lastToday = r.last_day === day;
@@ -129,6 +129,17 @@ module.exports = (app, { db, access }) => {
           sub: [r.next_level ? `Teacher recommends: ${r.next_level}` : null, !lastToday && r.last_day ? `ends ${dd(r.last_day)}` : null].filter(Boolean).join(' · '),
           action: { type: 'student', id: r.student_id, label: mgr ? 'Renew' : 'Open', primary: mgr } });
       }
+    }
+
+    // ---- Course completed: send the course-complete message (KVS coupon, community, events), for two weeks.
+    if (can('students') && mgr) {
+      const rows = await db.all(`SELECT e.id, e.course, e.class_mode, s.id AS student_id, c.student_name, d.done
+        FROM enrollments e JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id
+        JOIN LATERAL (SELECT MAX(substr(scheduled_at,1,10)) AS done FROM classes WHERE enrollment_id = e.id AND status = 'Completed') d ON true
+        WHERE e.complete_msg_at IS NULL AND e.completed_classes >= e.total_classes AND e.total_classes > 0
+          AND d.done BETWEEN @from AND @day`, { from: addDays(day, -14), day });
+      for (const r of rows) add(bucket(r.done), { kind: 'course', label: 'Course completed', at: r.done, title: `${r.student_name} · ${r.course} ${r.class_mode}`,
+        sub: 'send the coupon and community invite', action: { type: 'student', id: r.student_id, label: 'Send message', primary: true } });
     }
 
     // ---- Paused for more than a week.

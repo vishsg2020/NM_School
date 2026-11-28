@@ -53,6 +53,17 @@ module.exports.publicRoutes = (app, { db }) => {
     FROM enrollments e JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id
     JOIN teachers t ON t.id = e.teacher_id WHERE e.share_token = ?`, [String(token || '').slice(0, 64)]);
 
+  // Course finished: congratulations, the KVS Bundles coupon, the WhatsApp community and the events question.
+  async function afterCourse(e) {
+    const AC = require('../after-course');
+    const doneOn = await AC.finishedOn(db, e);
+    if (!doneOn) return null;
+    const s = await AC.settings(db);
+    const st = await db.get('SELECT events_optin, events_channels, events_email FROM students WHERE id = ?', [e.student_id]);
+    return { finished_on: doneOn, coupon: AC.coupon(s, doneOn), community_url: s.community_url || null, ask_events: s.ask_events,
+      events: { optin: st.events_optin, channels: st.events_channels ? st.events_channels.split(',') : [], email: st.events_email || '' } };
+  }
+
   app.get('/api/public/student/:token', async (req, res) => {
     const e = await load(req.params.token);
     if (!e) throw notFound('Student page');
@@ -80,6 +91,7 @@ module.exports.publicRoutes = (app, { db }) => {
         .map(p => ({ id: p.id, stage: p.stage, amount: p.amount, status: p.status, date: p.date, receipt: p.status === 'Paid' && p.receipt_token ? `/api/public/receipt/${p.receipt_token}.pdf` : null })),
       pay_online: (await require('../billing').liveState(db)).live,
       terms: (await termsText(db)).split('\n').map(x => x.trim()).filter(Boolean),
+      after_course: await afterCourse(e),
     });
   });
 

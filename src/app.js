@@ -59,6 +59,7 @@ function createApp(db) {
   require('./routes/student-actions').publicRoutes(app, ctx);
   require('./routes/leave').publicRoutes(app, ctx);
   require('./routes/billing').publicRoutes(app, ctx);
+  require('./routes/after-course').publicRoutes(app, ctx);
   app.use('/api', requireAuth);
   require('./routes/users')(app, ctx);
   require('./routes/teachers')(app, ctx);
@@ -81,6 +82,7 @@ function createApp(db) {
   require('./routes/leave')(app, ctx);
   require('./routes/billing')(app, ctx);
   require('./routes/today')(app, ctx);
+  require('./routes/after-course')(app, ctx);
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
   app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html', maxAge: '1h' }));

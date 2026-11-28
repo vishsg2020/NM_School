@@ -2157,3 +2157,52 @@ test('Today: overdue / today / coming up, per role, any day', async () => {
   await db.run(`DELETE FROM enrollment_pauses WHERE enrollment_id = ? AND paused_from = '2026-10-01'`, [e.id]);
   await db.run(`UPDATE enrollments SET status = 'Active' WHERE id = ?`, [e.id]);
 });
+
+test('After the course: KVS coupon, WhatsApp community, events answer on the student page; Today card', async () => {
+  let r = await M.get('/api/settings/after-course');
+  assert.equal(r.status, 200); assert.equal(r.data.shop_url, 'https://www.nallamalayalam.in/books'); assert.equal(r.data.coupon_code, '');
+  assert.equal((await S.get('/api/settings/after-course')).status, 403);
+  assert.equal((await M.put('/api/settings/after-course', { coupon_code: 'NMKVS15' })).status, 400, 'a coupon needs its offer');
+  assert.equal((await M.put('/api/settings/after-course', { coupon_code: 'NMKVS15', offer: '15% off', community_url: 'http://x' })).status, 400, 'https only');
+  r = await M.put('/api/settings/after-course', { coupon_code: 'nmkvs15', offer: '15% off any KVS Bundle', valid_days: 21, community_url: 'https://chat.whatsapp.com/ABC', ask_events: true });
+  assert.equal(r.status, 200, JSON.stringify(r.data)); assert.equal(r.data.coupon_code, 'NMKVS15');
+
+  // A course whose classes are all done.
+  const e = await db.get(`SELECT e.* FROM enrollments e WHERE EXISTS (SELECT 1 FROM classes c WHERE c.enrollment_id = e.id AND c.status = 'Completed') ORDER BY e.id LIMIT 1`);
+  const done = (await db.get(`SELECT MAX(substr(scheduled_at,1,10)) d FROM classes WHERE enrollment_id = ? AND status = 'Completed'`, [e.id])).d;
+  await db.run('UPDATE enrollments SET completed_classes = total_classes, complete_msg_at = NULL WHERE id = ?', [e.id]);
+  r = await M.get(`/api/enrollments/${e.id}/after-course`);
+  assert.equal(r.status, 200); assert.equal(r.data.finished, true); assert.equal(r.data.finished_on, done);
+  assert.match(r.data.message, /NMKVS15/); assert.match(r.data.message, /chat\.whatsapp\.com\/ABC/); assert.match(r.data.message, /\/s\//);
+  assert.equal(r.data.coupon.valid_until, new Date(Date.parse(done + 'T00:00:00Z') + 21 * 864e5).toISOString().slice(0, 10));
+  const token = r.data.page_link.split('/s/')[1];
+  // Today shows "Course completed" until the message is sent.
+  let td = (await M.get('/api/today?date=' + done)).data;
+  assert.ok(td.items.some(i => i.label === 'Course completed' && i.action.id === e.student_id));
+  // The family's page.
+  const pg = (await anon.get(`/api/public/student/${token}`)).data;
+  assert.equal(pg.after_course.coupon.code, 'NMKVS15'); assert.equal(pg.after_course.community_url, 'https://chat.whatsapp.com/ABC'); assert.equal(pg.after_course.ask_events, true);
+  const ev = b => anon.post(`/api/public/student/${token}/events`, b);
+  assert.equal((await ev({})).status, 400);
+  assert.equal((await ev({ optin: 'yes', channels: [] })).status, 400, 'choose a way');
+  assert.equal((await ev({ optin: 'yes', channels: ['email'], email: 'not-an-email' })).status, 400);
+  r = await ev({ optin: 'yes', channels: ['whatsapp', 'email', 'fax'], email: 'Parent@Example.com' });
+  assert.equal(r.status, 200, JSON.stringify(r.data)); assert.deepEqual(r.data.channels, ['whatsapp', 'email']);
+  let list = (await M.get('/api/event-contacts')).data;
+  const me = list.find(x => x.id === e.student_id);
+  assert.ok(me && me.channels === 'WhatsApp, Email' && me.email === 'parent@example.com');
+  assert.ok((await M.get('/api/students?status=events')).data.some(x => x.id === e.student_id));
+  assert.equal((await M.raw('/api/event-contacts.xlsx')).status, 200);
+  assert.equal((await S.get('/api/event-contacts')).status, 403);
+  // Changing their mind.
+  await ev({ optin: 'no' });
+  assert.ok(!(await M.get('/api/event-contacts')).data.some(x => x.id === e.student_id));
+  // Community tick and "sent".
+  assert.equal((await M.post(`/api/students/${e.student_id}/community`, { joined: true })).status, 200);
+  assert.equal((await M.post(`/api/enrollments/${e.id}/after-course/sent`, {})).status, 200);
+  r = (await M.get(`/api/enrollments/${e.id}/after-course`)).data;
+  assert.ok(r.sent_at && r.community.joined_at);
+  td = (await M.get('/api/today?date=' + done)).data;
+  assert.ok(!td.items.some(i => i.label === 'Course completed' && i.action.id === e.student_id), 'gone once sent');
+  await db.run(`DELETE FROM app_settings WHERE key = 'after_course'`);
+});
