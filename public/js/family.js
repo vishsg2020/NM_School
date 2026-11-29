@@ -16,8 +16,18 @@ const store = { get: k => { try { return localStorage.getItem(k); } catch { retu
 async function call(method, url, body) {
   const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'nm-app' }, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
   const j = await r.json().catch(() => ({}));
+  if (r.status === 503 && j.code === 'DOWNTIME') { downtime(); const e = new Error('Downtime'); e.status = 503; e.downtime = true; throw e; }
   if (!r.ok) { const e = new Error(j.error || 'Something went wrong. Please try again.'); e.status = r.status; throw e; }
   return j;
+}
+
+/** Demo time (staff training): the family login is closed for a short while. Links already sent keep working. */
+function downtime() {
+  outBtn.classList.add('hidden'); sub.textContent = 'Downtime';
+  box.innerHTML = `<div class="fb-done"><div class="fb-big">Downtime</div><p>The family page is closed for a short while. Please try again a little later.</p>
+    <p class="small muted">Questions? WhatsApp <a href="https://wa.me/919645209001">+91 96452 09001</a>.</p>
+    <button class="btn primary fb-send" type="button" id="dt-retry">Try again</button></div>`;
+  box.querySelector('#dt-retry').addEventListener('click', () => location.reload());
 }
 
 // ---------- Sign in ----------
@@ -42,7 +52,7 @@ function signIn(msg) {
     try {
       await call('POST', '/api/family/signin', { phone: f.phone.value, code: f.code.value });
       history.replaceState(null, '', '/family'); start();
-    } catch (e) { f.querySelector('#si-err').textContent = e.message; btn.disabled = false; }
+    } catch (e) { if (e.downtime) return; f.querySelector('#si-err').textContent = e.message; btn.disabled = false; }
   });
   (f.code.value ? f.phone : f.code).focus();
 }
@@ -178,6 +188,7 @@ async function start(kidId) {
     if (!me.students.length) { box.innerHTML = '<div class="fb-done"><div class="fb-big">No classes yet</div><p>Please ask us on WhatsApp: +91 96452 09001.</p></div>'; outBtn.classList.remove('hidden'); return; }
     await home(me, kidId || Number(store.get('fam-kid')) || null);
   } catch (e) {
+    if (e.downtime) return;
     if (e.status === 401) return signIn();
     box.innerHTML = `<p class="fb-err">${esc(e.message)}</p>`;
   }

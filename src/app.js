@@ -5,9 +5,20 @@ const cookieParser = require('cookie-parser');
 const { createAuth, requireAuth } = require('./auth');
 const { createAccess } = require('./access');
 const { HttpError } = require('./util');
+const { createDemoDb, createSwitchDb } = require('./db');
+const { demoContext } = require('./demo-context');
+const demoTime = require('./demo');
 
-function createApp(db) {
+// Demo time: these always use the real data — sign-in, users and Roles & access, the Demo time switch itself, and
+// everything parents, customers and other services open (public links, family login, webhooks).
+const REAL_PATHS = /^\/(login|logout|health|me|me\/password|demo-time(\/.*)?|users(\/.*)?|access|public\/.*|family\/.*|hooks\/.*)$/;
+const LOCKED = req => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && /^\/(users(\/.*)?|access)$/.test(req.path);
+const downtime = () => new HttpError(503, 'Downtime: the app is in Demo time for training. Please try again later.', { code: 'DOWNTIME' });
+
+function createApp(realDb) {
   const app = express();
+  const demoDb = createDemoDb(realDb.pool, demoTime.SCHEMA);
+  const db = createSwitchDb(realDb, demoDb);
   app.disable('x-powered-by');
   // Netlify (and most hosts) sit behind a proxy; trust it so req.ip is the visitor's address.
   if (process.env.TRUST_PROXY || process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME) app.set('trust proxy', process.env.TRUST_PROXY || true);
@@ -31,7 +42,7 @@ function createApp(db) {
   app.use(express.json({ limit: '200kb' }));
   app.use(cookieParser());
 
-  const auth = createAuth(db);
+  const auth = createAuth(realDb);
   app.use(auth.loadUser);
 
   // CSRF defence: state-changing API calls must be JSON and carry a custom header,
@@ -43,11 +54,26 @@ function createApp(db) {
     next();
   });
 
-  const access = createAccess(db);
+  const access = createAccess(realDb);
   app.locals.onboardingEmail = require('./email').emailHooks(db).onboardingAlert;
-  const ctx = { db, auth, access };
+  const ctx = { db, realDb, demoDb, auth, access };
+
+  // Demo time switch: checked on every API request (in the REAL settings), so everyone moves over on their next click.
+  app.use('/api', async (req, res, next) => {
+    try {
+      const st = await demoTime.state(realDb);
+      res.set('X-NM-Demo', st.on ? '1' : '0');
+      if (!st.on) return next();
+      if (/^\/family\//.test(req.path)) throw downtime(); // parents' family login: Downtime (links already sent keep working)
+      if (req.user && req.user.access_role === 'teacher' && req.path !== '/logout') throw downtime(); // teachers: Downtime, session kept
+      if (LOCKED(req)) throw new HttpError(423, 'Locked during Demo time. Users and Roles & access can be changed after the Admin stops the demo.', { code: 'DEMO_LOCKED' });
+      if (REAL_PATHS.test(req.path) || !req.user) return next();
+      demoContext.run({ demo: true }, next);
+    } catch (e) { next(e); }
+  });
   app.post('/api/login', async (req, res) => {
     const user = await auth.login(req, res, req.body.email, req.body.password);
+    if (user.access_role === 'teacher' && (await demoTime.state(realDb)).on) { await auth.logout(req, res); throw downtime(); }
     res.json({ user });
   });
   app.post('/api/logout', async (req, res) => { await auth.logout(req, res); res.json({ ok: true }); });
@@ -87,6 +113,7 @@ function createApp(db) {
   require('./routes/after-course')(app, ctx);
   require('./routes/at-risk')(app, ctx);
   require('./routes/family')(app, ctx);
+  require('./routes/demo-time')(app, ctx);
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
   app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html', maxAge: '1h' }));
@@ -104,6 +131,7 @@ function createApp(db) {
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, _next) => {
     if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, ...err.extra });
+    if (['DEMO_TIME', 'DEMO_NOT_READY'].includes(err.code) && err.status) return res.status(err.status).json({ error: err.message, code: err.code });
     if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON body' });
     if (err.code === '22P02' || err.code === '22007' || err.code === '22008') return res.status(400).json({ error: 'A value has the wrong format' });
     if (err.code === '23505') return res.status(409).json({ error: 'This record already exists' });

@@ -11,6 +11,7 @@ const configured = () => !!(keys().id && keys().secret);
 const mode = () => (keys().id.startsWith('rzp_live_') ? 'live' : keys().id.startsWith('rzp_test_') ? 'test' : null);
 
 async function call(method, path, body) {
+  require('./demo-context').notInDemo('Online payment links'); // Demo time: no real Razorpay links
   const k = keys();
   const r = await fetchImpl(API + path, {
     method, headers: { Authorization: 'Basic ' + Buffer.from(`${k.id}:${k.secret}`).toString('base64'), ...(body ? { 'Content-Type': 'application/json' } : {}) },

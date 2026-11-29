@@ -1,4 +1,13 @@
-import { api, get, esc, html, raw, pill, table, drawer, onSubmit, options, toast, roleName, state, fmtStamp, ROLE_OPTIONS } from '../core.js';
+import { api, get, esc, html, raw, pill, table, drawer, onSubmit, options, toast, roleName, state, fmtStamp, ROLE_OPTIONS, isDemo } from '../core.js';
+
+const LOCK_NOTE = '<div class="notice info demo-lock" role="status"><b>Locked during Demo time.</b> Users and Roles &amp; access can be changed again after the Admin stops the demo.</div>';
+/** Demo time: show the note and switch off every control on the page (the server refuses changes anyway). */
+export function lockForDemo(page) {
+  if (!isDemo()) return;
+  page.querySelector('.page-head')?.insertAdjacentHTML('afterend', LOCK_NOTE);
+  page.querySelectorAll('button, input, select, textarea').forEach(x => { x.disabled = true; });
+}
+
 
 export async function render(page) {
   const [users, teachers] = await Promise.all([get('/api/users'), get('/api/teachers/options')]);
@@ -17,6 +26,7 @@ export async function render(page) {
     const b = e.target.closest('[data-edit]');
     if (b) userForm(users.find(u => String(u.id) === b.dataset.edit), teachers, users, reload);
   });
+  lockForDemo(page);
 }
 
 function userForm(u, teachers, users, after) {

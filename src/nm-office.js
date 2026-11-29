@@ -42,6 +42,7 @@ async function call(path, etag) {
  * decides "Close classes" or "Classes run as usual".
  */
 async function sync(db, { force = false, reason = 'manual' } = {}) {
+  if (require('./demo-context').inDemo()) return { ok: false, message: 'NM Office is not synced in Demo time (practice data).' };
   if (!configured()) return { ok: false, message: 'NM Office is not connected (NM_OFFICE_URL is not set)' };
   const st = await readState(db);
   const now = new Date().toISOString();
@@ -126,6 +127,7 @@ async function sync(db, { force = false, reason = 'manual' } = {}) {
 
 /** Safety net: when the copy is older than 15 minutes, check the versions (cheap) and refetch if they changed. */
 async function maybeSync(db) {
+  if (require('./demo-context').inDemo()) return null;
   if (!configured()) return null;
   const st = await readState(db);
   if (st.checked_at && Date.now() - Date.parse(st.checked_at) < STALE_MS) return null;

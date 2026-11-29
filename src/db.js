@@ -63,6 +63,81 @@ function createDb(pool) {
 }
 
 /**
+ * Demo time practice copy: the same pool, but every query runs in its own transaction whose search_path is the demo
+ * schema ONLY (no public behind it). Before anything runs, current_schema() must be that schema; if it isn't (schema
+ * missing, pooler oddity…), the query is refused. A table missing in demo is an error, never a read of the real one.
+ */
+class DemoSchemaError extends Error {}
+function createDemoDb(pool, schema = 'demo') {
+  if (!/^[a-z_][a-z0-9_]*$/.test(schema)) throw new Error('Bad schema name');
+  async function scoped(fn) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const r = await client.query(`SELECT set_config('search_path', $1, true) AS sp, current_schema() AS cs`, [schema]);
+      if (!r.rows[0] || r.rows[0].cs !== schema) {
+        const e = new DemoSchemaError(`Demo time: the practice copy (schema "${schema}") is not ready, so nothing was done.`);
+        e.status = 503; e.code = 'DEMO_NOT_READY'; throw e;
+      }
+      const out = await fn(wrap({ query: q => client.query(q) }));
+      await client.query('COMMIT');
+      return out;
+    } catch (e) {
+      try { await client.query('ROLLBACK'); } catch { /* connection may be gone */ }
+      throw e;
+    } finally {
+      client.release();
+    }
+  }
+  return {
+    all: (sql, params) => scoped(t => t.all(sql, params)),
+    get: (sql, params) => scoped(t => t.get(sql, params)),
+    run: (sql, params) => scoped(t => t.run(sql, params)),
+    tx: fn => scoped(fn),
+    pool, schema, isDemo: true,
+  };
+}
+
+/**
+ * Local development only: the bundled PGlite database runs every connection through ONE session, so two requests'
+ * transactions can see each other's settings (e.g. a Demo time search_path). This pool lets one query or transaction
+ * run at a time. Supabase gives each transaction its own server connection, so production never needs it.
+ */
+function serialPool(pool) {
+  const { AsyncLocalStorage } = require('async_hooks');
+  const holder = new AsyncLocalStorage();
+  let chain = Promise.resolve(); let current = null;
+  const lock = () => { let release; const p = new Promise(r => { release = r; }); const prev = chain; chain = chain.then(() => p); return prev.then(() => release); };
+  const mine = () => current !== null && holder.getStore() === current; // the request holding the turn (inside its own transaction)
+  return {
+    query: async (...a) => {
+      if (mine()) return pool.query(...a);
+      const release = await lock(); try { return await pool.query(...a); } finally { release(); }
+    },
+    connect: async () => {
+      if (mine()) return pool.connect();
+      const release = await lock(); const token = {}; current = token; holder.enterWith(token);
+      const client = await pool.connect(); let done = false;
+      return { query: (...a) => client.query(...a), release: (...a) => { if (done) return; done = true; client.release(...a); current = null; release(); } };
+    },
+    end: () => pool.end(),
+  };
+}
+
+/** The db every route uses: the practice copy inside a Demo time request, the real data everywhere else. */
+function createSwitchDb(real, demo) {
+  const { inDemo } = require('./demo-context');
+  const pick = () => (inDemo() ? demo : real);
+  return {
+    all: (sql, params) => pick().all(sql, params),
+    get: (sql, params) => pick().get(sql, params),
+    run: (sql, params) => pick().run(sql, params),
+    tx: fn => pick().tx(fn),
+    pool: real.pool, real, demo,
+  };
+}
+
+/**
  * Production pool from DATABASE_URL (e.g. Supabase's transaction pooler, port 6543).
  * TLS: verified against a CA certificate when one is supplied (DATABASE_CA_CERT env var with the PEM text,
  * or the file db/ca.crt); otherwise encrypted without certificate verification (libpq "sslmode=require").
@@ -97,4 +172,4 @@ function readCaCert() {
 
 const isUniqueViolation = e => e && e.code === '23505';
 
-module.exports = { createDb, databasePool, toPg, isUniqueViolation, readCaCert };
+module.exports = { serialPool, createDemoDb, createSwitchDb, DemoSchemaError, createDb, databasePool, toPg, isUniqueViolation, readCaCert };

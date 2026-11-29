@@ -9,6 +9,7 @@ async function emailSettings(db) {
 
 /** Sends one email; returns { sent, reason }. Never throws for a delivery problem. */
 async function sendEmail(db, { to, subject, text }, { force = false } = {}) {
+  if (require('./demo-context').inDemo()) return { sent: false, reason: 'Emails are not sent in Demo time.' };
   const s = await emailSettings(db);
   if (!s.configured) return { sent: false, reason: 'Email is not set up (RESEND_API_KEY and EMAIL_FROM in Netlify).' };
   if (!s.enabled && !force) return { sent: false, reason: 'Email is switched off in Settings.' };

@@ -12,7 +12,7 @@ require('./load-env');
 const path = require('path');
 const pg = require('pg');
 const { createDb, databasePool } = require('../src/db');
-const { applyMigrations } = require('../src/migrate');
+const { applyAll } = require('../src/migrate');
 const { importCallsWorkbook } = require('../src/calls-import');
 
 const file = process.argv.slice(2).find(a => !a.startsWith('--'));
@@ -28,7 +28,7 @@ if (!file) { console.error('Usage: npm run import:calls -- "/path/Sales_Manageme
     pool = new pg.Pool({ connectionString: await devDb.start(), max: 1 });
   }
   try {
-    await applyMigrations(pool);
+    await applyAll(pool);
     const stats = await importCallsWorkbook(createDb(pool), path.resolve(file), { dry });
     console.log(dry ? 'Dry run: nothing was saved. This is what the import would do:' : 'Imported.', stats);
   } finally {

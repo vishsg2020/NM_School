@@ -333,6 +333,22 @@ period is a single month (for example This month).
   (uses the Google account connected in Settings). A 3:1 / 10:1 group shares one link. It shows on the student profile
   (Copy message for family, New link), as **Join Meet** on Class Activity, and as **Join class** on the parent page.
 
+### Demo time (training on practice data)
+
+Settings → General → Demo time (Admin). While it is on, every signed-in staff member works on a practice copy, the
+`demo` schema in the same database, with made-up sample data (`db/demo-sample.json`; **Reset practice data** reloads it,
+with dates moved to around today). Nothing done in the demo reaches the real tables.
+
+- `npm run migrate` applies every migration to both the real tables and `demo`. Start is refused unless `demo` exists,
+  has every migration and a test query really lands there.
+- Demo queries run in their own transaction with `search_path` set to `demo` only (no `public` behind it), after checking
+  `current_schema()` is `demo`; otherwise nothing runs.
+- Always the real data: sign-in and sessions, Users and Roles & access (locked while the demo is on), the Demo time switch,
+  public links (class page, feedback, receipts, payments, leave choice), webhooks and the scheduled alerts.
+- Teachers and the family login see a Downtime screen. Google Meet, Razorpay links, emails and the NM Office sync are off
+  in the demo. Start, stop and reset are in the audit log.
+- Make a new sample: `node scripts/seed-demo.js ./data/demo-pg && node scripts/export-demo-sample.js ./data/demo-pg`.
+
 ### NM Office feed (optional, read-only)
 
 When NM Office is ready, it becomes the source of leave and public holidays; School keeps a local copy and never writes

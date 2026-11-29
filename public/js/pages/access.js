@@ -1,6 +1,7 @@
 // Settings → Roles & access (Admin only): what each role can see (View) and change (Edit), per area.
 // The server checks the same grid on every request; the menu and buttons only follow it.
 import { api, get, esc, html, raw, toast, fmtStamp } from '../core.js';
+import { lockForDemo } from './users.js';
 
 const LV = [['none', '—'], ['view', 'View'], ['edit', 'Edit']];
 
@@ -38,4 +39,5 @@ export async function render(page) {
     try { await api('PUT', '/api/access', { grid, reason: form.reason.value }); toast('Access saved'); window.dispatchEvent(new Event('nm:rerender')); }
     catch (err) { toast(err.message, 'error'); } finally { btn.disabled = false; }
   });
+  lockForDemo(page);
 }

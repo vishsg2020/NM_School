@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const path = require('path');
 const pg = require('pg');
 const { createDb } = require('../src/db');
-const { applyMigrations } = require('../src/migrate');
+const { applyMigrations, applyAll } = require('../src/migrate');
 const { createApp } = require('../src/app');
 const { hashPassword } = require('../src/auth');
 
@@ -41,7 +41,7 @@ test.before(async () => {
   devDb = new NetlifyDB({ logger: () => {} });
   const cs = await devDb.start();
   pool = new pg.Pool({ connectionString: cs, max: 4 });
-  await applyMigrations(pool);
+  await applyAll(pool); // real tables and the Demo time practice copy
   db = createDb(pool);
   const h = hashPassword(pw);
   managerId = (await db.get(`INSERT INTO users (name,email,password_hash,role) VALUES ('Anasooya','m@x.in',?,'admin') RETURNING id`, [h])).id;
@@ -2318,7 +2318,7 @@ test('Family login: sign-in link, registration, profile edits in history, siblin
   assert.equal((await F.get('/api/family/me')).status, 401);
   assert.equal((await F.post('/api/family/signin', { phone: e.phone, code: code1 })).status, 400, 'older link stopped working');
   assert.equal((await F.post('/api/family/signin', { phone: '+1 555 000 1234', code })).status, 400, 'wrong number');
-  r = await F.post('/api/family/signin', { phone: '+91 ' + e.phone_norm.slice(-10), code: code.toLowerCase() });
+  r = await F.post('/api/family/signin', { phone: ` ${e.phone} `, code: code.toLowerCase() });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal((await client().post('/api/family/signin', { phone: e.phone, code })).status, 400, 'a link works once');
   let me = (await F.get('/api/family/me')).data;
@@ -2366,4 +2366,67 @@ test('Family login: sign-in link, registration, profile edits in history, siblin
   assert.ok(box.registered_at && box.last_login_at && box.signed_in_phones === 1 && box.instagram === 'anju.reads');
   assert.equal((await M.post(`/api/students/${sid}/family-signout`, {})).data.signed_out, 1);
   assert.equal((await F.get('/api/family/me')).status, 401);
+});
+
+test('Demo time: practice copy isolated from the real data; locks, Downtime, real-only links, reset, refusal', async () => {
+  const { createDemoDb } = require('../src/db');
+  // The guard: a demo connection to a schema that isn't there never runs anything (and never falls back to public).
+  await assert.rejects(createDemoDb(db.pool, 'nope_schema').get('SELECT 1 AS x FROM students LIMIT 1'), /not ready/);
+  const demoDb = createDemoDb(db.pool, 'demo');
+  assert.equal((await demoDb.get('SELECT current_schema() AS cs')).cs, 'demo');
+
+  assert.equal((await S.post('/api/demo-time/start', {})).status, 403, 'Admin only');
+  let r = await M.get('/api/demo-time');
+  assert.equal(r.data.on, false); assert.equal(r.data.check.ok, true, JSON.stringify(r.data.check));
+  // Refused when the practice copy is behind the real data.
+  const last = (await demoDb.get('SELECT name FROM schema_migrations ORDER BY name DESC LIMIT 1')).name;
+  await demoDb.run('DELETE FROM schema_migrations WHERE name = ?', [last]);
+  r = await M.post('/api/demo-time/start', {});
+  assert.equal(r.status, 409); assert.match(r.data.error, /missing 1 database update/);
+  await demoDb.run('INSERT INTO schema_migrations (name) VALUES (?)', [last]);
+
+  const realLeads = (await db.get('SELECT COUNT(*)::int AS n FROM leads')).n;
+  const realStudents = (await db.get('SELECT COUNT(*)::int AS n FROM students')).n;
+  r = await M.post('/api/demo-time/start', {});
+  assert.equal(r.status, 200, JSON.stringify(r.data)); assert.equal(r.data.on, true);
+  // Everyone signed in is on the practice copy now: the sample, not the real records.
+  const sres = await fetch(base + '/api/students', { headers: { Cookie: '' } }); assert.equal(sres.headers.get('x-nm-demo'), '1');
+  const st = (await M.get('/api/students')).data;
+  assert.ok(st.length && st.every(x => /Demo/.test(x.student_name)), 'sample students only');
+  // A call logged in the demo stays in the demo.
+  r = await S.post('/api/calls', { phone: '+91 90000 12345', name: 'Practice Lead', response: 'Not Interested' });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  assert.equal((await db.get('SELECT COUNT(*)::int AS n FROM leads')).n, realLeads, 'real leads untouched');
+  assert.ok(await demoDb.get(`SELECT 1 AS x FROM leads WHERE name = 'Practice Lead'`));
+  // Practice records show the real person who made them.
+  assert.equal((await demoDb.get(`SELECT u.name FROM leads l JOIN users u ON u.id = l.created_by WHERE l.name = 'Practice Lead'`)).name, 'Sam Sales');
+  // Users and Roles & access: locked (viewing still works, on the real list).
+  assert.equal((await M.post('/api/users', { name: 'X', email: 'x@x.in', password: 'longpassword1', role: 'sales' })).status, 423);
+  assert.equal((await M.put('/api/access', { grid: {} })).status, 423);
+  assert.ok((await M.get('/api/users')).data.some(u => u.email === 'm@x.in'));
+  // Teachers: Downtime (session kept); a teacher signing in gets Downtime too.
+  r = await T1.get('/api/today'); assert.equal(r.status, 503); assert.equal(r.data.code, 'DOWNTIME');
+  r = await client().post('/api/login', { email: 't1@x.in', password: pw }); assert.equal(r.status, 503); assert.equal(r.data.code, 'DOWNTIME');
+  // Parents: the family login shows Downtime; links already sent (class page, receipts…) keep using the real data.
+  r = await client().post('/api/family/signin', { phone: '+91 90000 00000', code: 'ABCDEFGH' }); assert.equal(r.data.code, 'DOWNTIME');
+  const realTok = (await db.get('SELECT share_token FROM enrollments WHERE share_token IS NOT NULL LIMIT 1')).share_token;
+  assert.equal((await anon.get(`/api/public/student/${realTok}`)).status, 200);
+  // Outside services are off in the demo.
+  const { demoContext } = require('../src/demo-context');
+  await demoContext.run({ demo: true }, async () => {
+    assert.equal((await require('../src/email').sendEmail(db, { to: 'a@b.c', subject: 's', text: 't' }, { force: true })).sent, false);
+    await assert.rejects(require('../src/google').deleteMeeting(db, {}, 'evt1'), /not available in Demo time/);
+    await assert.rejects(require('../src/razorpay').getLink('plink_x'), /not available in Demo time/);
+  });
+  // Reset puts the original sample back.
+  r = await M.post('/api/demo-time/reset', {});
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.ok(!(await demoDb.get(`SELECT 1 AS x FROM leads WHERE name = 'Practice Lead'`)), 'practice changes removed');
+  assert.equal((await db.get('SELECT COUNT(*)::int AS n FROM students')).n, realStudents, 'real students untouched');
+  // Stop: everyone is back on the real data.
+  r = await M.post('/api/demo-time/stop', {}); assert.equal(r.data.on, false);
+  assert.ok((await M.get('/api/students')).data.some(x => !/Demo/.test(x.student_name)));
+  assert.equal((await T1.get('/api/today')).status, 200);
+  const acts = (await db.all(`SELECT action FROM audit_events WHERE action LIKE 'demo_%' ORDER BY id`)).map(a => a.action);
+  assert.deepEqual(acts, ['demo_time_started', 'demo_data_reset', 'demo_time_stopped']);
 });

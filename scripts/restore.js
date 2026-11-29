@@ -13,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const pg = require('pg');
 const { databasePool } = require('../src/db');
-const { applyMigrations } = require('../src/migrate');
+const { applyAll } = require('../src/migrate');
 
 const file = process.argv.slice(2).find(a => !a.startsWith('--'));
 const replace = process.argv.includes('--replace');
@@ -43,7 +43,7 @@ function loadOrder(tables, fks) {
     pool = new pg.Pool({ connectionString: await devDb.start(), max: 1 });
   }
   try {
-    if (replace) await applyMigrations(pool); // the target gets the current schema (an empty database is fine)
+    if (replace) await applyAll(pool); // the target gets the current schema (an empty database is fine)
     const client = await pool.connect();
     try {
       const cols = (await client.query(`SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_schema = 'public'`)).rows;

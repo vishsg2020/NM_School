@@ -20,15 +20,29 @@ export async function render(page, ctx) {
 }
 
 async function renderGeneral(page, { query }) {
-  const [g, fb, terms, rem, pay, co, roy, em, ac, rk] = await Promise.all([get('/api/settings/google'), get('/api/settings/feedback'), get('/api/settings/terms'), get('/api/settings/reminders'), get('/api/settings/pay-rates'), get('/api/call-options'), get('/api/settings/royalty'), get('/api/settings/email'), get('/api/settings/after-course'), get('/api/settings/at-risk')]);
+  const [dt, g, fb, terms, rem, pay, co, roy, em, ac, rk] = await Promise.all([get('/api/demo-time'), get('/api/settings/google'), get('/api/settings/feedback'), get('/api/settings/terms'), get('/api/settings/reminders'), get('/api/settings/pay-rates'), get('/api/call-options'), get('/api/settings/royalty'), get('/api/settings/email'), get('/api/settings/after-course'), get('/api/settings/at-risk')]);
   const rate = (k, label) => html`<div class="field"><label for="pr-${k}">${label} (₹)</label><input id="pr-${k}" name="${k}" type="number" min="0" value="${pay.rates[k]}"></div>`;
   const account = g.account_email || g.suggested_account;
   const status = g.connected
     ? (g.last_error ? pill('Needs attention', 'red') : pill('Connected', 'green'))
     : pill('Not connected', 'amber');
 
+  const dtWhen = x => (x ? esc(fmtStamp(x)) : '');
+  const dtLast = dt.on ? `On since ${dtWhen(dt.started_at)}${dt.started_by_name ? ' by ' + esc(dt.started_by_name) : ''}`
+    : dt.started_at ? `Last demo: ${dtWhen(dt.started_at)}${dt.started_by_name ? ' by ' + esc(dt.started_by_name) : ''}${dt.stopped_at ? ` · stopped ${dtWhen(dt.stopped_at)}` : ''}` : 'Not used yet';
+  const c = dt.check || {};
+  const demoPanel = `<section class="panel" id="demo-time"><h2>Demo time</h2>
+    <div class="demo-stat">${dt.on ? pill('On', 'amber').__raw : pill('Off').__raw}<span class="muted small">${dtLast}${dt.reset_at ? ` · practice data reset ${dtWhen(dt.reset_at)}` : ''}</span></div>
+    <p class="small">For training and showing the app. While it is on, <b>everyone</b> works on a separate practice copy with made-up sample data, and nothing anyone does reaches the real data.
+      Teachers see a Downtime screen, and so does the family login. Links already sent to parents keep using the real data. Users and Roles &amp; access are locked.
+      Google Meet links, payment links and emails are switched off in the demo.</p>
+    ${c.ok ? `<p class="small muted">The practice copy carries on from the last demo: ${c.counts.students} students, ${c.counts.leads} leads, ${c.counts.teachers} teachers, ${c.counts.classes} classes.</p>`
+      : `<div class="notice error">Demo time can't start: ${esc((c.problems || []).join(' '))}</div>`}
+    <div class="row">${dt.on ? '<button class="btn primary" type="button" id="dt-stop">Stop demo</button>' : `<button class="btn primary" type="button" id="dt-start" ${c.ok ? '' : 'disabled'}>Start Demo time</button>`}
+      <button class="btn" type="button" id="dt-reset" ${c.ok ? '' : 'disabled'}>Reset practice data</button></div></section>`;
   page.innerHTML = html`<div class="page-head"><div><h1>Settings</h1>
       <div class="sub">Royalty, fee reminders, teacher pay rates, parent feedback, after the course, student page terms and the Google account used for Meet links.</div></div></div>
+    ${raw(demoPanel)}
     ${raw(query.google === 'connected' ? '<div class="notice info" role="status">Google account connected. New confirmed pre-tests will get a Meet link.</div>' : '')}
     ${raw(query.google === 'error' ? `<div class="notice error" role="alert">Could not connect Google: ${esc(query.msg || 'unknown error')}</div>` : '')}
 
@@ -179,6 +193,16 @@ async function renderGeneral(page, { query }) {
   });
   onSubmit(page.querySelector('#ac-form'), async v => { await api('PUT', '/api/settings/after-course', { ...v, ask_events: !!v.ask_events }); toast('After-the-course settings saved'); });
   page.querySelector('#ac-default').addEventListener('click', () => { page.querySelector('#ac-msg').value = ac.default_message; });
+  const dtGo = async (url, msg) => { try { await api('POST', url); if (msg) { toast(msg); window.dispatchEvent(new Event('nm:rerender')); } } catch (e) { toast(e.message, 'error'); } };
+  page.querySelector('#dt-start')?.addEventListener('click', async () => {
+    if (await confirmBox({ title: 'Start Demo time for everyone?', message: 'Everyone signed in moves to the practice copy straight away, and anything they do is practice only. Teachers and the family login see Downtime. Users and Roles &amp; access are locked, and Google Meet links, payment links and emails are switched off, until you press Stop demo. Links already sent to parents keep using the real data.', confirmLabel: 'Start Demo time' })) dtGo('/api/demo-time/start', null);
+  });
+  page.querySelector('#dt-stop')?.addEventListener('click', async () => {
+    if (await confirmBox({ title: 'Stop Demo time?', message: 'Everyone goes back to the real data straight away. The practice data stays for the next demo.', confirmLabel: 'Stop demo' })) dtGo('/api/demo-time/stop', null);
+  });
+  page.querySelector('#dt-reset')?.addEventListener('click', async () => {
+    if (await confirmBox({ title: 'Reset practice data?', message: 'Everything done in the practice copy is removed and the original sample data comes back. The real data is not touched.', confirmLabel: 'Reset practice data', danger: true })) dtGo('/api/demo-time/reset', 'Practice data reset');
+  });
   onSubmit(page.querySelector('#rk-set'), async v => { await api('PUT', '/api/settings/at-risk', v); toast('At-risk settings saved'); });
   onSubmit(page.querySelector('#terms-form'), async v => { await api('PUT', '/api/settings/terms', v); toast('Terms saved'); });
   page.querySelector('#terms-default').addEventListener('click', () => { page.querySelector('#terms-t').value = terms.default; });

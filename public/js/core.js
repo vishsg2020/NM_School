@@ -6,7 +6,7 @@ export class ApiError extends Error {
 }
 
 export async function api(method, url, body) {
-  let res;
+  let res; const seq = ++apiSeq;
   try {
     res = await fetch(url, {
       method,
@@ -18,11 +18,27 @@ export async function api(method, url, body) {
     throw new ApiError(0, { error: 'Cannot reach the server. Check your connection and try again.' });
   }
   const data = await res.json().catch(() => null);
+  const demoFlag = res.headers.get('X-NM-Demo');
+  if (demoFlag !== null) setDemo(demoFlag === '1', seq);
+  if (res.status === 503 && data && data.code === 'DOWNTIME') window.dispatchEvent(new Event('nm:downtime'));
   if (res.status === 401 && url !== '/api/login') { window.dispatchEvent(new Event('nm:signed-out')); }
   if (!res.ok) throw new ApiError(res.status, data);
   return data;
 }
 export const get = url => api('GET', url);
+
+// Demo time: every API answer says whether it is on (X-NM-Demo). A change switches the band and reloads the page's data.
+let demoOn = null; let apiSeq = 0; let demoSeq = 0;
+export const isDemo = () => demoOn === true;
+/** Only the newest request counts: an answer to a request sent before the switch must not flip it back. */
+export function setDemo(on, seq = Infinity) {
+  if (seq < demoSeq) return;
+  demoSeq = seq === Infinity ? demoSeq : seq;
+  if (on === demoOn) return;
+  const changed = demoOn !== null;
+  demoOn = on;
+  window.dispatchEvent(new CustomEvent('nm:demo', { detail: { on, changed } }));
+}
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = v => (v === null || v === undefined ? '' : String(v).replace(/[&<>"']/g, c => ESC[c]));

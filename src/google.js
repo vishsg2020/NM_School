@@ -5,6 +5,7 @@
 // link from the app and share it themselves (WhatsApp, email…).
 const crypto = require('crypto');
 const { addMinutes } = require('./util');
+const { notInDemo } = require('./demo-context');
 
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -50,6 +51,7 @@ function authUrl(s, redirectUri, state) {
 }
 
 async function postForm(url, body) {
+  notInDemo('Google'); // Demo time: no real Google sign-in or calendar events
   const r = await fetchImpl(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body).toString() });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw googleError(data, r.status);
@@ -94,6 +96,7 @@ async function revoke(s) {
 
 // ---------- Calendar events ----------
 async function calendar(db, s, method, url, body) {
+  notInDemo('Google Meet');
   const token = await accessToken(db, s);
   const r = await fetchImpl(url, {
     method, headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },

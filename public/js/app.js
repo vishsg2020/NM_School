@@ -1,4 +1,4 @@
-import { state, api, get, esc, html, raw, roleName, parseHash, can, canView, access, isAdmin, loadLookups, toast, onSubmit, stateBox, closeDrawer } from './core.js';
+import { state, api, get, esc, html, raw, roleName, parseHash, can, canView, access, isAdmin, loadLookups, toast, onSubmit, stateBox, closeDrawer, confirmBox, isDemo } from './core.js';
 import * as dashboard from './pages/dashboard.js';
 import * as pretests from './pages/pretests.js';
 import * as admissions from './pages/admissions.js';
@@ -190,11 +190,45 @@ async function route() {
   }
 }
 
+// Demo time band (every page, also the sign-in screen) and the Downtime screen for teachers.
+function demoBand(on) {
+  let band = document.getElementById('demo-band');
+  if (!band) {
+    band = document.createElement('div'); band.id = 'demo-band'; band.className = 'demo-band'; band.setAttribute('role', 'status');
+    document.body.prepend(band);
+  }
+  band.hidden = !on;
+  document.body.classList.toggle('in-demo', on);
+  band.innerHTML = on ? `<b>DEMO TIME</b><span>Practice data, nothing you do now is saved to the real data.</span>${state.me && isAdmin() ? '<button type="button" id="demo-stop">Stop demo</button>' : ''}` : '';
+  band.querySelector('#demo-stop')?.addEventListener('click', async () => {
+    if (!(await confirmBox({ title: 'Stop Demo time?', message: 'Everyone goes back to the real data straight away. The practice data stays for the next demo.', confirmLabel: 'Stop demo' }))) return;
+    try { await api('POST', '/api/demo-time/stop'); } catch (e) { toast(e.message, 'error'); }
+  });
+}
+function renderDowntime() {
+  document.title = 'Downtime · Nalla Malayalam Language Academy';
+  app.innerHTML = `<div class="login-wrap"><div class="login-art"><img class="login-logo" src="img/logo-white.png" alt="" width="640" height="784"></div>
+    <main class="login-form"><div class="downtime"><h2>Downtime</h2>
+      <p>The app is being used for a training demo right now, so it is not available to teachers.</p>
+      <p class="muted">Please try again a little later. You don't need to sign in again.</p>
+      <div class="row"><button class="btn primary" type="button" id="dt-retry">Try again</button><button class="btn" type="button" id="dt-out">Sign out</button></div></div></main></div>`;
+  document.getElementById('dt-retry').addEventListener('click', () => boot());
+  document.getElementById('dt-out').addEventListener('click', async () => { await api('POST', '/api/logout').catch(() => {}); state.me = null; renderLogin('You have signed out.'); });
+}
+window.addEventListener('nm:demo', e => {
+  demoBand(e.detail.on);
+  if (e.detail.changed && state.me) { toast(e.detail.on ? 'Demo time has started: practice data from now on.' : 'Demo time has ended: back on the real data.'); loadLookups().then(() => { renderShell(); route(); refreshBadges(); }).catch(() => {}); }
+});
+window.addEventListener('nm:downtime', () => { if (state.me) { state.me = null; } renderDowntime(); });
+// Pick up Demo time starting or stopping within ~20 seconds, even without a click.
+setInterval(() => { if (document.visibilityState === 'visible' && state.me) get('/api/demo-time').catch(() => {}); }, 20000);
+
 async function boot() {
   try {
     const r = await get('/api/me');
     state.me = r.user;
-  } catch { state.me = null; }
+  } catch (e) { state.me = null; if (e.data && e.data.code === 'DOWNTIME') return renderDowntime(); }
+  if (state.me) demoBand(isDemo());
   if (!state.me) return renderLogin();
   await loadLookups();
   renderShell();
