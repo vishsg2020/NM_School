@@ -4,16 +4,14 @@
 // the payment link once online payments are live.
 const billing = require('./billing');
 const paylinks = require('./paylinks');
-const { today, addMinutes } = require('./util');
+const { today, addMinutes, daysBetween, MONTHS } = require('./util');
 const { DEFAULT_TEMPLATE } = require('./routes/followups');
 
 const KEY = 'reminder_schedule';
 const DEFAULTS = { enabled: true, before: 3, on_due: true, after: 3, repeat: 7, max: 4, email: true };
 const STAGE_WORD = { Advance: 'advance', Final: 'final', Extra: 'extra-class' };
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const fmtDate = d => `${Number(d.slice(8))} ${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
 const inr = n => '₹' + Number(n || 0).toLocaleString('en-IN');
-const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5);
 
 async function schedule(db) {
   const r = await db.get('SELECT value FROM app_settings WHERE key = ?', [KEY]);

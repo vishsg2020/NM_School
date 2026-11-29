@@ -10,7 +10,7 @@ const crypto = require('crypto');
 const { audit } = require('./audit');
 const { notify } = require('./notify');
 const { refreshEndDate, closedDates } = require('./school-rules');
-const { addMinutes, weekdayOf, minutesOf, isGroup, normPhone, today, bad, conflict } = require('./util');
+const { weekdayOf, minutesOf, isGroup, normPhone, today, bad, conflict, addDays } = require('./util');
 const { nowMs } = require('./onboarding');
 const tz = require('./tz');
 
@@ -24,7 +24,6 @@ const readSplit = v => (RE_HM.test(String(v || '')) ? String(v) : null);
 const DEFAULT_LEAD_MIN = 180;   // apply the default 3 hours before the first affected class
 const MAX_PIN_FAILS = 5;
 const nowIst = () => new Date(nowMs() + 330 * 60000).toISOString().slice(0, 16);
-const addDays = (d, n) => addMinutes(`${d}T00:00`, n * 1440).slice(0, 10);
 
 /** Does a leave row cover a class starting at 'YYYY-MM-DDTHH:MM'? */
 function covers(l, at) {

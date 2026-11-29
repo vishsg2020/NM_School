@@ -20,7 +20,7 @@ const TO_CANDIDATE = { 'Demo requested': 'demo', 'Direct admission': 'direct' };
 const DEFAULT_CATEGORY = 'Online Course'; // the category is no longer asked: every lead is the online course
 const INTERESTED = ['Interested', 'Interested – Price Issue', 'Sent More Info'];
 const ACTIONS = ['Called', 'No Action'];
-const GENDERS = ['Male', 'Female', 'Other'];
+const GENDERS = ['Male', 'Female', 'Prefer not to say']; // the same list as candidates
 const TABS = ['later', 'reconnect', 'interested', 'pretest', 'all'];
 
 async function callOptions(db) {

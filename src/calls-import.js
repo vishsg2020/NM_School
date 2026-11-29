@@ -9,7 +9,7 @@ const ExcelJS = require('exceljs');
 const { hashPassword } = require('./auth');
 const { normPhone } = require('./util');
 
-const GENDERS = ['Male', 'Female', 'Other'];
+const GENDERS = ['Male', 'Female', 'Prefer not to say'];
 const ACTIONS = ['Called', 'No Action'];
 const blank = v => v === null || v === undefined || String(v).trim() === '' || /^nil$/i.test(String(v).trim());
 const text = v => (blank(v) ? null : String(v).trim().replace(/\s+/g, ' '));
@@ -82,7 +82,7 @@ async function importCallsWorkbook(db, source, { dry = false } = {}) {
       seenCodes.add(code);
       const phone = phoneOf(r['Phone Number']); const age = Number(r.Age); const gender = text(r.Gender);
       cols.code.push(code); cols.phone.push(phone); cols.pn.push(phone ? normPhone(phone) : null); cols.name.push(nameOf(r.Name));
-      cols.loc.push(text(r.Location)); cols.gender.push(GENDERS.includes(gender) ? gender : null);
+      cols.loc.push(text(r.Location)); cols.gender.push(GENDERS.includes(gender) ? gender : gender === 'Other' ? 'Prefer not to say' : null);
       cols.age.push(Number.isInteger(age) && age >= 1 && age <= 120 ? age : null); cols.cat.push(text(r.Category) || 'Other');
       cols.rep.push(repOf(r['Assigned Rep'])); cols.at.push(istToUtc(r['Created Date/Time']) || new Date().toISOString());
     }

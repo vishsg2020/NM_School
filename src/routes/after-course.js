@@ -1,24 +1,13 @@
 'use strict';
 // After the course: the course-complete message (KVS coupon, WhatsApp community, events question), the family's answer
 // about events and workshops (kept for the NM Home App to read later), and the WhatsApp-community tick.
-const crypto = require('crypto');
 const ExcelJS = require('exceljs');
 const { audit } = require('../audit');
-const { notFound, bad, idParam, bool, str } = require('../util');
+const { notFound, bad, idParam, bool, str, baseUrl, isEmail } = require('../util');
 const AC = require('../after-course');
+const { ensureShareToken } = require('../share-token');
 
-const baseUrl = req => `${req.get('x-forwarded-proto') || req.protocol}://${req.get('host')}`;
-const isEmail = s => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
 
-async function ensureToken(db, e, user) {
-  if (e.share_token) return e.share_token;
-  const token = crypto.randomBytes(18).toString('base64url');
-  await db.tx(async t => {
-    await t.run('UPDATE enrollments SET share_token = ? WHERE id = ? AND share_token IS NULL', [token, e.id]);
-    await audit(t, user, 'enrollment', e.id, 'student_page_link_created', null, null);
-  });
-  return (await db.get('SELECT share_token FROM enrollments WHERE id = ?', [e.id])).share_token;
-}
 const contactsSql = `SELECT s.id, s.student_code, c.student_name, c.parent_name, c.phone, COALESCE(NULLIF(s.events_email, ''), c.email) AS email,
     s.events_channels, s.events_at, s.community_joined_at,
     (SELECT e.course FROM enrollments e WHERE e.student_id = s.id ORDER BY e.id DESC LIMIT 1) AS last_course
@@ -48,7 +37,7 @@ module.exports = (app, { db, access }) => {
     const doneOn = await AC.finishedOn(db, e);
     if (!doneOn) return res.json({ finished: false });
     const s = await AC.settings(db);
-    const token = await ensureToken(db, e, req.user);
+    const token = await ensureShareToken(db, e.id, req.user);
     const pageLink = `${baseUrl(req)}/s/${token}`;
     res.json({
       finished: true, finished_on: doneOn, phone: e.phone, page_link: pageLink,

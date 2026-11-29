@@ -2,13 +2,11 @@
 // At-risk students: signs worked out from the records each time (nothing to fill in).
 // A student is at risk with `min_signs` or more signs, or when flagged. "Called the family" hides them for 14 days
 // unless a new sign appears.
-const { today, addMinutes, int } = require('./util');
+const { today, int, addDays, daysBetween } = require('./util');
 
 const KEY = 'at_risk';
 const DEFAULTS = { misses: 2, weeks: 4, fee_days: 7, paused_days: 14, min_signs: 2 };
 const QUIET_DAYS = 14;
-const addDays = (d, n) => addMinutes(`${d}T00:00`, n * 1440).slice(0, 10);
-const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5);
 
 async function settings(db) {
   const r = await db.get('SELECT value FROM app_settings WHERE key = ?', [KEY]);

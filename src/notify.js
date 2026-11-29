@@ -1,6 +1,6 @@
 'use strict';
+const { MONTHS } = require('./util');
 // In-app notifications (the bell). Written inside the caller's transaction.
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** '2026-10-25' [+ '18:30'] -> '25 Oct 2026, 6:30 PM' */
 function fmtWhen(date, time) {

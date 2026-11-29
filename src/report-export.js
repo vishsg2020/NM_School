@@ -1,12 +1,12 @@
 'use strict';
+const { MONTHS_LONG } = require('./util');
 // Monthly report workbook (Excel) — a record the Manager downloads and keeps.
 const ExcelJS = require('exceljs');
 
 const GREEN = 'FF2E6A1C';
 const SOFT = 'FFEAF5E3';
 const MONEY = '"₹"#,##0';
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const monthName = m => (m === 'all' ? 'All time' : `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`);
+const monthName = m => (m === 'all' ? 'All time' : `${MONTHS_LONG[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`);
 
 /** Adds a sheet with a styled header row, frozen header and filters. cols: [{ header, key, width, money?, num? }] */
 function sheet(wb, name, cols, rows, note) {

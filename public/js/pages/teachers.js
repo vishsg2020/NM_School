@@ -1,5 +1,5 @@
 import { api, get, esc, html, raw, pill, table, drawer, onSubmit, options, toast, fmtTime, WEEKDAYS, confirmBox, ApiError, canEdit } from '../core.js';
-import { shrinkImage, guessType, toBase64 } from './pretests.js';
+import { shrinkImage, guessType, toBase64 } from '../files.js';
 
 const LEVELS = ['Starter', 'Reader', 'Writer', 'Malayalam Master'];
 const summarize = list => {

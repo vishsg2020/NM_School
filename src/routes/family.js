@@ -6,9 +6,10 @@
 // rate the day's class.
 const crypto = require('crypto');
 const { audit, history } = require('../audit');
-const { HttpError, bad, notFound, str, oneOf, bool, idParam, int, normPhone, isValidDate, today } = require('../util');
+const { HttpError, bad, notFound, str, oneOf, bool, idParam, int, normPhone, isValidDate, today, baseUrl, isEmail } = require('../util');
 const tz = require('../tz');
 const FB = require('./feedback');
+const { ensureShareToken } = require('../share-token');
 
 const COOKIE = 'nm_family';
 const SESSION_DAYS = 60;
@@ -37,8 +38,6 @@ async function findFamily(db, phoneNorm, lock = '') {
 }
 const newCode = () => Array.from(crypto.randomBytes(8), b => ALPHABET[b % ALPHABET.length]).join('');
 const plusDays = n => new Date(Date.now() + n * 864e5).toISOString();
-const isEmail = s => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
-const baseUrl = req => `${req.get('x-forwarded-proto') || req.protocol}://${req.get('host')}`;
 
 /** The family's children: every student whose parent number is the family's number (siblings included). */
 const kidsOf = async (db, f) => (await db.all(`SELECT s.*, c.first_name, c.last_name, c.student_name, c.parent_name, c.parent_relationship, c.gender, c.email,
@@ -46,12 +45,6 @@ const kidsOf = async (db, f) => (await db.all(`SELECT s.*, c.first_name, c.last_
   FROM students s JOIN candidates c ON c.id = s.candidate_id
   WHERE s.archived_at IS NULL AND right(c.phone_norm, 9) = ? ORDER BY s.id`, [tail(f.phone_norm)])).filter(k => same(k.phone, f.phone_norm));
 
-async function ensureToken(db, enrollmentId) {
-  const e = await db.get('SELECT share_token FROM enrollments WHERE id = ?', [enrollmentId]);
-  if (e.share_token) return e.share_token;
-  await db.run('UPDATE enrollments SET share_token = ? WHERE id = ? AND share_token IS NULL', [crypto.randomBytes(18).toString('base64url'), enrollmentId]);
-  return (await db.get('SELECT share_token FROM enrollments WHERE id = ?', [enrollmentId])).share_token;
-}
 
 const PROFILE_FIELDS = ['first_name', 'last_name', 'gender', 'dob', 'ml_home', 'parent_name', 'parent_relationship', 'email', 'instagram',
   'location', 'family_tz', 'address', 'photo_consent', 'events_optin', 'events_channels'];
@@ -217,7 +210,7 @@ module.exports.publicRoutes = (app, { db }) => {
       }
       out.push({
         id: k.id, name: k.first_name || k.student_name.split(' ')[0], full_name: k.student_name, registered: !!k.registered_at,
-        course: e ? { course: e.course, class_mode: e.class_mode, status: e.status, teacher: e.teacher_name, page: await ensureToken(db, e.id) } : null,
+        course: e ? { course: e.course, class_mode: e.class_mode, status: e.status, teacher: e.teacher_name, page: await ensureShareToken(db, e.id) } : null,
         rate, notes,
       });
     }

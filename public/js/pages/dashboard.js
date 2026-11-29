@@ -1,6 +1,7 @@
 import { get, esc, inr, fmtDT, fmtDate, fmtTime, fmtMonth, pill, state, table, html, raw, options, opt, teacherOptions, parseHash, setQuery, qs, addDays, stateBox } from '../core.js';
 import { columnChart, barList } from '../charts.js';
 import { callForm } from './calls.js';
+import { MONTHS } from '../shared.js';
 
 const metric = (label, value, href, tone = '') =>
   `<a class="metric ${tone}" href="${href}"><span class="metric-label">${esc(label)}</span><span class="metric-value">${esc(value)}</span></a>`;
@@ -139,7 +140,6 @@ async function renderRoyalty(box, month) {
 }
 
 // ---------- Trends (Manager only; the API checks the role too) ----------
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const RANGES = [['month', 'This month'], ['last_month', 'Last month'], ['3m', 'Last 3 months'], ['12m', 'Last 12 months'], ['all', 'All time'], ['custom', 'Custom dates']];
 const DEFAULT_RANGE = '12m';
 const monthStart = (date, back = 0) => { let [y, m] = date.split('-').map(Number); m -= back; while (m < 1) { m += 12; y--; } while (m > 12) { m -= 12; y++; } return `${y}-${String(m).padStart(2, '0')}-01`; };
@@ -186,15 +186,15 @@ async function renderTrends(box, today) {
     // One bar per day / week / month; its link covers exactly that bucket, clipped to the period.
     const feeRow = r => {
       let label, sub = '', a, b;
-      if (t.group === 'month') { const [y, m] = r.period.split('-').map(Number); label = MON[m - 1]; sub = String(y); a = r.period + '-01'; b = monthEnd(a); }
-      else if (t.group === 'week') { const [, m, dd] = r.period.split('-').map(Number); label = `${dd} ${MON[m - 1]}`; a = r.period; b = addDays(r.period, 6); }
-      else { const [, m, dd] = r.period.split('-').map(Number); label = String(dd); sub = MON[m - 1]; a = b = r.period; }
+      if (t.group === 'month') { const [y, m] = r.period.split('-').map(Number); label = MONTHS[m - 1]; sub = String(y); a = r.period + '-01'; b = monthEnd(a); }
+      else if (t.group === 'week') { const [, m, dd] = r.period.split('-').map(Number); label = `${dd} ${MONTHS[m - 1]}`; a = r.period; b = addDays(r.period, 6); }
+      else { const [, m, dd] = r.period.split('-').map(Number); label = String(dd); sub = MONTHS[m - 1]; a = b = r.period; }
       if (from && a < from) a = from; if (to && b > to) b = to;
       const when = t.group === 'week' ? `Week of ${label}` : `${label} ${sub}`;
       return { label, sub, value: r.amount, tip: `${when}: ${inr(r.amount)} · ${plural(r.payments, 'payment')}`, href: r.payments ? link('payments', { status: 'Paid', date_from: a, date_to: b }) : '' };
     };
     const admRow = r => { const [y, m] = r.period.split('-').map(Number); const a = r.period + '-01';
-      return { label: MON[m - 1], sub: narrow ? '' : String(y), value: r.admissions, tip: `${MON[m - 1]} ${y}: ${plural(r.admissions, 'admission')}`,
+      return { label: MONTHS[m - 1], sub: narrow ? '' : String(y), value: r.admissions, tip: `${MONTHS[m - 1]} ${y}: ${plural(r.admissions, 'admission')}`,
         href: r.admissions ? studs({ admitted_from: from && a < from ? from : a, admitted_to: to && monthEnd(a) > to ? to : monthEnd(a) }) : '' }; };
     const unit = { day: 'day', week: 'week', month: 'month' }[t.group];
     const kpi = (l, v, s2, href, cls = '') => `<a class="kpi ${cls}" href="${esc(href)}"><span class="l">${esc(l)}</span><span class="v">${esc(v)}</span><span class="s">${esc(s2)}</span></a>`;

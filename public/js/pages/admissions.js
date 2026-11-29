@@ -2,7 +2,8 @@ import {
   api, get, esc, html, raw, pill, inr, fmtDate, fmtStamp, table, drawer, onSubmit, options, teacherOptions,
   setQuery, toast, uid, todayLocal, stateBox, addDays, linkedFilters, wireLinked, clearLinked, copyText,
 } from '../core.js';
-import { historyList, shrinkImage, guessType, toBase64 } from './pretests.js';
+import { historyList } from '../history.js';
+import { shrinkImage, guessType, toBase64 } from '../files.js';
 import { suggestTeachers } from '../suggest.js';
 import { familyLabel } from '../tz.js';
 import { waNumber } from '../share.js';

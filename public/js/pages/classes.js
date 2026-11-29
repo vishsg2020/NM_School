@@ -1,4 +1,5 @@
 import { partText } from './leave.js';
+import { MONTHS_LONG as MONTHS } from '../shared.js';
 import {
   state, api, get, esc, html, raw, pill, fmtDate, fmtTime, fmtDT, table, drawer, onSubmit, options, opt, teacherOptions,
   setQuery, can, toast, todayLocal, addDays, stateBox, ApiError, WEEKDAYS, starInput, wireStars, starsText, feedbackUrl, copyText,
@@ -11,7 +12,6 @@ const KEYS = ['q', 'student', 'teacher', 'status', 'date', 'date_from', 'date_to
 const VIEW_KEY = 'nm.classes.view';
 const savedView = () => { try { return localStorage.getItem(VIEW_KEY); } catch { return null; } };
 const saveView = v => { try { localStorage.setItem(VIEW_KEY, v); } catch { /* private mode */ } };
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 export async function renderActivity(page, { query }) {
   const f = Object.fromEntries(KEYS.map(k => [k, query[k] || '']));

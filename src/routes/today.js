@@ -5,20 +5,17 @@
 //   upcoming – the next day (get ready)
 // Each section only shows when the person's role can see that area (Settings → Roles & access), and Sales / Teachers
 // see only their own records. Nothing is stored: every item is worked out from the records each time.
-const { bad, isValidDate, today, nowParts, addMinutes } = require('../util');
+const { bad, isValidDate, today, nowParts, addDays, daysBetween, MONTHS } = require('../util');
 const { nowMs } = require('../onboarding');
 const RISK = require('../at-risk');
 
 const PAUSED_DAYS = 7;
-const addDays = (d, n) => addMinutes(`${d}T00:00`, n * 1440).slice(0, 10);
 /** Now in IST 'YYYY-MM-DDTHH:MM' (tests pin it with NOW_OVERRIDE, or the day with TODAY_OVERRIDE). */
 function nowIst() {
   if (process.env.NOW_OVERRIDE) return new Date(nowMs() + 330 * 60000).toISOString().slice(0, 16);
   return `${today()}T${nowParts().time}`;
 }
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const dd = d => (d ? `${Number(d.slice(8, 10))} ${MON[Number(d.slice(5, 7)) - 1]}` : '');
-const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5);
+const dd = d => (d ? `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]}` : '');
 
 module.exports = (app, { db, access }) => {
   const { perm } = access;

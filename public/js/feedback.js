@@ -1,9 +1,8 @@
 // Parents' feedback page (no login). The link's token identifies the class or course.
+import { esc, MONTHS } from './shared.js';
 const token = location.pathname.split('/').filter(Boolean).pop();
 const box = document.getElementById('fb');
 const sub = document.getElementById('fb-sub');
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 function when(dt) {
   const [y, m, d] = dt.slice(0, 10).split('-').map(Number); const [h, mi] = dt.slice(11, 16).split(':').map(Number);

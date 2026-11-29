@@ -3,7 +3,7 @@
 // Off unless NM_OFFICE_URL is set. Three ways to stay in sync: a signed change notice (webhook), a 15-minute safety net
 // (version check when the data is used, and from the scheduled job), and "Sync now" in Leave & holidays.
 const crypto = require('crypto');
-const { today, addMinutes } = require('./util');
+const { today, addDays } = require('./util');
 const leave = require('./leave');
 const { notify } = require('./notify');
 const { audit } = require('./audit');
@@ -15,7 +15,6 @@ let fetchImpl = (...a) => globalThis.fetch(...a);
 const setFetch = f => { fetchImpl = f; };
 const env = () => ({ url: (process.env.NM_OFFICE_URL || '').replace(/\/+$/, ''), key: process.env.NM_OFFICE_API_KEY || '', secret: process.env.NM_OFFICE_WEBHOOK_SECRET || '' });
 const configured = () => !!env().url;
-const addDays = (d, n) => addMinutes(`${d}T00:00`, n * 1440).slice(0, 10);
 
 async function readState(db) {
   const r = await db.get('SELECT value FROM app_settings WHERE key = ?', [KEY]);

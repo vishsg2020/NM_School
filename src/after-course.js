@@ -1,7 +1,7 @@
 'use strict';
 // After the course (Settings → General → After the course): the KVS Bundles coupon (one code for everyone, made on the
 // website), the WhatsApp community link, the course-complete message and whether to ask families about events.
-const { str, int, bad } = require('./util');
+const { str, int, bad, addDays, MONTHS } = require('./util');
 
 const KEY = 'after_course';
 const SHOP = 'https://www.nallamalayalam.in/books';
@@ -35,9 +35,7 @@ function readSettings(b) {
   if (out.coupon_code && !out.offer) throw bad('Say what the coupon gives, e.g. 15% off any KVS Bundle', { field: 'Offer' });
   return out;
 }
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const longDate = d => `${Number(d.slice(8, 10))} ${MON[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
-const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const longDate = d => `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
 
 /** The coupon as the family sees it, for a course finished on `doneOn` (null when no coupon is set). */
 function coupon(s, doneOn) {

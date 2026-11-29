@@ -2,7 +2,6 @@
 import { api, esc, fmtDT, fmtDate, fmtStamp, copyText, toast, can } from './core.js';
 
 export const PROCESS = { demo: 'Demo requested', direct: 'Direct admission', group: 'Group demo suggested' };
-export const PROCESS_TONE = { demo: 'blue', direct: 'purple', group: 'amber' };
 export const processPill = c => `<span class="tagp tagp-${c.onboarding}">${esc(PROCESS[c.onboarding] || c.onboarding)}</span>`;
 
 /** The date that matters for the process, as words. */

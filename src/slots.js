@@ -5,14 +5,13 @@
 // one of their availability slots for that class mode, if they set slots) and does not overlap anything they already
 // teach: running courses (weekly slot), classes booked in the next two weeks, and planned groups.
 // A group (3:1 / 10:1) running at exactly that time with room left is a "seat", not a free teacher.
-const { today, addMinutes, weekdayOf, minutesOf, isGroup, GROUP_CAP } = require('./util');
+const { today, weekdayOf, minutesOf, isGroup, GROUP_CAP, addDays } = require('./util');
 
 const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DURATION = { '1:1': 30, '3:1': 40, '10:1': 40 };
 const WINDOW_DAYS = 14;
 const pad = n => String(n).padStart(2, '0');
 const hm = m => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
-const addDays = (d, n) => addMinutes(`${d}T00:00`, n * 1440).slice(0, 10);
 const csv = s => (s ? String(s).split(',').map(Number) : []);
 const supports = (t, fmt) => (isGroup(fmt) ? !!t.supports_3to1 : !!t.supports_1to1);
 const teaches = (t, course) => !course || !t.levels || t.levels.split(',').includes(course);

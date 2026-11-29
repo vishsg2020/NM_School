@@ -1,7 +1,7 @@
 // Free class times, suggested groups and open group seats (round 1).
 import { state, api, get, esc, html, raw, options, drawer, onSubmit, toast, setQuery, canEdit, stateBox, copyText, fmtTime, todayLocal, addDays, WEEKDAYS } from '../core.js';
 import { ZONES, familyLabel, shortName } from '../tz.js';
-import { candidateForm } from './pretests.js';
+import { candidateForm } from './candidate-form.js';
 
 const PLANS = [['1,2,3,4,5', 'Mon – Fri (5 days)'], ['1,2,3,4,5,6', 'Mon – Sat (6 days)'], ['0,1,2,3,4', 'Sun – Thu (5 days)'], ['1,3,5', 'Mon, Wed, Fri'], ['2,4,6', 'Tue, Thu, Sat'], ['0,6', 'Sat & Sun']];
 const TYPES = [['1:1', '1:1'], ['3:1', '3:1 group'], ['10:1', '10:1 batch']];

@@ -49,6 +49,15 @@ function addMinutes(dt, mins) {
   d.setUTCMinutes(d.getUTCMinutes() + mins);
   return d.toISOString().slice(0, 16);
 }
+/** 'YYYY-MM-DD' plus n days (n may be negative). */
+const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+/** Whole days from date a to date b ('YYYY-MM-DD'). */
+const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5);
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** The site address a request came in on (for links in messages). */
+const baseUrl = req => `${req.get('x-forwarded-proto') || req.protocol}://${req.get('host')}`;
+const isEmail = s => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s || ''));
 const minutesOf = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 
 function str(v, { max = 500, required = false, name = 'Field' } = {}) {
@@ -125,5 +134,5 @@ module.exports = {
   GROUP_FORMATS, GROUP_CAP, isGroup,
   HttpError, bad, notFound, forbidden, conflict, unprocessable,
   TZ, nowParts, today, thisMonth, isValidDate, isValidDateTime, isValidTime, weekdayOf,
-  addMinutes, minutesOf, str, int, oneOf, bool, idParam, normPhone, normName, inr, istDay, projectDates, isValidAadhaar,
+  addMinutes, addDays, daysBetween, MONTHS, MONTHS_LONG, baseUrl, isEmail, minutesOf, str, int, oneOf, bool, idParam, normPhone, normName, inr, istDay, projectDates, isValidAadhaar,
 };

@@ -1,4 +1,5 @@
 'use strict';
+const { MONTHS } = require('./util');
 // Receipt PDF (round 3). IBM Plex Sans (full TTF, has ₹) from assets/fonts; logo from public/img.
 const path = require('path');
 const PDFDocument = require('pdfkit');
@@ -11,7 +12,6 @@ const FONT = path.join(ROOT, 'assets', 'fonts', 'IBMPlexSans_400Regular.ttf');
 const FONT_B = path.join(ROOT, 'assets', 'fonts', 'IBMPlexSans_600SemiBold.ttf');
 const LOGO = path.join(ROOT, 'public', 'img', 'logo-green.png');
 const GREEN = '#2E6A1C'; const BRAND = '#6ABD45'; const MUTED = '#5B6862'; const INK = '#1F2A25';
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const dateText = d => `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
 const rs = n => '₹' + Number(n || 0).toLocaleString('en-IN');
 const STAGE = { Advance: 'Advance payment', Final: 'Final payment', Extra: 'Extra class charge' };

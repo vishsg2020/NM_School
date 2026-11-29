@@ -1,7 +1,8 @@
 import { isAdmin, api, get, esc, html, raw, pill, inr, fmtDate, fmtDT, fmtTime, table, can, setQuery, options, stateBox, todayLocal, drawer, onSubmit, toast, starsText, feedbackUrl, copyText, fmtStamp, linkedFilters, wireLinked, clearLinked, confirmBox, addDays } from '../core.js';
 import { paymentForm, feePlanForm, enrollmentForm, openAdmission, paymentLinkForm } from './admissions.js';
 import { scheduleForm } from './classes.js';
-import { historyList, shrinkImage, guessType, toBase64 } from './pretests.js';
+import { historyList } from '../history.js';
+import { shrinkImage, guessType, toBase64 } from '../files.js';
 import { familyLabel } from '../tz.js';
 import { calledForm } from './today.js';
 

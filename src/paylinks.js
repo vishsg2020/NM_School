@@ -4,11 +4,10 @@ const rzp = require('./razorpay');
 const billing = require('./billing');
 const { audit } = require('./audit');
 const { notify } = require('./notify');
-const { today, addMinutes, bad } = require('./util');
+const { today, bad, addDays } = require('./util');
 
 const LINK_DAYS = 7;
 const STAGE = { Advance: 'Advance', Final: 'Final', Extra: 'Extra class' };
-const addDays = (d, n) => addMinutes(`${d}T00:00`, n * 1440).slice(0, 10);
 
 const paymentRow = (h, id) => h.get(`SELECT p.*, e.course, e.class_mode, e.status AS enrollment_status, e.sales_rep_id, e.share_token,
     c.student_name, c.parent_name, c.phone, c.email, s.id AS student_id

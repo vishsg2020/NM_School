@@ -1,13 +1,12 @@
 // Family login: sign in with the WhatsApp number and the code from our link; registration form; home for each child.
 import { mountStudentPage } from './student-page.js';
 import { zoneOptions } from './tz.js';
+import { esc, MONTHS } from './shared.js';
 
 const box = document.getElementById('fam');
 const sub = document.getElementById('fam-sub');
 const outBtn = document.getElementById('fam-out');
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const day = d => `${Number(d.slice(8, 10))} ${MON[Number(d.slice(5, 7)) - 1]}`;
+const day = d => `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]}`;
 const time12 = t => { const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 const LABELS = ['', 'Poor', 'Not great', 'Okay', 'Good', 'Excellent'];
 const ML_HOME = ['Speaks well', 'Speaks a little', "Understands, doesn't speak", 'None'];

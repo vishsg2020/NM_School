@@ -4,7 +4,8 @@ import {
   state, api, get, esc, html, raw, pill, inr, fmtDate, fmtStamp, fmtTime, fmtMonth, table, drawer, onSubmit, options, opt, setQuery,
   can, toast, uid, todayLocal, addDays, stateBox, confirmBox, ApiError,
 } from '../core.js';
-import { candidateForm, historyList, toBase64 } from './pretests.js';
+import { candidateForm } from './candidate-form.js';
+import { toBase64 } from '../files.js';
 import { waNumber, openShare, canShare } from '../share.js';
 import { barList } from '../charts.js';
 
@@ -189,7 +190,7 @@ export async function callForm(lead, after) {
           const [first, ...rest] = (saved.name || '').split(' ');
           candidateForm(null, () => { toast('Candidate added and linked to the lead'); after && after(); }, {
             prefill: { onboarding: opts.to_candidate[v.response], first_name: first, last_name: rest.join(' '), phone: saved.phone, age: saved.age, location: saved.location,
-              gender: ['Male', 'Female'].includes(saved.gender) ? saved.gender : '', sales_rep_id: saved.assigned_rep_id, notes: v.notes },
+              gender: saved.gender || '', sales_rep_id: saved.assigned_rep_id, notes: v.notes },
             callLead: saved.id,
           });
           return;
@@ -221,7 +222,7 @@ export async function renderLead(page, { id }) {
   page.querySelector('#ld-cand')?.addEventListener('click', () => {
     const [first, ...rest] = (l.name || '').split(' ');
     candidateForm(null, reload, { prefill: { first_name: first, last_name: rest.join(' '), phone: l.phone, age: l.age, location: l.location,
-      gender: ['Male', 'Female'].includes(l.gender) ? l.gender : '', sales_rep_id: l.assigned_rep_id }, callLead: l.id });
+      gender: l.gender || '', sales_rep_id: l.assigned_rep_id }, callLead: l.id });
   });
   page.querySelector('#ld-edit').addEventListener('click', () => leadForm(l, reload));
   page.querySelector('#ld-share')?.addEventListener('click', () => openShare({ phone: l.phone, name: l.name }));

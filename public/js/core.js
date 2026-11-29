@@ -1,3 +1,4 @@
+import { esc, MONTHS } from './shared.js';
 // Shared helpers: API calls, escaping, formatting, drawers, toasts, forms.
 export const state = { me: null, teachers: [], reps: [] };
 
@@ -40,8 +41,7 @@ export function setDemo(on, seq = Infinity) {
   window.dispatchEvent(new CustomEvent('nm:demo', { detail: { on, changed } }));
 }
 
-const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-export const esc = v => (v === null || v === undefined ? '' : String(v).replace(/[&<>"']/g, c => ESC[c]));
+export { esc } from './shared.js';
 /** Tagged template that escapes interpolations unless wrapped with raw(). */
 export function html(strings, ...vals) {
   return strings.reduce((out, s, i) => {
@@ -54,7 +54,6 @@ export function html(strings, ...vals) {
 export const raw = s => ({ __raw: s ?? '' });
 
 export const inr = n => '₹' + Number(n || 0).toLocaleString('en-IN');
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const WEEKDAYS = DAYS;
 export function fmtDate(d) {

@@ -2,7 +2,7 @@
 // Payments & receipts (round 3): business / GST settings, Razorpay setup and Go live, payment links, receipts (PDF),
 // the Razorpay webhook, Pay now on the parent page, and the fee reminder schedule.
 const { audit } = require('../audit');
-const { bad, notFound, forbidden, str, int, idParam, isValidDate, today, bool } = require('../util');
+const { bad, notFound, forbidden, str, int, idParam, isValidDate, today, bool, baseUrl } = require('../util');
 const billing = require('../billing');
 const rzp = require('../razorpay');
 const paylinks = require('../paylinks');
@@ -11,7 +11,6 @@ const { receiptPdf } = require('../receipt-pdf');
 const fees = require('../fees');
 
 const RZP_STATE = 'razorpay_state';
-const baseUrl = req => `${req.get('x-forwarded-proto') || req.protocol}://${req.get('host')}`;
 async function getJson(db, key) {
   const r = await db.get('SELECT value FROM app_settings WHERE key = ?', [key]);
   try { return r && r.value ? JSON.parse(r.value) : {}; } catch { return {}; }

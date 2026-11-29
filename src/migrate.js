@@ -62,4 +62,4 @@ async function applyAll(pool, dir = DEFAULT_DIR, log = () => {}) {
   return { real, demo };
 }
 
-module.exports = { applyMigrations, applyAll, DEFAULT_DIR, DEMO_SCHEMA: 'demo' };
+module.exports = { applyMigrations, applyAll, DEFAULT_DIR };
