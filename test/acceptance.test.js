@@ -2338,6 +2338,14 @@ test('Family login: sign-in link, registration, profile edits in history, siblin
   const upd = hist.find(h => h.action === 'family_profile_updated');
   assert.ok(upd && upd.user_id === null); assert.deepEqual(Object.keys(upd.after), ['ml_home']);
   assert.ok(hist.some(h => h.action === 'family_registered') && hist.some(h => h.action === 'family_link_sent'));
+  // A number in another country with the same last digits is a different family.
+  const twin = await db.get(`SELECT c.id, c.phone, c.phone_norm FROM students s JOIN candidates c ON c.id = s.candidate_id WHERE s.id <> ? AND s.archived_at IS NULL LIMIT 1`, [sid]);
+  const twinNorm = (e.phone_norm.startsWith('971') ? '91' : '971') + e.phone_norm.slice(-9);
+  await db.run('UPDATE candidates SET phone = ?, phone_norm = ? WHERE id = ?', ['+' + twinNorm, twinNorm, twin.id]);
+  const ids = (await F.get('/api/family/me')).data.students.map(k => k.id);
+  const twinSid = (await db.get('SELECT id FROM students WHERE candidate_id = ?', [twin.id])).id;
+  assert.ok(ids.includes(sid) && !ids.includes(twinSid), JSON.stringify(ids));
+  await db.run('UPDATE candidates SET phone = ?, phone_norm = ? WHERE id = ?', [twin.phone, twin.phone_norm, twin.id]);
   // Another family's child is not theirs.
   const other = await db.get(`SELECT s.id FROM students s JOIN candidates c ON c.id = s.candidate_id WHERE right(c.phone_norm, 9) <> right(?, 9) LIMIT 1`, [e.phone_norm]);
   assert.equal((await F.get(`/api/family/students/${other.id}/profile`)).status, 404);

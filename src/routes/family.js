@@ -21,17 +21,30 @@ const RELATIONSHIPS = ['Mother', 'Father', 'Guardian', 'Other'];
 const CHANNELS = ['whatsapp', 'email', 'call'];
 const SECURE = process.env.NODE_ENV === 'production' || !!process.env.NETLIFY || !!process.env.AWS_LAMBDA_FUNCTION_NAME;
 const hash = t => crypto.createHash('sha256').update(t).digest('hex');
-const tail = p => normPhone(p).slice(-9); // the same number with or without the country code
+const tail = p => normPhone(p).slice(-9); // only to narrow the search; the match itself is on the full number
+/** The full number with country code: an Indian number saved without +91 (or with a leading 0) gets 91. Different
+ *  countries never match, even when the last digits are the same. */
+function canon(p) {
+  let d = String(p || '').replace(/\D/g, '').replace(/^00/, '');
+  if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
+  if (d.length === 10) d = '91' + d;
+  return d;
+}
+const same = (a, b) => canon(a) === canon(b);
+async function findFamily(db, phoneNorm, lock = '') {
+  const rows = await db.all(`SELECT * FROM families WHERE right(phone_norm, 9) = ? ${lock}`, [tail(phoneNorm)]);
+  return rows.find(f => same(f.phone_norm, phoneNorm)) || null;
+}
 const newCode = () => Array.from(crypto.randomBytes(8), b => ALPHABET[b % ALPHABET.length]).join('');
 const plusDays = n => new Date(Date.now() + n * 864e5).toISOString();
 const isEmail = s => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
 const baseUrl = req => `${req.get('x-forwarded-proto') || req.protocol}://${req.get('host')}`;
 
 /** The family's children: every student whose parent number is the family's number (siblings included). */
-const kidsOf = (db, f) => db.all(`SELECT s.*, c.first_name, c.last_name, c.student_name, c.parent_name, c.parent_relationship, c.gender, c.email,
+const kidsOf = async (db, f) => (await db.all(`SELECT s.*, c.first_name, c.last_name, c.student_name, c.parent_name, c.parent_relationship, c.gender, c.email,
     c.location, c.family_tz, c.address, c.phone, c.age
   FROM students s JOIN candidates c ON c.id = s.candidate_id
-  WHERE s.archived_at IS NULL AND right(c.phone_norm, 9) = ? ORDER BY s.id`, [tail(f.phone_norm)]);
+  WHERE s.archived_at IS NULL AND right(c.phone_norm, 9) = ? ORDER BY s.id`, [tail(f.phone_norm)])).filter(k => same(k.phone, f.phone_norm));
 
 async function ensureToken(db, enrollmentId) {
   const e = await db.get('SELECT share_token FROM enrollments WHERE id = ?', [enrollmentId]);
@@ -83,7 +96,7 @@ module.exports = (app, { db, access }) => {
   app.get('/api/students/:id/family', staff, async (req, res) => {
     const s = await db.get(`SELECT s.*, c.phone, c.phone_norm FROM students s JOIN candidates c ON c.id = s.candidate_id WHERE s.id = ?`, [idParam(req.params.id)]);
     if (!s) throw notFound('Student');
-    const f = await db.get('SELECT * FROM families WHERE right(phone_norm, 9) = ?', [tail(s.phone_norm)]);
+    const f = await findFamily(db, s.phone_norm);
     const sessions = f ? (await db.get('SELECT COUNT(*)::int AS n FROM family_sessions WHERE family_id = ? AND expires_at > ?', [f.id, new Date().toISOString()])).n : 0;
     const link = f ? await db.get('SELECT created_at, expires_at, used_at FROM family_codes WHERE family_id = ? ORDER BY id DESC LIMIT 1', [f.id]) : null;
     res.json({
@@ -100,8 +113,8 @@ module.exports = (app, { db, access }) => {
     if (tail(s.phone_norm).length < 7) throw bad('The parent phone number is missing or too short');
     const code = newCode();
     await db.tx(async t => {
-      let f = await t.get('SELECT * FROM families WHERE right(phone_norm, 9) = ? FOR UPDATE', [tail(s.phone_norm)]);
-      if (!f) f = await t.get('INSERT INTO families (phone, phone_norm) VALUES (?, ?) RETURNING *', [s.phone, s.phone_norm]);
+      let f = await findFamily(t, s.phone_norm, 'FOR UPDATE');
+      if (!f) f = await t.get('INSERT INTO families (phone, phone_norm) VALUES (?, ?) RETURNING *', [s.phone, canon(s.phone_norm)]);
       await t.run(`UPDATE family_codes SET expires_at = ? WHERE family_id = ? AND used_at IS NULL AND expires_at > ?`, [new Date().toISOString(), f.id, new Date().toISOString()]);
       await t.run('INSERT INTO family_codes (family_id, code_hash, expires_at, created_by) VALUES (?, ?, ?, ?)', [f.id, hash(code), plusDays(CODE_DAYS), req.user.id]);
       await audit(t, req.user, 'student', s.id, 'family_link_sent', null, { valid_days: CODE_DAYS });
@@ -124,7 +137,7 @@ module.exports = (app, { db, access }) => {
   app.post('/api/students/:id/family-signout', staff, async (req, res) => {
     const s = await db.get(`SELECT s.id, c.phone_norm FROM students s JOIN candidates c ON c.id = s.candidate_id WHERE s.id = ?`, [idParam(req.params.id)]);
     if (!s) throw notFound('Student');
-    const f = await db.get('SELECT id FROM families WHERE right(phone_norm, 9) = ?', [tail(s.phone_norm)]);
+    const f = await findFamily(db, s.phone_norm);
     const n = f ? (await db.run('DELETE FROM family_sessions WHERE family_id = ?', [f.id])).rowCount : 0;
     await audit(db, req.user, 'student', s.id, 'family_signed_out', null, { phones: n });
     res.json({ ok: true, signed_out: n });
@@ -162,7 +175,7 @@ module.exports.publicRoutes = (app, { db }) => {
       throw bad(msg);
     };
     if (!c || c.used_at || c.expires_at < new Date().toISOString() || c.tries >= MAX_TRIES) await fail('This sign-in link has expired or was already used. Ask us on WhatsApp for a new one: +91 96452 09001');
-    if (tail(phone) !== tail(c.phone_norm)) await fail('That WhatsApp number does not match this link. Type the number we message you on.');
+    if (!same(phone, c.phone_norm)) await fail('That WhatsApp number does not match this link. Type the number we message you on, with the country code.');
     const token = crypto.randomBytes(32).toString('base64url');
     await db.tx(async t => {
       const r = await t.run('UPDATE family_codes SET used_at = ? WHERE id = ? AND used_at IS NULL', [new Date().toISOString(), c.id]);

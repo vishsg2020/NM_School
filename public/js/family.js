@@ -28,7 +28,7 @@ function signIn(msg) {
     <h2 class="fam-h">Sign in</h2>
     <p class="muted">For families of Nalla Malayalam Language Academy.</p>
     ${msg ? `<p class="fb-note">${esc(msg)}</p>` : ''}
-    <div class="field"><label for="si-ph">WhatsApp number</label><input id="si-ph" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="The number we message you on" required></div>
+    <div class="field"><label for="si-ph">WhatsApp number</label><input id="si-ph" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="With country code, e.g. +971 50 123 4567" required></div>
     <div class="field"><label for="si-code">Sign-in code</label><input id="si-code" name="code" class="fam-code" value="${esc(code.replace(/(.{4})(?=.)/g, '$1 '))}" autocomplete="one-time-code" autocapitalize="characters" required>
       <p class="small muted">${code ? 'Filled in from the link we sent you.' : 'Open the link we sent you on WhatsApp, or type the code from it.'}</p></div>
     <button class="btn primary fb-send" type="submit">Sign in</button>

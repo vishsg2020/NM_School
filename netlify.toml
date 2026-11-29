@@ -97,6 +97,12 @@
   to = "/leave.html"
   status = 200
 
+# Family login (sign-in link, registration, family home). Must come before the app shell below.
+[[redirects]]
+  from = "/family"
+  to = "/family.html"
+  status = 200
+
 # Single-page app: every other path loads the app shell.
 [[redirects]]
   from = "/*"
