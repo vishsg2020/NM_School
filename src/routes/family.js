@@ -1,0 +1,293 @@
+'use strict';
+// Family login: one login per family, found by the parent's WhatsApp number. No password: the team sends a link that
+// carries a one-time code; the family types their WhatsApp number to use it and stays signed in on that phone.
+// After admission the family fills in the registration form (most of it already filled from admission) and can edit it
+// later; every edit goes to the student's history. They see their children's classes, fees, teacher's notes, and can
+// rate the day's class.
+const crypto = require('crypto');
+const { audit, history } = require('../audit');
+const { HttpError, bad, notFound, str, oneOf, bool, idParam, int, normPhone, isValidDate, today } = require('../util');
+const tz = require('../tz');
+const FB = require('./feedback');
+
+const COOKIE = 'nm_family';
+const SESSION_DAYS = 60;
+const CODE_DAYS = 7;
+const MAX_TRIES = 5;
+const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I
+const ML_HOME = ['Speaks well', 'Speaks a little', "Understands, doesn't speak", 'None'];
+const GENDERS = ['Male', 'Female', 'Prefer not to say'];
+const RELATIONSHIPS = ['Mother', 'Father', 'Guardian', 'Other'];
+const CHANNELS = ['whatsapp', 'email', 'call'];
+const SECURE = process.env.NODE_ENV === 'production' || !!process.env.NETLIFY || !!process.env.AWS_LAMBDA_FUNCTION_NAME;
+const hash = t => crypto.createHash('sha256').update(t).digest('hex');
+const tail = p => normPhone(p).slice(-9); // the same number with or without the country code
+const newCode = () => Array.from(crypto.randomBytes(8), b => ALPHABET[b % ALPHABET.length]).join('');
+const plusDays = n => new Date(Date.now() + n * 864e5).toISOString();
+const isEmail = s => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+const baseUrl = req => `${req.get('x-forwarded-proto') || req.protocol}://${req.get('host')}`;
+
+/** The family's children: every student whose parent number is the family's number (siblings included). */
+const kidsOf = (db, f) => db.all(`SELECT s.*, c.first_name, c.last_name, c.student_name, c.parent_name, c.parent_relationship, c.gender, c.email,
+    c.location, c.family_tz, c.address, c.phone, c.age
+  FROM students s JOIN candidates c ON c.id = s.candidate_id
+  WHERE s.archived_at IS NULL AND right(c.phone_norm, 9) = ? ORDER BY s.id`, [tail(f.phone_norm)]);
+
+async function ensureToken(db, enrollmentId) {
+  const e = await db.get('SELECT share_token FROM enrollments WHERE id = ?', [enrollmentId]);
+  if (e.share_token) return e.share_token;
+  await db.run('UPDATE enrollments SET share_token = ? WHERE id = ? AND share_token IS NULL', [crypto.randomBytes(18).toString('base64url'), enrollmentId]);
+  return (await db.get('SELECT share_token FROM enrollments WHERE id = ?', [enrollmentId])).share_token;
+}
+
+const PROFILE_FIELDS = ['first_name', 'last_name', 'gender', 'dob', 'ml_home', 'parent_name', 'parent_relationship', 'email', 'instagram',
+  'location', 'family_tz', 'address', 'photo_consent', 'events_optin', 'events_channels'];
+const profileOf = k => ({
+  first_name: k.first_name || k.student_name.split(' ')[0], last_name: k.last_name || '', gender: k.gender, dob: k.dob, ml_home: k.ml_home,
+  parent_name: k.parent_name, parent_relationship: k.parent_relationship, phone: k.phone, email: k.email, instagram: k.instagram,
+  location: k.location, family_tz: k.family_tz || 'Asia/Kolkata', address: k.address, photo_consent: k.photo_consent === 1,
+  events_optin: k.events_optin || null, events_channels: k.events_channels ? k.events_channels.split(',') : [],
+  registered_at: k.registered_at,
+});
+
+function readProfile(b, registering) {
+  const v = {};
+  v.first_name = str(b.first_name, { required: true, name: 'First name', max: 60 });
+  v.last_name = str(b.last_name, { name: 'Last name', max: 60 }) || null;
+  v.gender = b.gender ? oneOf(b.gender, GENDERS, { name: 'Gender' }) : null;
+  v.dob = str(b.dob, { name: 'Date of birth', max: 10 }) || null;
+  if (v.dob && (!isValidDate(v.dob) || v.dob > today() || v.dob < '1920-01-01')) throw bad('Date of birth is not valid', { field: 'Date of birth' });
+  v.ml_home = b.ml_home ? oneOf(b.ml_home, ML_HOME, { name: 'Malayalam at home' }) : null;
+  v.parent_name = str(b.parent_name, { required: true, name: 'Parent name', max: 80 });
+  v.parent_relationship = b.parent_relationship ? oneOf(b.parent_relationship, RELATIONSHIPS, { name: 'Relationship' }) : null;
+  v.email = (str(b.email, { name: 'Email', max: 120 }) || '').toLowerCase() || null;
+  if (v.email && !isEmail(v.email)) throw bad('Type a valid email address', { field: 'Email' });
+  v.instagram = (str(b.instagram, { name: 'Instagram', max: 40 }) || '').replace(/^@+/, '') || null;
+  if (v.instagram && !/^[A-Za-z0-9._]{1,30}$/.test(v.instagram)) throw bad('Instagram: letters, numbers, dots and underscores only', { field: 'Instagram' });
+  v.location = str(b.location, { name: 'City, country', max: 80 }) || null;
+  v.family_tz = b.family_tz && b.family_tz !== 'Asia/Kolkata' ? str(b.family_tz, { max: 60, name: 'Time zone' }) : null;
+  if (v.family_tz && !tz.isZone(v.family_tz)) throw bad('Choose the time zone from the list', { field: 'Time zone' });
+  v.address = str(b.address, { name: 'Postal address', max: 300 }) || null;
+  v.photo_consent = bool(b.photo_consent) ? 1 : 0;
+  v.events_optin = b.events_optin === 'yes' ? 'yes' : b.events_optin === 'no' ? 'no' : null;
+  v.events_channels = v.events_optin === 'yes' ? [...new Set([].concat(b.events_channels || []).map(String))].filter(c => CHANNELS.includes(c)).join(',') || 'whatsapp' : null;
+  if (registering && !bool(b.terms)) throw bad('Please agree to the terms and class rules', { field: 'Terms' });
+  return v;
+}
+
+module.exports = (app, { db, access }) => {
+  const { perm } = access;
+  const staff = perm('students', { manager: true }); // holds the family's phone and contact choices
+
+  // Student profile → Family login box.
+  app.get('/api/students/:id/family', staff, async (req, res) => {
+    const s = await db.get(`SELECT s.*, c.phone, c.phone_norm FROM students s JOIN candidates c ON c.id = s.candidate_id WHERE s.id = ?`, [idParam(req.params.id)]);
+    if (!s) throw notFound('Student');
+    const f = await db.get('SELECT * FROM families WHERE right(phone_norm, 9) = ?', [tail(s.phone_norm)]);
+    const sessions = f ? (await db.get('SELECT COUNT(*)::int AS n FROM family_sessions WHERE family_id = ? AND expires_at > ?', [f.id, new Date().toISOString()])).n : 0;
+    const link = f ? await db.get('SELECT created_at, expires_at, used_at FROM family_codes WHERE family_id = ? ORDER BY id DESC LIMIT 1', [f.id]) : null;
+    res.json({
+      phone: s.phone, registered_at: s.registered_at, last_login_at: f ? f.last_login_at : null, signed_in_phones: sessions, last_link: link,
+      dob: s.dob, ml_home: s.ml_home, instagram: s.instagram, photo_consent: s.photo_consent,
+    });
+  });
+
+  // "Send sign-in link": a new one-time code (older unused codes stop working), as a WhatsApp message.
+  app.post('/api/students/:id/family-link', staff, async (req, res) => {
+    const s = await db.get(`SELECT s.id, s.registered_at, c.phone, c.phone_norm, c.first_name, c.student_name FROM students s JOIN candidates c ON c.id = s.candidate_id
+      WHERE s.id = ? AND s.archived_at IS NULL`, [idParam(req.params.id)]);
+    if (!s) throw notFound('Student');
+    if (tail(s.phone_norm).length < 7) throw bad('The parent phone number is missing or too short');
+    const code = newCode();
+    await db.tx(async t => {
+      let f = await t.get('SELECT * FROM families WHERE right(phone_norm, 9) = ? FOR UPDATE', [tail(s.phone_norm)]);
+      if (!f) f = await t.get('INSERT INTO families (phone, phone_norm) VALUES (?, ?) RETURNING *', [s.phone, s.phone_norm]);
+      await t.run(`UPDATE family_codes SET expires_at = ? WHERE family_id = ? AND used_at IS NULL AND expires_at > ?`, [new Date().toISOString(), f.id, new Date().toISOString()]);
+      await t.run('INSERT INTO family_codes (family_id, code_hash, expires_at, created_by) VALUES (?, ?, ?, ?)', [f.id, hash(code), plusDays(CODE_DAYS), req.user.id]);
+      await audit(t, req.user, 'student', s.id, 'family_link_sent', null, { valid_days: CODE_DAYS });
+    });
+    const url = `${baseUrl(req)}/family?code=${code}`;
+    const first = s.first_name || s.student_name.split(' ')[0];
+    const message = s.registered_at
+      ? `Hi! Here is your Nalla Malayalam family sign-in link for ${first}'s classes: ${url}\nOpen it and type this WhatsApp number to sign in. The link works once and for ${CODE_DAYS} days.\n– Nalla Malayalam Language Academy`
+      : `Welcome to Nalla Malayalam Language Academy! 🙏\nPlease open this link to check ${first}'s details and finish registration (2 minutes): ${url}\nType this WhatsApp number to sign in. After that you can see classes, fees and the teacher's notes any time.\n– Nalla Malayalam Language Academy`;
+    res.json({ url, code, phone: s.phone, message, expires_days: CODE_DAYS });
+  });
+
+  // Student history: family registration and profile changes, links sent, sign-outs, flags and other student-level changes.
+  app.get('/api/students/:id/history', perm('students', { manager: true }), async (req, res) => {
+    const id = idParam(req.params.id);
+    if (!(await db.get('SELECT 1 AS x FROM students WHERE id = ?', [id]))) throw notFound('Student');
+    res.json(await history(db, 'student', id));
+  });
+
+  app.post('/api/students/:id/family-signout', staff, async (req, res) => {
+    const s = await db.get(`SELECT s.id, c.phone_norm FROM students s JOIN candidates c ON c.id = s.candidate_id WHERE s.id = ?`, [idParam(req.params.id)]);
+    if (!s) throw notFound('Student');
+    const f = await db.get('SELECT id FROM families WHERE right(phone_norm, 9) = ?', [tail(s.phone_norm)]);
+    const n = f ? (await db.run('DELETE FROM family_sessions WHERE family_id = ?', [f.id])).rowCount : 0;
+    await audit(db, req.user, 'student', s.id, 'family_signed_out', null, { phones: n });
+    res.json({ ok: true, signed_out: n });
+  });
+};
+
+/** Public: sign in and the family's own pages (their session cookie is the key). Registered before the staff login check. */
+module.exports.publicRoutes = (app, { db }) => {
+  async function loadFamily(req) {
+    const t = req.cookies && req.cookies[COOKIE];
+    if (!t) return null;
+    return db.get(`SELECT f.* FROM family_sessions s JOIN families f ON f.id = s.family_id WHERE s.token_hash = ? AND s.expires_at > ?`, [hash(t), new Date().toISOString()]);
+  }
+  const fam = async (req, _res, next) => {
+    try { req.family = await loadFamily(req); if (!req.family) throw new HttpError(401, 'Please sign in'); next(); } catch (e) { next(e); }
+  };
+  async function kid(req) {
+    const k = (await kidsOf(db, req.family)).find(x => x.id === idParam(req.params.sid));
+    if (!k) throw notFound('Student');
+    return k;
+  }
+
+  app.post('/api/family/signin', async (req, res) => {
+    const code = String(req.body.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16);
+    const phone = str(req.body.phone, { required: true, name: 'WhatsApp number', max: 30 });
+    const key = `family|${req.ip}`;
+    const fails = await db.get(`SELECT count FROM login_failures WHERE key = ? AND first_at > now() - interval '15 minutes'`, [key]);
+    if (fails && fails.count >= 10) throw new HttpError(429, 'Too many tries. Please wait 15 minutes, or ask us on WhatsApp for a new link.');
+    const c = code ? await db.get(`SELECT fc.*, f.phone_norm FROM family_codes fc JOIN families f ON f.id = fc.family_id WHERE fc.code_hash = ?`, [hash(code)]) : null;
+    const fail = async msg => {
+      await db.run(`INSERT INTO login_failures (key) VALUES (?) ON CONFLICT (key) DO UPDATE SET
+        count = CASE WHEN login_failures.first_at > now() - interval '15 minutes' THEN login_failures.count + 1 ELSE 1 END,
+        first_at = CASE WHEN login_failures.first_at > now() - interval '15 minutes' THEN login_failures.first_at ELSE now() END`, [key]);
+      if (c) await db.run('UPDATE family_codes SET tries = tries + 1 WHERE id = ?', [c.id]);
+      throw bad(msg);
+    };
+    if (!c || c.used_at || c.expires_at < new Date().toISOString() || c.tries >= MAX_TRIES) await fail('This sign-in link has expired or was already used. Ask us on WhatsApp for a new one: +91 96452 09001');
+    if (tail(phone) !== tail(c.phone_norm)) await fail('That WhatsApp number does not match this link. Type the number we message you on.');
+    const token = crypto.randomBytes(32).toString('base64url');
+    await db.tx(async t => {
+      const r = await t.run('UPDATE family_codes SET used_at = ? WHERE id = ? AND used_at IS NULL', [new Date().toISOString(), c.id]);
+      if (!r.rowCount) throw bad('This sign-in link was already used. Ask us on WhatsApp for a new one.');
+      await t.run('INSERT INTO family_sessions (token_hash, family_id, expires_at) VALUES (?, ?, ?)', [hash(token), c.family_id, plusDays(SESSION_DAYS)]);
+      await t.run('UPDATE families SET last_login_at = ? WHERE id = ?', [new Date().toISOString(), c.family_id]);
+      await t.run('DELETE FROM family_sessions WHERE expires_at < ?', [new Date().toISOString()]);
+    });
+    res.cookie(COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: SECURE, maxAge: SESSION_DAYS * 864e5, path: '/' });
+    res.json({ ok: true });
+  });
+
+  app.post('/api/family/signout', async (req, res) => {
+    const t = req.cookies && req.cookies[COOKIE];
+    if (t) await db.run('DELETE FROM family_sessions WHERE token_hash = ?', [hash(t)]);
+    res.clearCookie(COOKIE, { path: '/' });
+    res.json({ ok: true });
+  });
+
+  // Home: each child with their current course (its student page token), the class to rate, and the teacher's notes.
+  app.get('/api/family/me', fam, async (req, res) => {
+    const kids = await kidsOf(db, req.family);
+    const out = [];
+    for (const k of kids) {
+      const e = await db.get(`SELECT e.id, e.course, e.class_mode, e.status, t.name AS teacher_name FROM enrollments e JOIN teachers t ON t.id = e.teacher_id
+        WHERE e.student_id = ? ORDER BY CASE e.status WHEN 'Active' THEN 0 WHEN 'Paused' THEN 1 WHEN 'Upcoming' THEN 2 ELSE 3 END, e.id DESC LIMIT 1`, [k.id]);
+      let rate = null; let notes = [];
+      if (e) {
+        // The class to rate: done today or yesterday, not rated yet.
+        const yest = new Date(Date.parse(today() + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10);
+        const cl = await db.get(`SELECT cl.id, cl.scheduled_at, t.name AS teacher FROM classes cl JOIN teachers t ON t.id = cl.teacher_id
+          WHERE cl.enrollment_id = ? AND cl.status = 'Completed' AND substr(cl.scheduled_at,1,10) BETWEEN ? AND ?
+            AND NOT EXISTS (SELECT 1 FROM feedback f WHERE f.class_id = cl.id AND f.kind = 'class' AND f.submitted_at IS NOT NULL)
+          ORDER BY cl.scheduled_at DESC LIMIT 1`, [e.id, yest, today()]);
+        if (cl) rate = { class_id: cl.id, at: cl.scheduled_at, teacher: cl.teacher, today: cl.scheduled_at.slice(0, 10) === today() };
+        notes = await db.all(`SELECT cl.scheduled_at AS at, cl.topics, cl.homework, cl.parent_note, t.name AS teacher FROM classes cl JOIN teachers t ON t.id = cl.teacher_id
+          WHERE cl.enrollment_id = ? AND cl.status = 'Completed' AND (cl.topics IS NOT NULL OR cl.homework IS NOT NULL OR cl.parent_note IS NOT NULL)
+          ORDER BY cl.scheduled_at DESC LIMIT 3`, [e.id]);
+      }
+      out.push({
+        id: k.id, name: k.first_name || k.student_name.split(' ')[0], full_name: k.student_name, registered: !!k.registered_at,
+        course: e ? { course: e.course, class_mode: e.class_mode, status: e.status, teacher: e.teacher_name, page: await ensureToken(db, e.id) } : null,
+        rate, notes,
+      });
+    }
+    res.set('Cache-Control', 'no-store');
+    res.json({ phone: req.family.phone, students: out });
+  });
+
+  app.get('/api/family/students/:sid/profile', fam, async (req, res) => {
+    const k = await kid(req);
+    const ph = await db.get(`SELECT id FROM pretest_files WHERE candidate_id = ? AND kind = 'student_photo' ORDER BY id DESC LIMIT 1`, [k.candidate_id]);
+    const e = await db.get(`SELECT course, class_mode, slot_days, slot_time, total_classes, t.name AS teacher FROM enrollments e JOIN teachers t ON t.id = e.teacher_id
+      WHERE e.student_id = ? ORDER BY e.id DESC LIMIT 1`, [k.id]);
+    res.set('Cache-Control', 'no-store');
+    res.json({ ...profileOf(k), has_photo: !!ph, course: e || null });
+  });
+
+  app.put('/api/family/students/:sid/profile', fam, async (req, res) => {
+    const k = await kid(req);
+    const registering = !k.registered_at;
+    const v = readProfile(req.body, registering);
+    const before = profileOf(k);
+    await db.tx(async t => {
+      await t.run(`UPDATE candidates SET first_name=@first_name, last_name=@last_name, student_name=@student_name, gender=@gender, parent_name=@parent_name,
+        parent_relationship=@parent_relationship, email=@email, location=@location, family_tz=@family_tz, address=@address, updated_at=now_iso() WHERE id=@cid`,
+      { ...v, student_name: [v.first_name, v.last_name].filter(Boolean).join(' '), cid: k.candidate_id });
+      await t.run(`UPDATE students SET dob=@dob, ml_home=@ml_home, instagram=@instagram, photo_consent=@photo_consent,
+        events_optin = COALESCE(@events_optin, events_optin), events_channels = CASE WHEN @events_optin IS NULL THEN events_channels ELSE @events_channels END,
+        events_at = CASE WHEN @events_optin IS NULL THEN events_at ELSE @now END,
+        registered_at = COALESCE(registered_at, @now), terms_accepted_at = CASE WHEN @reg THEN @now ELSE terms_accepted_at END WHERE id=@id`,
+      { ...v, now: new Date().toISOString(), reg: registering, id: k.id });
+      // Only what changed goes to the student's history (no alert to the staff).
+      const after = { ...before, ...v, events_channels: v.events_channels ? v.events_channels.split(',') : (v.events_optin === null ? before.events_channels : []),
+        events_optin: v.events_optin ?? before.events_optin, photo_consent: v.photo_consent === 1,
+        last_name: v.last_name || '', family_tz: v.family_tz || 'Asia/Kolkata' }; // the same shape as profileOf
+      const keys = PROFILE_FIELDS.filter(f => JSON.stringify(before[f] ?? null) !== JSON.stringify(after[f] ?? null));
+      if (registering || keys.length) {
+        await audit(t, null, 'student', k.id, registering ? 'family_registered' : 'family_profile_updated',
+          Object.fromEntries(keys.map(f => [f, before[f] ?? null])), Object.fromEntries(keys.map(f => [f, after[f] ?? null])));
+      }
+    });
+    res.json({ ok: true, registered: true });
+  });
+
+  app.post('/api/family/students/:sid/photo', fam, async (req, res) => {
+    const k = await kid(req);
+    const mime = oneOf(req.body.mime, ['image/jpeg', 'image/png', 'image/webp'], { required: true, name: 'Photo type' });
+    const buf = Buffer.from(String(req.body.data || ''), 'base64');
+    if (!buf.length) throw bad('The photo is empty');
+    if (buf.length > 2 * 1024 * 1024) throw bad('The photo is larger than 2 MB');
+    const ok = mime === 'image/png' ? buf.subarray(0, 4).toString('hex') === '89504e47' : mime === 'image/jpeg' ? buf[0] === 0xff && buf[1] === 0xd8
+      : buf.subarray(0, 4).toString() === 'RIFF' && buf.subarray(8, 12).toString() === 'WEBP';
+    if (!ok) throw bad('That does not look like a photo');
+    await db.tx(async t => {
+      await t.run(`DELETE FROM pretest_files WHERE candidate_id = ? AND kind = 'student_photo'`, [k.candidate_id]);
+      await t.run(`INSERT INTO pretest_files (candidate_id, kind, filename, mime, size_bytes, data, uploaded_by) VALUES (?, 'student_photo', ?, ?, ?, ?, NULL)`,
+        [k.candidate_id, `photo-from-family.${mime.split('/')[1]}`, mime, buf.length, buf]);
+      await audit(t, null, 'student', k.id, 'family_photo_updated', null, { size: buf.length });
+    });
+    res.status(201).json({ ok: true });
+  });
+  app.get('/api/family/students/:sid/photo', fam, async (req, res) => {
+    const k = await kid(req);
+    const f = await db.get(`SELECT mime, data FROM pretest_files WHERE candidate_id = ? AND kind = 'student_photo' ORDER BY id DESC LIMIT 1`, [k.candidate_id]);
+    if (!f) throw notFound('Photo');
+    res.set({ 'Content-Type': f.mime, 'Cache-Control': 'private, no-store' }).send(f.data);
+  });
+
+  // "How was today's class?" from the family home (same as the feedback link; a low rating alerts the Managers).
+  app.post('/api/family/classes/:cid/feedback', fam, async (req, res) => {
+    const kids = (await kidsOf(db, req.family)).map(k => k.id);
+    const cl = await db.get(`SELECT cl.*, e.student_id FROM classes cl JOIN enrollments e ON e.id = cl.enrollment_id WHERE cl.id = ?`, [idParam(req.params.cid)]);
+    if (!cl || !kids.includes(cl.student_id)) throw notFound('Class');
+    if (cl.status !== 'Completed') throw bad('You can rate a class once the teacher has marked it done');
+    let f = await db.get(`SELECT token, submitted_at FROM feedback WHERE class_id = ? AND kind = 'class'`, [cl.id]);
+    if (f && f.submitted_at) throw bad('Thank you — this class was already rated.');
+    if (!f) {
+      f = await db.get(`INSERT INTO feedback (token, kind, class_id, enrollment_id, teacher_id, created_by, expires_at) VALUES (?, 'class', ?, ?, ?, NULL, ?)
+        ON CONFLICT DO NOTHING RETURNING token`, [FB.newToken(), cl.id, cl.enrollment_id, cl.teacher_id, plusDays(3)])
+        || await db.get(`SELECT token FROM feedback WHERE class_id = ? AND kind = 'class'`, [cl.id]);
+    }
+    await FB.submitFeedback(db, await FB.loadByToken(db, f.token), { rating: int(req.body.rating, { min: 1, max: 5, required: true, name: 'Rating' }), comment: req.body.comment, tags: req.body.tags });
+    res.json({ ok: true });
+  });
+};
+
+module.exports.ML_HOME = ML_HOME;

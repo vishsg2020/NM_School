@@ -1,0 +1,188 @@
+// Family login: sign in with the WhatsApp number and the code from our link; registration form; home for each child.
+import { mountStudentPage } from './student-page.js';
+import { zoneOptions } from './tz.js';
+
+const box = document.getElementById('fam');
+const sub = document.getElementById('fam-sub');
+const outBtn = document.getElementById('fam-out');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const day = d => `${Number(d.slice(8, 10))} ${MON[Number(d.slice(5, 7)) - 1]}`;
+const time12 = t => { const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+const LABELS = ['', 'Poor', 'Not great', 'Okay', 'Good', 'Excellent'];
+const ML_HOME = ['Speaks well', 'Speaks a little', "Understands, doesn't speak", 'None'];
+const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
+
+async function call(method, url, body) {
+  const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'nm-app' }, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error || 'Something went wrong. Please try again.'); e.status = r.status; throw e; }
+  return j;
+}
+
+// ---------- Sign in ----------
+function signIn(msg) {
+  const code = new URLSearchParams(location.search).get('code') || '';
+  outBtn.classList.add('hidden'); sub.textContent = 'Family sign-in';
+  box.innerHTML = `<form id="si" novalidate>
+    <h2 class="fam-h">Sign in</h2>
+    <p class="muted">For families of Nalla Malayalam Language Academy.</p>
+    ${msg ? `<p class="fb-note">${esc(msg)}</p>` : ''}
+    <div class="field"><label for="si-ph">WhatsApp number</label><input id="si-ph" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="The number we message you on" required></div>
+    <div class="field"><label for="si-code">Sign-in code</label><input id="si-code" name="code" class="fam-code" value="${esc(code.replace(/(.{4})(?=.)/g, '$1 '))}" autocomplete="one-time-code" autocapitalize="characters" required>
+      <p class="small muted">${code ? 'Filled in from the link we sent you.' : 'Open the link we sent you on WhatsApp, or type the code from it.'}</p></div>
+    <button class="btn primary fb-send" type="submit">Sign in</button>
+    <p class="fb-err" id="si-err" role="alert"></p>
+    <p class="small muted">You stay signed in on this phone. On a new phone, ask us on WhatsApp for a new link: <a href="https://wa.me/919645209001">+91 96452 09001</a>.</p>
+  </form>`;
+  const f = box.querySelector('#si');
+  f.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const btn = f.querySelector('button'); btn.disabled = true; f.querySelector('#si-err').textContent = '';
+    try {
+      await call('POST', '/api/family/signin', { phone: f.phone.value, code: f.code.value });
+      history.replaceState(null, '', '/family'); start();
+    } catch (e) { f.querySelector('#si-err').textContent = e.message; btn.disabled = false; }
+  });
+  (f.code.value ? f.phone : f.code).focus();
+}
+
+// ---------- Registration / profile form ----------
+async function profileForm(kid, { registering, done }) {
+  const p = await call('GET', `/api/family/students/${kid.id}/profile`);
+  const chips = (name, list, sel, type = 'radio') => list.map(([v, l]) => `<label class="fam-chip"><input type="${type}" name="${name}" value="${esc(v)}" ${[].concat(sel || []).includes(v) ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('');
+  const sel = (name, list, v) => `<select name="${name}" id="pf-${name}"><option value="">—</option>${list.map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
+  const pre = v => (registering && v ? ' fam-pre' : '');
+  box.innerHTML = `<form id="pf" novalidate>
+    <h2 class="fam-h">${registering ? `Welcome, ${esc(kid.name)}'s family` : `${esc(kid.name)}'s profile`}</h2>
+    <p class="muted">${registering ? "Please check the details we have and fill in what's missing. Takes 2 minutes." : 'Changes are saved to your record with us.'}</p>
+    ${registering ? '<p class="small fam-legend"><span class="fam-pre-dot"></span> Filled in from admission</p>' : ''}
+    <h3 class="fam-sec">Learner</h3>
+    <div class="fam-photo"><img id="pf-img" alt="" class="${p.has_photo ? '' : 'hidden'}" src="${p.has_photo ? `/api/family/students/${kid.id}/photo?t=${Date.now()}` : ''}"><span class="fam-av ${p.has_photo ? 'hidden' : ''}" id="pf-av" aria-hidden="true">☺</span>
+      <div><label class="btn small" for="pf-file">${p.has_photo ? 'Change photo' : 'Add photo'}</label><input type="file" id="pf-file" accept="image/jpeg,image/png,image/webp" class="sr-only">
+      <p class="small muted">Shown to the teacher and our team.</p></div></div>
+    <div class="grid2"><div class="field"><label for="pf-first_name">First name *</label><input id="pf-first_name" name="first_name" class="${pre(p.first_name)}" value="${esc(p.first_name)}" maxlength="60" required></div>
+      <div class="field"><label for="pf-last_name">Last name</label><input id="pf-last_name" name="last_name" class="${pre(p.last_name)}" value="${esc(p.last_name)}" maxlength="60"></div></div>
+    <div class="grid2"><div class="field"><label for="pf-dob">Date of birth</label><input id="pf-dob" name="dob" type="date" class="${pre(p.dob)}" value="${esc(p.dob)}"></div>
+      <div class="field"><label for="pf-gender">Gender</label>${sel('gender', ['Female', 'Male', 'Prefer not to say'], p.gender).replace('<select', `<select class="${pre(p.gender)}"`)}</div></div>
+    <fieldset class="fam-fs"><legend>Malayalam at home</legend><div class="fam-chips">${chips('ml_home', ML_HOME.map(x => [x, x]), p.ml_home)}</div></fieldset>
+    <h3 class="fam-sec">Parent / contact</h3>
+    <div class="grid2"><div class="field"><label for="pf-parent_name">Parent name *</label><input id="pf-parent_name" name="parent_name" class="${pre(p.parent_name)}" value="${esc(p.parent_name)}" maxlength="80" required></div>
+      <div class="field"><label for="pf-parent_relationship">Relationship</label>${sel('parent_relationship', ['Mother', 'Father', 'Guardian', 'Other'], p.parent_relationship).replace('<select', `<select class="${pre(p.parent_relationship)}"`)}</div></div>
+    <div class="field"><label>WhatsApp number (your sign-in)</label><div class="fam-locked">${esc(p.phone)} <span class="small muted">🔒 ask us to change</span></div></div>
+    <div class="field"><label for="pf-email">Email</label><input id="pf-email" name="email" type="email" class="${pre(p.email)}" value="${esc(p.email)}" maxlength="120"></div>
+    <div class="field"><label for="pf-instagram">Instagram (optional)</label><input id="pf-instagram" name="instagram" value="${esc(p.instagram)}" maxlength="40" placeholder="@username"></div>
+    <div class="grid2"><div class="field"><label for="pf-location">City, country</label><input id="pf-location" name="location" class="${pre(p.location)}" value="${esc(p.location)}" maxlength="80"></div>
+      <div class="field"><label for="pf-family_tz">Time zone</label><select id="pf-family_tz" name="family_tz" class="${pre(p.family_tz)}">${zoneOptions(p.family_tz)}</select></div></div>
+    <div class="field"><label for="pf-address">Postal address (for the book set)</label><textarea id="pf-address" name="address" class="${pre(p.address)}" maxlength="300" rows="2">${esc(p.address)}</textarea></div>
+    <fieldset class="fam-fs"><legend>Tell you about Nalla Malayalam events and workshops?</legend>
+      <div class="fam-chips">${chips('events_optin', [['yes', 'Yes'], ['no', 'No']], p.events_optin)}</div>
+      <div class="fam-chips ${p.events_optin === 'yes' ? '' : 'hidden'}" id="pf-ch">${chips('events_channels', [['whatsapp', 'WhatsApp'], ['email', 'Email'], ['call', 'Call']], p.events_channels.length ? p.events_channels : ['whatsapp'], 'checkbox')}</div></fieldset>
+    ${p.course ? `<h3 class="fam-sec">Course <span class="muted">(set by us)</span></h3><p class="fb-note">${esc(p.course.course)} · ${p.course.class_mode === '1:1' ? 'One to one' : 'Batch of ' + esc(p.course.class_mode.split(':')[0])} · ${p.course.total_classes} classes<br>Teacher ${esc(p.course.teacher)}</p>` : ''}
+    <label class="check fam-check"><input type="checkbox" name="photo_consent" ${p.photo_consent ? 'checked' : ''}> Photos of class work may be shared in our stories (no names)</label>
+    ${registering ? '<label class="check fam-check"><input type="checkbox" name="terms" required> I agree to the terms and class rules on the class page *</label>' : ''}
+    <button class="btn primary fb-send" type="submit">${registering ? 'Save and continue' : 'Save changes'}</button>
+    ${registering ? '' : '<button class="btn fb-send" type="button" id="pf-cancel">Back</button>'}
+    <p class="fb-err" id="pf-err" role="alert"></p></form>`;
+  const f = box.querySelector('#pf');
+  f.querySelectorAll('[name=events_optin]').forEach(r => r.addEventListener('change', () => f.querySelector('#pf-ch').classList.toggle('hidden', f.events_optin.value !== 'yes')));
+  f.querySelector('#pf-cancel')?.addEventListener('click', done);
+  f.querySelector('#pf-file').addEventListener('change', async ev => {
+    const file = ev.target.files[0]; if (!file) return;
+    const err = f.querySelector('#pf-err'); err.textContent = '';
+    try {
+      const data = await shrink(file);
+      await call('POST', `/api/family/students/${kid.id}/photo`, { mime: 'image/jpeg', data });
+      const img = f.querySelector('#pf-img'); img.src = `/api/family/students/${kid.id}/photo?t=${Date.now()}`; img.classList.remove('hidden'); f.querySelector('#pf-av').classList.add('hidden');
+    } catch (e) { err.textContent = e.message; }
+  });
+  f.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const btn = f.querySelector('[type=submit]'); btn.disabled = true; f.querySelector('#pf-err').textContent = '';
+    const fd = new FormData(f); const v = Object.fromEntries(fd);
+    v.events_channels = fd.getAll('events_channels'); v.photo_consent = !!fd.get('photo_consent'); v.terms = !!fd.get('terms');
+    try { await call('PUT', `/api/family/students/${kid.id}/profile`, v); done(true); }
+    catch (e) { f.querySelector('#pf-err').textContent = e.message; btn.disabled = false; }
+  });
+}
+
+/** Phone photos are big: resize to 600 px JPEG before upload. */
+function shrink(file) {
+  return new Promise((ok, no) => {
+    const img = new Image(); const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, 600 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      ok(c.toDataURL('image/jpeg', 0.85).split(',')[1]);
+    };
+    img.onerror = () => no(new Error('That photo could not be read. Try a JPG or PNG.'));
+    img.src = url;
+  });
+}
+
+// ---------- Home ----------
+function rateCard(kid) {
+  const r = kid.rate; if (!r) return '';
+  return `<section class="fam-rate" id="fam-rate"><b>How was ${r.today ? "today's" : "yesterday's"} class?</b>
+    <div class="small">${esc(day(r.at.slice(0, 10)))}, ${esc(time12(r.at.slice(11, 16)))} IST · ${esc(r.teacher)}</div>
+    <fieldset class="fb-stars"><legend class="sr-only">Rate the class</legend><div class="stars-row">${[1, 2, 3, 4, 5].map(n => `<label><input type="radio" name="rate" value="${n}"><span aria-hidden="true">★</span><span class="sr-only">${n} – ${LABELS[n]}</span></label>`).join('')}</div>
+    <div class="stars-say" aria-live="polite"></div></fieldset>
+    <textarea name="comment" maxlength="1000" rows="2" placeholder="Anything to tell us? (optional)" class="hidden"></textarea>
+    <button class="btn primary small hidden" type="button" id="rate-send">Send</button><p class="fb-err" id="rate-err" role="alert"></p></section>`;
+}
+function notesCard(kid) {
+  if (!kid.notes.length) return '';
+  return `<section class="fam-notes"><h2>Teacher's notes</h2>${kid.notes.map(n => `<div class="fam-note"><div class="small muted">${esc(day(n.at.slice(0, 10)))} · ${esc(n.teacher)}</div>
+    ${n.parent_note ? `<div>“${esc(n.parent_note)}”</div>` : ''}${n.topics ? `<div class="small"><b>Covered:</b> ${esc(n.topics)}</div>` : ''}${n.homework ? `<div class="small"><b>Homework:</b> ${esc(n.homework)}</div>` : ''}</div>`).join('')}</section>`;
+}
+
+async function home(me, kidId) {
+  outBtn.classList.remove('hidden');
+  const kid = me.students.find(k => k.id === kidId) || me.students[0];
+  store.set('fam-kid', String(kid.id));
+  if (!kid.registered) {
+    sub.textContent = 'Registration';
+    return profileForm(kid, { registering: true, done: () => start(kid.id) });
+  }
+  sub.textContent = 'Family';
+  box.innerHTML = `${me.students.length > 1 ? `<div class="fam-kids" role="tablist">${me.students.map(k => `<button type="button" role="tab" class="fam-kid ${k.id === kid.id ? 'on' : ''}" aria-selected="${k.id === kid.id}" data-kid="${k.id}">${esc(k.name)}</button>`).join('')}</div>` : ''}
+    <div class="row fam-top"><h2 class="fam-h">${esc(kid.name)}</h2><button class="btn small" type="button" id="fam-edit">Profile</button></div>
+    ${rateCard(kid)}${notesCard(kid)}<div id="fam-sp"></div>`;
+  box.querySelectorAll('[data-kid]').forEach(b => b.addEventListener('click', () => home(me, Number(b.dataset.kid))));
+  box.querySelector('#fam-edit').addEventListener('click', () => profileForm(kid, { registering: false, done: () => start(kid.id) }));
+  const rc = box.querySelector('#fam-rate');
+  if (rc) {
+    const labels = rc.querySelectorAll('.stars-row label');
+    rc.querySelectorAll('[name=rate]').forEach(inp => inp.addEventListener('change', () => {
+      const n = Number(inp.value); labels.forEach((l, i) => l.classList.toggle('on', i < n));
+      rc.querySelector('.stars-say').textContent = LABELS[n];
+      rc.querySelector('textarea').classList.remove('hidden'); rc.querySelector('#rate-send').classList.remove('hidden');
+    }));
+    rc.querySelector('#rate-send').addEventListener('click', async ev => {
+      const n = rc.querySelector('[name=rate]:checked'); if (!n) return;
+      ev.target.disabled = true;
+      try {
+        await call('POST', `/api/family/classes/${kid.rate.class_id}/feedback`, { rating: Number(n.value), comment: rc.querySelector('textarea').value });
+        rc.innerHTML = '<b>Thank you!</b> <span class="small">Your rating was sent to our team.</span>';
+      } catch (e) { rc.querySelector('#rate-err').textContent = e.message; ev.target.disabled = false; }
+    });
+  }
+  if (kid.course) await mountStudentPage(box.querySelector('#fam-sp'), kid.course.page);
+  else box.querySelector('#fam-sp').innerHTML = '<p class="muted">The class schedule appears here once the course is set up.</p>';
+}
+
+async function start(kidId) {
+  try {
+    const me = await call('GET', '/api/family/me');
+    if (!me.students.length) { box.innerHTML = '<div class="fb-done"><div class="fb-big">No classes yet</div><p>Please ask us on WhatsApp: +91 96452 09001.</p></div>'; outBtn.classList.remove('hidden'); return; }
+    await home(me, kidId || Number(store.get('fam-kid')) || null);
+  } catch (e) {
+    if (e.status === 401) return signIn();
+    box.innerHTML = `<p class="fb-err">${esc(e.message)}</p>`;
+  }
+}
+
+outBtn.addEventListener('click', async () => { await call('POST', '/api/family/signout').catch(() => {}); signIn('You are signed out.'); });
+// A new link always signs in again (even if this phone is signed in as another family).
+if (new URLSearchParams(location.search).get('code')) signIn(); else start();

@@ -178,6 +178,17 @@ module.exports = (app, { db, access }) => {
       const mat = await db.all(`SELECT s.id AS student_id, c.student_name FROM enrollments e JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id
         WHERE e.material_status = 'Pending'`);
       for (const r of mat) add('today', { kind: 'other', label: 'Study material to send', title: r.student_name, sub: '', action: { type: 'student', id: r.student_id, label: 'Open' } });
+      // Family registration: admitted in the last 30 days, not registered; link never sent, or sent 3+ days ago and not used.
+      const reg = await db.all(`SELECT s.id, c.student_name, MIN(e.created_at) AS admitted,
+          (SELECT MAX(fc.created_at) FROM families f JOIN family_codes fc ON fc.family_id = f.id WHERE right(f.phone_norm, 9) = right(c.phone_norm, 9)) AS sent
+        FROM students s JOIN candidates c ON c.id = s.candidate_id JOIN enrollments e ON e.student_id = s.id
+        WHERE s.archived_at IS NULL AND s.registered_at IS NULL AND e.status IN ('Active','Upcoming','Paused')
+        GROUP BY s.id, c.student_name, c.phone_norm HAVING MIN(e.created_at) >= @since`, { since: new Date(Date.parse(t + 'T00:00:00Z') - 30 * 864e5).toISOString() });
+      for (const r of reg) {
+        if (r.sent && r.sent > new Date(Date.parse(t + 'T00:00:00Z') - 3 * 864e5).toISOString()) continue;
+        add('today', { kind: 'other', label: r.sent ? 'Registration not done' : 'Registration link not sent', title: r.student_name,
+          sub: r.sent ? `Link sent ${dd(r.sent.slice(0, 10))}` : `Admitted ${dd(r.admitted.slice(0, 10))}`, action: { type: 'student', id: r.id, label: 'Open' } });
+      }
     }
     if (can('leave') && mgr) {
       const rows = await db.all(`SELECT k.id, t.name AS teacher_name, k.date_from, k.date_to, MIN(ch.first_at) AS first_at, COUNT(*)::int AS n

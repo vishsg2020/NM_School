@@ -942,7 +942,7 @@ export function historyList(items) {
     const keys = h.after ? Object.keys(h.after) : [];
     const diffs = keys.filter(k => !['phone_norm', 'idempotency_key', 'id'].includes(k)).slice(0, 8)
       .map(k => `<div class="diff">${esc(k.replace(/_/g, ' '))}: ${h.before ? `${esc(show(h.before[k]))} → ` : ''}<b>${esc(show(h.after[k]))}</b></div>`).join('');
-    return `<li><strong>${esc(h.action.replace(/_/g, ' '))}</strong> <span class="muted">· ${esc(h.user_name || 'System')} · ${esc(fmtStamp(h.at))}</span>
+    return `<li><strong>${esc(h.action.replace(/_/g, ' '))}</strong> <span class="muted">· ${esc(h.user_name || (h.action.startsWith('family_') ? 'Family' : 'System'))} · ${esc(fmtStamp(h.at))}</span>
       ${h.reason ? `<div>Reason: ${esc(h.reason)}</div>` : ''}${diffs}</li>`;
   }).join('')}</ul>`;
 }

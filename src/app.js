@@ -61,6 +61,7 @@ function createApp(db) {
   require('./routes/billing').publicRoutes(app, ctx);
   require('./routes/after-course').publicRoutes(app, ctx);
   require('./routes/at-risk').publicRoutes(app, ctx);
+  require('./routes/family').publicRoutes(app, ctx);
   app.use('/api', requireAuth);
   require('./routes/users')(app, ctx);
   require('./routes/teachers')(app, ctx);
@@ -85,10 +86,12 @@ function createApp(db) {
   require('./routes/today')(app, ctx);
   require('./routes/after-course')(app, ctx);
   require('./routes/at-risk')(app, ctx);
+  require('./routes/family')(app, ctx);
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
   app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html', maxAge: '1h' }));
   app.get('/f/:token', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'feedback.html')));
+  app.get(/^\/family\/?$/, (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'family.html')));
   app.get('/s/:token', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'student.html')));
   app.get('/m/:token', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'monitor.html')));
   app.get('/c/:token', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'leave.html')));

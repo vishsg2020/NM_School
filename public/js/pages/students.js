@@ -119,12 +119,14 @@ export async function renderProfile(page, { id }) {
           ${raw(s.phone ? `<dt>Phone</dt><dd><a href="tel:${esc(s.phone)}">${esc(s.phone)}</a></dd>` : '')}
           <dt>Age</dt><dd>${s.age ?? '—'}</dd><dt>Location</dt><dd>${s.location || '—'}</dd>
         </dl></section>
+        ${raw(isMgr && !s.archived_at ? '<section class="panel" id="fam-box"><h2>Family login</h2><p class="muted small">Loading…</p></section>' : '')}
         ${raw(s.result ? html`<section class="panel"><h2>Pre-test</h2><dl class="facts">
           <dt>Recommended</dt><dd>${s.result.recommended_course}</dd><dt>Teacher</dt><dd>${s.result.teacher_name}</dd>
           <dt>Assessment</dt><dd>${s.result.assessment}</dd></dl></section>` : '')}
       </div>
     </div>`;
   page.querySelector('#edit-ident')?.addEventListener('click', () => identityForm(s, reload));
+  if (page.querySelector('#fam-box')) familyBox(page.querySelector('#fam-box'), s);
   wireStudentActions(page, s, reload);
   const wrap = page.querySelector('#enrollments');
   if (!s.enrollments.length) {
@@ -592,3 +594,43 @@ async function afterCourseBox(box, e, s, reload) {
   }));
 }
 const waDigits = phone => { let d = String(phone || '').replace(/\D/g, '').replace(/^00/, ''); if (d.length === 11 && d.startsWith('0')) d = d.slice(1); if (d.length === 10) d = '91' + d; return d; };
+
+/** Family login: registration, last sign-in, Send sign-in link (WhatsApp), sign out on all phones, what the family added. */
+async function familyBox(box, s) {
+  const f = await get(`/api/students/${s.id}/family`).catch(() => null);
+  if (!f) { box.remove(); return; }
+  const ml = f.ml_home ? esc(f.ml_home) : '—';
+  box.innerHTML = `<div class="row"><h2>Family login</h2><span class="spacer"></span>${f.registered_at ? pill('Registered', 'green').__raw : pill('Not registered', 'amber').__raw}</div>
+    <dl class="facts">
+      <dt>Registered</dt><dd>${f.registered_at ? esc(fmtStamp(f.registered_at)) : '—'}</dd>
+      <dt>Last sign-in</dt><dd>${f.last_login_at ? esc(fmtStamp(f.last_login_at)) : 'Never'}${f.signed_in_phones ? ` · ${f.signed_in_phones} phone${f.signed_in_phones === 1 ? '' : 's'}` : ''}</dd>
+      <dt>Last link</dt><dd>${f.last_link ? `${esc(fmtStamp(f.last_link.created_at))} · ${f.last_link.used_at ? 'used' : f.last_link.expires_at < new Date().toISOString() ? 'expired' : 'not used yet'}` : '—'}</dd>
+      ${f.registered_at ? `<dt>Date of birth</dt><dd>${f.dob ? esc(fmtDate(f.dob)) : '—'}</dd><dt>Malayalam at home</dt><dd>${ml}</dd>
+      <dt>Instagram</dt><dd>${f.instagram ? `<a href="https://instagram.com/${esc(f.instagram)}" target="_blank" rel="noopener">@${esc(f.instagram)}</a>` : '—'}</dd>
+      <dt>Photo consent</dt><dd>${f.photo_consent ? 'Yes' : 'No'}</dd>` : ''}
+    </dl>
+    <div class="row"><button class="btn small primary" type="button" id="fam-link">${f.registered_at ? 'Send sign-in link' : 'Send registration link'}</button>
+      ${f.signed_in_phones ? '<button class="btn small" type="button" id="fam-out">Sign out on all phones</button>' : ''}
+      <button class="btn small" type="button" id="fam-hist">Student history</button></div>
+    <p class="small muted">The link works once, for 7 days. The family types their WhatsApp number to use it. Changes they make show in the student's history.</p>`;
+  box.querySelector('#fam-link').addEventListener('click', () => familyLinkDrawer(s.id, !!f.registered_at, () => familyBox(box, s)));
+  box.querySelector('#fam-hist').addEventListener('click', () => get(`/api/students/${s.id}/history`).then(h => drawer({ title: `Student history · ${s.student_name}`, body: historyList(h) })));
+  box.querySelector('#fam-out')?.addEventListener('click', async () => {
+    if (!(await confirmBox({ title: 'Sign out on all phones?', message: 'The family will need a new sign-in link to see their page again.', confirmLabel: 'Sign out' }))) return;
+    await api('POST', `/api/students/${s.id}/family-signout`, {}); toast('Signed out on all phones'); familyBox(box, s);
+  });
+}
+
+/** The registration / sign-in link as a WhatsApp message (after admission, and from the Family login box). */
+export async function familyLinkDrawer(studentId, registered, after) {
+  try {
+    const r = await api('POST', `/api/students/${studentId}/family-link`, {});
+    drawer({
+      title: registered ? 'Send sign-in link' : 'Send registration link',
+      body: html`<p class="small muted">To ${r.phone}. Any older link stops working.${registered ? '' : ' The family checks their details, fills in the rest and gets their own login.'}</p><div class="pre-line msg-box">${r.message}</div>`,
+      foot: `<button class="btn" type="button" id="fl-copy">Copy message</button><a class="btn primary" href="https://wa.me/${waDigits(r.phone)}?text=${encodeURIComponent(r.message)}" target="_blank" rel="noopener">Open WhatsApp</a>`,
+      onMount: dlg => dlg.querySelector('#fl-copy').addEventListener('click', () => copyText(r.message, 'Message copied — paste it in WhatsApp')),
+    });
+    after && after();
+  } catch (e) { toast(e.message, 'error'); }
+}

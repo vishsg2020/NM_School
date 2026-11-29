@@ -2303,3 +2303,59 @@ test('Calls: follow-up date for interested leads, Hot lead; teacher pipeline', a
   assert.ok(JSON.stringify((await M.get('/api/slots/teachers?days=6&time=10:00&format=1:1')).data).includes('Pipeline Teacher'), 'suggested once teaching');
   await M.patch(`/api/teachers/${tid}`, { active: false, confirm: true });
 });
+
+test('Family login: sign-in link, registration, profile edits in history, siblings, class rating', async () => {
+  // A family with an active course and a completed class today.
+  const e = await db.get(`SELECT e.*, c.phone, c.phone_norm, c.id AS cid FROM enrollments e JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id
+    WHERE e.status = 'Active' AND s.archived_at IS NULL AND EXISTS (SELECT 1 FROM classes x WHERE x.enrollment_id = e.id) ORDER BY e.id LIMIT 1`);
+  const sid = e.student_id;
+  assert.equal((await T1.post(`/api/students/${sid}/family-link`, {})).status, 403, 'teachers cannot send it');
+  let r = await M.post(`/api/students/${sid}/family-link`, {});
+  assert.equal(r.status, 200); assert.match(r.data.url, /\/family\?code=[A-Z2-9]{8}$/); assert.match(r.data.message, /finish registration/);
+  const code1 = r.data.code;
+  r = await M.post(`/api/students/${sid}/family-link`, {}); const code = r.data.code; // the newer link replaces the older one
+  const F = client();
+  assert.equal((await F.get('/api/family/me')).status, 401);
+  assert.equal((await F.post('/api/family/signin', { phone: e.phone, code: code1 })).status, 400, 'older link stopped working');
+  assert.equal((await F.post('/api/family/signin', { phone: '+1 555 000 1234', code })).status, 400, 'wrong number');
+  r = await F.post('/api/family/signin', { phone: '+91 ' + e.phone_norm.slice(-10), code: code.toLowerCase() });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal((await client().post('/api/family/signin', { phone: e.phone, code })).status, 400, 'a link works once');
+  let me = (await F.get('/api/family/me')).data;
+  const kid = me.students.find(k => k.id === sid);
+  assert.ok(kid && !kid.registered && kid.course && kid.course.page, JSON.stringify(me));
+  // Registration: terms needed; then saved, with the changes in the student's history.
+  const prof = (await F.get(`/api/family/students/${sid}/profile`)).data;
+  assert.equal((await F.put(`/api/family/students/${sid}/profile`, { ...prof, dob: '2015-05-04' })).status, 400, 'terms');
+  r = await F.put(`/api/family/students/${sid}/profile`, { ...prof, parent_name: 'Priya Menon', dob: '2015-05-04', ml_home: 'Speaks a little', instagram: '@anju.reads', photo_consent: true,
+    events_optin: 'yes', events_channels: ['whatsapp', 'email'], terms: true });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const st = await db.get('SELECT * FROM students WHERE id = ?', [sid]);
+  assert.ok(st.registered_at && st.terms_accepted_at); assert.equal(st.instagram, 'anju.reads'); assert.equal(st.events_channels, 'whatsapp,email');
+  r = await F.put(`/api/family/students/${sid}/profile`, { ...prof, parent_name: 'Priya Menon', dob: '2015-05-04', ml_home: 'Speaks well', instagram: 'anju.reads', photo_consent: true, events_optin: 'yes', events_channels: ['whatsapp', 'email'] });
+  assert.equal(r.status, 200);
+  const hist = (await M.get(`/api/students/${sid}/history`)).data;
+  const upd = hist.find(h => h.action === 'family_profile_updated');
+  assert.ok(upd && upd.user_id === null); assert.deepEqual(Object.keys(upd.after), ['ml_home']);
+  assert.ok(hist.some(h => h.action === 'family_registered') && hist.some(h => h.action === 'family_link_sent'));
+  // Another family's child is not theirs.
+  const other = await db.get(`SELECT s.id FROM students s JOIN candidates c ON c.id = s.candidate_id WHERE right(c.phone_norm, 9) <> right(?, 9) LIMIT 1`, [e.phone_norm]);
+  assert.equal((await F.get(`/api/family/students/${other.id}/profile`)).status, 404);
+  // Rate today's class: a low rating alerts the Managers, once only.
+  const cl = await db.get(`SELECT id FROM classes WHERE enrollment_id = ? ORDER BY id LIMIT 1`, [e.id]);
+  const saved = await db.get('SELECT status, scheduled_at FROM classes WHERE id = ?', [cl.id]);
+  await db.run(`DELETE FROM feedback WHERE class_id = ?`, [cl.id]);
+  await db.run(`UPDATE classes SET status = 'Completed', scheduled_at = '2026-10-15T08:00' WHERE id = ?`, [cl.id]);
+  me = (await F.get('/api/family/me')).data;
+  assert.equal(me.students.find(k => k.id === sid).rate.class_id, cl.id);
+  assert.equal((await F.post(`/api/family/classes/${cl.id}/feedback`, { rating: 2, comment: 'Teacher was late' })).status, 200);
+  assert.equal((await F.post(`/api/family/classes/${cl.id}/feedback`, { rating: 5 })).status, 400);
+  assert.ok(await db.get(`SELECT 1 AS x FROM notifications WHERE kind = 'feedback_low' AND title LIKE '%(2★)%'`));
+  assert.equal((await F.get('/api/family/me')).data.students.find(k => k.id === sid).rate, null);
+  await db.run('UPDATE classes SET status = ?, scheduled_at = ? WHERE id = ?', [saved.status, saved.scheduled_at, cl.id]);
+  // Staff box, then sign out on all phones.
+  const box = (await M.get(`/api/students/${sid}/family`)).data;
+  assert.ok(box.registered_at && box.last_login_at && box.signed_in_phones === 1 && box.instagram === 'anju.reads');
+  assert.equal((await M.post(`/api/students/${sid}/family-signout`, {})).data.signed_out, 1);
+  assert.equal((await F.get('/api/family/me')).status, 401);
+});

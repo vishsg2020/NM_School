@@ -330,6 +330,8 @@ export async function openAdmission(s, after, { renew = null } = {}) {
         const plan = { days: slotDays(), time: v.slot_time, count: direct ? 1 : Number(v.total_classes) };
         const booked = v.auto_schedule ? await autoSchedule(saved, plan) : true;
         after && after(saved);
+        // The registration link for the family's login goes out with the admission (WhatsApp message, ready to send).
+        if (booked && saved.student_id) setTimeout(async () => (await import('./students.js')).familyLinkDrawer(saved.student_id, false), 700);
         // A clash or a warning: open the Schedule form, filled in, once the student page is showing.
         if (!booked) setTimeout(async () => {
           const { scheduleForm } = await import('./classes.js');

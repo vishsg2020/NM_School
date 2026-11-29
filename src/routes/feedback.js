@@ -126,31 +126,14 @@ module.exports = (app, { db , access }) => {
 };
 
 /** Public (no login): the page parents open from WhatsApp. Registered before the login check. */
-module.exports.publicRoutes = (app, { db }) => {
-  const load = token => db.get(`SELECT f.*, t.name AS teacher_name, c.first_name, c.student_name, e.course, e.total_classes, e.completed_classes,
+const loadByToken = (db, token) => db.get(`SELECT f.*, t.name AS teacher_name, c.first_name, c.student_name, e.course, e.total_classes, e.completed_classes,
       cl.scheduled_at, cl.parent_note
     FROM feedback f JOIN teachers t ON t.id = f.teacher_id JOIN enrollments e ON e.id = f.enrollment_id
     JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id LEFT JOIN classes cl ON cl.id = f.class_id
     WHERE f.token = ?`, [String(token || '').slice(0, 64)]);
-  const stateOf = f => (f.submitted_at ? 'submitted' : f.expires_at < new Date().toISOString() ? 'expired' : 'open');
 
-  app.get('/api/public/feedback/:token', async (req, res) => {
-    const f = await load(req.params.token);
-    if (!f) throw notFound('Feedback link');
-    res.set('Cache-Control', 'no-store');
-    res.json({
-      kind: f.kind, state: stateOf(f), student: f.first_name || f.student_name.split(' ')[0], teacher: f.teacher_name, course: f.course,
-      class_at: f.scheduled_at || null, parent_note: f.kind === 'class' ? f.parent_note || null : null,
-      total_classes: f.total_classes, tags: TAGS,
-    });
-  });
-
-  app.post('/api/public/feedback/:token', async (req, res) => {
-    const f = await load(req.params.token);
-    if (!f) throw notFound('Feedback link');
-    const st = stateOf(f);
-    if (st !== 'open') throw bad(st === 'submitted' ? 'Thank you — this feedback was already sent.' : 'This feedback link has expired.', { code: st.toUpperCase() });
-    const b = req.body;
+/** Saves a parent's answer (from the feedback link or the family login) and alerts the Managers when it is low. */
+async function submitFeedback(db, f, b) {
     const v = { comment: str(b.comment, { name: 'Comment', max: 1000 }), tags: null, rating: null, teacher_rating: null, content_rating: null, progress_rating: null, nps: null, continue_choice: null };
     if (f.kind === 'class') {
       v.rating = int(b.rating, { min: 1, max: 5, required: true, name: 'Rating' });
@@ -183,9 +166,35 @@ module.exports.publicRoutes = (app, { db }) => {
         }, null);
       }
     });
+}
+
+module.exports.publicRoutes = (app, { db }) => {
+  const load = token => loadByToken(db, token);
+  const stateOf = f => (f.submitted_at ? 'submitted' : f.expires_at < new Date().toISOString() ? 'expired' : 'open');
+
+  app.get('/api/public/feedback/:token', async (req, res) => {
+    const f = await load(req.params.token);
+    if (!f) throw notFound('Feedback link');
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      kind: f.kind, state: stateOf(f), student: f.first_name || f.student_name.split(' ')[0], teacher: f.teacher_name, course: f.course,
+      class_at: f.scheduled_at || null, parent_note: f.kind === 'class' ? f.parent_note || null : null,
+      total_classes: f.total_classes, tags: TAGS,
+    });
+  });
+
+  app.post('/api/public/feedback/:token', async (req, res) => {
+    const f = await load(req.params.token);
+    if (!f) throw notFound('Feedback link');
+    const st = stateOf(f);
+    if (st !== 'open') throw bad(st === 'submitted' ? 'Thank you — this feedback was already sent.' : 'This feedback link has expired.', { code: st.toUpperCase() });
+    await submitFeedback(db, f, req.body);
     res.json({ ok: true });
   });
 };
 
 module.exports.feedbackSummary = feedbackSummary;
+module.exports.submitFeedback = submitFeedback;
+module.exports.loadByToken = loadByToken;
+module.exports.newToken = () => crypto.randomBytes(18).toString('base64url');
 module.exports.NEXT_LEVELS = NEXT_LEVELS;

@@ -818,3 +818,40 @@ details.more[open] > summary { margin-bottom: 10px; }
 .hot-box input { margin-top: 3px; }
 .hot-box b, .hot-box .small { display: block; }
 .hot-mark { font-size: 14px; }
+
+/* Family login */
+.fam-card { max-width: 480px; }
+.fam-out { margin-left: auto; background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.6); border-radius: 999px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+.fam-h { font-size: 20px; margin: 4px 0; }
+.fam-top { align-items: center; justify-content: space-between; margin: 4px 0 10px; }
+.fam-sec { font-size: 12.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 20px 0 8px; }
+.fam-code { letter-spacing: .25em; font-weight: 700; text-transform: uppercase; }
+.fam-pre { background: var(--green-soft); border-color: #CFE6C3; }
+.fam-legend { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.fam-pre-dot { width: 14px; height: 14px; border-radius: 4px; background: var(--green-soft); border: 1px solid #CFE6C3; }
+.fam-locked { border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; background: #F3F4F2; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.fam-fs { border: 0; padding: 0; margin: 0 0 12px; }
+.fam-fs legend { font-weight: 600; font-size: 13.5px; margin-bottom: 6px; padding: 0; }
+.fam-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.fam-chip { position: relative; }
+.fam-chip input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.fam-chip span { display: block; border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-size: 14px; background: #fff; }
+.fam-chip input:checked + span { background: var(--green-soft); border-color: #CFE6C3; color: var(--green-deep); font-weight: 600; }
+.fam-chip input:focus-visible + span { outline: 2px solid var(--green); outline-offset: 2px; }
+.fam-check { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0; font-size: 14px; }
+.fam-photo { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
+.fam-photo img, .fam-av { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; flex: none; }
+.fam-av { display: grid; place-items: center; background: #F3F4F2; font-size: 26px; color: var(--muted); }
+.fam-kids { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+.fam-kid { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 7px 14px; font-weight: 600; cursor: pointer; }
+.fam-kid.on { background: var(--green); border-color: var(--green); color: #fff; }
+.fam-rate { background: #FFF7E6; border: 1px solid #F2DDB0; border-radius: 12px; padding: 12px 14px; margin: 0 0 14px; }
+.fam-rate .fb-stars { margin-top: 6px; }
+.fam-rate .stars-row label { font-size: 34px; }
+.fam-rate textarea { width: 100%; margin: 6px 0; }
+.fam-notes h2 { font-size: 16px; margin: 0 0 6px; }
+.fam-notes { margin: 0 0 14px; }
+.fam-note { background: var(--green-soft); border-radius: 10px; padding: 9px 12px; margin-bottom: 6px; font-size: 14px; }
+.msg-box { background: var(--green-soft); border-radius: 10px; padding: 12px; font-size: 14px; }
+.fam-rate .fb-err:empty, .fam-rate .stars-say:empty { min-height: 0; margin: 0; }
+.fam-rate .fb-stars { margin-bottom: 0; }

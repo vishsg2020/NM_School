@@ -1,7 +1,4 @@
 // Parents' student page (no login): teacher, weekly slot, progress, class calendar, end date and terms.
-const token = location.pathname.split('/').filter(Boolean).pop();
-const box = document.getElementById('sp');
-const sub = document.getElementById('sp-sub');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -27,7 +24,8 @@ function calendar(ym, classes) {
   return `<div class="sp-cal">${cells}</div>`;
 }
 
-(async () => {
+/** The student page for one course (by its share token). Used at /s/<token> and inside the family login. */
+export async function mountStudentPage(box, token, { setSub = () => {}, extraTop = '' } = {}) {
   let s;
   try {
     const r = await fetch(`/api/public/student/${encodeURIComponent(token)}`);
@@ -35,9 +33,9 @@ function calendar(ym, classes) {
     s = await r.json();
   } catch {
     box.innerHTML = '<div class="fb-done"><div class="fb-big">Page not found</div><p>Please check the link, or ask Nalla Malayalam for a new one.</p></div>';
-    return;
+    return null;
   }
-  sub.textContent = `${s.student} · ${s.course} · ${s.class_mode}`;
+  setSub(`${s.student} · ${s.course} · ${s.class_mode}`);
   const months = [...new Set(s.classes.map(c => c.at.slice(0, 7)))].sort();
   let ym = months.includes(todayIST().slice(0, 7)) ? todayIST().slice(0, 7) : (months.find(x => x >= todayIST().slice(0, 7)) || months.at(-1) || todayIST().slice(0, 7));
   const slot = s.slot_days ? `${s.slot_days.split(',').map(d => DAYS[d]).join(' · ')}` : '—';
@@ -98,7 +96,7 @@ function calendar(ym, classes) {
   };
 
   const draw = () => {
-    box.innerHTML = `${doneHtml()}
+    box.innerHTML = `${extraTop}${doneHtml()}
       <div class="sp-teacher">${s.teacher.photo ? `<img src="/api/public/student/${encodeURIComponent(token)}/teacher-photo" alt="">` : '<span class="sp-av" aria-hidden="true"></span>'}
         <div><b>Teacher: ${esc(s.teacher.name)}</b>${s.teacher.about ? `<div class="small">${esc(s.teacher.about)}</div>` : ''}</div></div>
       <div class="sp-stats">
@@ -141,4 +139,10 @@ function calendar(ym, classes) {
     }));
   };
   draw();
-})();
+  return s;
+}
+
+if (location.pathname.startsWith('/s/')) {
+  const sub = document.getElementById('sp-sub');
+  mountStudentPage(document.getElementById('sp'), location.pathname.split('/').filter(Boolean).pop(), { setSub: t => { sub.textContent = t; } });
+}
