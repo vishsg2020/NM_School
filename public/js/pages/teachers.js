@@ -17,14 +17,32 @@ const summarize = list => {
   }).join('<br>');
 };
 
-export async function render(page) {
-  const rows = await get('/api/teachers');
+const CHECKED = ['Not checked yet', 'Interview done', 'Demo class done'];
+const checkedPill = c => `<span class="pill ${c === 'Demo class done' ? 'green' : c === 'Interview done' ? 'amber' : ''}">${esc(c || 'Not checked yet')}</span>`;
+
+export async function render(page, { query = {} } = {}) {
+  const all = await get('/api/teachers');
+  const tab = ['pipeline', 'inactive'].includes(query.tab) ? query.tab : 'teaching';
+  const groups = { teaching: all.filter(t => t.active), pipeline: all.filter(t => !t.active && t.pipeline), inactive: all.filter(t => !t.active && !t.pipeline) };
+  const rows = groups[tab];
   page.innerHTML = `<div class="page-head"><div><h1>Teachers</h1>
     <div class="sub">Working hours say when a teacher is on duty. Availability slots are the windows open for booking. Monthly capacity is the planning limit for teaching sessions.</div></div>
     <div class="actions"><button class="btn primary" type="button" id="add-t">Add teacher</button></div></div>
-    <div class="notice info">Capacity is counted as teaching sessions per month (a 3:1 group with three students is one session). This definition still needs product confirmation, so going over capacity shows a warning and does not block scheduling.</div>
+    <div class="tabs" role="tablist">${[['teaching', 'Teaching'], ['pipeline', 'Pipeline'], ['inactive', 'Inactive']].map(([k, l]) =>
+      `<a role="tab" class="tab ${k === tab ? 'on' : ''}" aria-selected="${k === tab}" href="#/teachers${k === 'teaching' ? '' : '?tab=' + k}">${l} (${groups[k].length})</a>`).join('')}</div>
+    ${tab === 'pipeline' ? '<p class="notice info">Freelance teachers who are checked and ready but have no students yet. They don\'t show in Free class times or the class planner, and can\'t sign in, until you press <b>Start teaching</b>.</p>'
+    : `<div class="notice info">Capacity is counted as teaching sessions per month (a 3:1 group with three students is one session). This definition still needs product confirmation, so going over capacity shows a warning and does not block scheduling.</div>`}
     <div id="t-list"></div>`;
-  page.querySelector('#t-list').innerHTML = table([
+  if (tab === 'pipeline') {
+    page.querySelector('#t-list').innerHTML = table([
+      { label: 'Teacher', cell: t => `<strong>${esc(t.name)}</strong><span class="sub">${t.phone ? esc(t.phone) + ' · ' : ''}${esc(t.employment_type)}</span>` },
+      { label: 'Formats & levels', cell: t => [t.supports_1to1 && '1:1', t.supports_3to1 && '3:1 / 10:1'].filter(Boolean).join(', ') + `<span class="sub">${esc(t.levels ? t.levels.split(',').join(', ') : 'All levels')}</span>` },
+      { label: 'Can teach', cell: t => (t.can_teach ? esc(t.can_teach) : t.hours.length ? summarize(t.hours) : '<span class="muted">Not set</span>') },
+      { label: 'Checked', cell: t => checkedPill(t.checked) },
+      { label: 'Notes', cell: t => esc(t.notes || '') },
+      { label: 'Actions', cls: 'cell-actions', cell: t => `<button class="btn small" type="button" data-edit="${t.id}">Edit</button> <button class="btn small primary" type="button" data-start="${t.id}">Start teaching</button>` },
+    ], rows, { empty: 'Nobody in the pipeline', emptyHint: ' Add teacher → Pipeline, for freelance teachers you can call on when needed.' });
+  } else page.querySelector('#t-list').innerHTML = table([
     { label: 'Teacher', cell: t => `<strong>${esc(t.name)}</strong><span class="sub">${esc(t.employment_type)}${t.phone ? ' · ' + esc(t.phone) : ''}</span>` },
     { label: 'Formats', cell: t => [t.supports_1to1 && '1:1', t.supports_3to1 && '3:1 / 10:1'].filter(Boolean).join(', ') + `<span class="sub">${esc(t.levels ? t.levels.split(',').join(', ') : 'All levels')}</span>` },
     { label: 'Working hours', cell: t => summarize(t.hours) },
@@ -34,9 +52,16 @@ export async function render(page) {
     { label: 'Status', cell: t => pill(t.active ? 'Active' : 'Inactive').__raw },
     { label: 'Actions', cls: 'cell-actions', cell: t => `<button class="btn small" type="button" data-edit="${t.id}">Edit</button>${t.active && canEdit('leave') ? ` <a class="btn small" href="#/leave?add=${t.id}">Add leave</a>` : ''}` },
   ], rows, { empty: 'No teachers yet', emptyHint: ' Add teachers before assigning pre-tests or classes.' });
-  const reload = () => { window.dispatchEvent(new Event('nm:changed')); render(page); };
-  page.querySelector('#add-t').addEventListener('click', () => teacherForm(null, reload));
-  page.querySelector('#t-list').addEventListener('click', e => {
+  const reload = () => { window.dispatchEvent(new Event('nm:changed')); render(page, { query }); };
+  page.querySelector('#add-t').addEventListener('click', () => teacherForm(null, reload, tab === 'pipeline' ? 'pipeline' : 'teaching'));
+  page.querySelector('#t-list').addEventListener('click', async e => {
+    const st = e.target.closest('[data-start]');
+    if (st) {
+      const t = rows.find(x => String(x.id) === st.dataset.start);
+      const ok = await confirmBox({ title: `Start teaching: ${t.name}?`, message: `${esc(t.name)} moves to Teaching and shows in Free class times, the class planner and teacher lists. Create a login on the Users page if they need to sign in.`, confirmLabel: 'Start teaching' });
+      if (!ok) return;
+      await api('POST', `/api/teachers/${t.id}/start`, {}); toast(`${t.name} is now teaching`); reload(); return;
+    }
     const b = e.target.closest('[data-edit]');
     if (b) teacherForm(rows.find(t => String(t.id) === b.dataset.edit), reload);
   });
@@ -49,14 +74,21 @@ const windowRow = (w = {}, withFormat) => `<div class="windows-row ${withFormat 
   ${withFormat ? `<div class="field"><label>Format</label><select data-k="format">${options(['Any', '1:1', '3:1', '10:1'], w.format || 'Any')}</select></div>` : ''}
   <div class="field"><button class="btn small danger" type="button" data-remove aria-label="Remove row">Remove</button></div></div>`;
 
-function teacherForm(t, after) {
-  const editing = !!t;
+function teacherForm(t, after, stage = 'teaching') {
+  const editing = !!t; const pipe = editing ? !!t.pipeline : stage === 'pipeline';
   drawer({
     title: editing ? `Edit ${t.name}` : 'Add teacher',
     body: html`<form id="t-form" novalidate>
+      ${raw(editing ? '' : `<fieldset><legend>Stage</legend><div class="chips" role="radiogroup" aria-label="Stage">
+        <label class="chip"><input type="radio" name="stage" value="teaching" ${pipe ? '' : 'checked'}><span>Teaching now</span></label>
+        <label class="chip"><input type="radio" name="stage" value="pipeline" ${pipe ? 'checked' : ''}><span>Pipeline (ready, not started)</span></label></div><div class="field"></div></fieldset>`)}
+      <div class="grid2 ${pipe ? '' : 'hidden'}" id="t-pipe">
+        <div class="field"><label for="t-checked">Checked</label><select id="t-checked" name="checked">${raw(options(CHECKED, t?.checked || 'Not checked yet'))}</select></div>
+        <div class="field"><label for="t-can">Can teach</label><input id="t-can" name="can_teach" maxlength="200" value="${t?.can_teach}" placeholder="e.g. Weekdays 4–9 PM IST"></div>
+      </div>
       <div class="grid2">
         <div class="field"><label for="t-name">Name *</label><input id="t-name" name="name" required maxlength="100" value="${t?.name}"></div>
-        <div class="field"><label for="t-type">Employment</label><select id="t-type" name="employment_type">${raw(options(['Regular', 'Freelance'], t?.employment_type || 'Regular'))}</select></div>
+        <div class="field"><label for="t-type">Employment</label><select id="t-type" name="employment_type">${raw(options(['Regular', 'Freelance'], t?.employment_type || (pipe ? 'Freelance' : 'Regular')))}</select></div>
         <div class="field"><label for="t-phone">Phone</label><input id="t-phone" name="phone" type="tel" maxlength="30" value="${t?.phone}"></div>
         <div class="field"><label for="t-email">Email</label><input id="t-email" name="email" type="email" maxlength="200" value="${t?.email}"></div>
       </div>
@@ -69,7 +101,7 @@ function teacherForm(t, after) {
         <div class="chips" role="group" aria-label="Levels taught">${raw(LEVELS.map(l => `<label class="chip"><input type="checkbox" data-level="${l}" ${!t?.levels || t.levels.split(',').includes(l) ? 'checked' : ''}><span>${l}</span></label>`).join(''))}</div>
         <p class="small muted">Used to suggest teachers for a student's level. Tick all if the teacher can teach any level.</p>
       </fieldset>
-      <div class="field ${(t?.employment_type || 'Regular') === 'Regular' ? '' : 'hidden'}" id="t-sal-f"><label for="t-sal">Monthly salary (₹, Regular)</label><input id="t-sal" name="monthly_salary" type="number" min="0" value="${t?.monthly_salary}">
+      <div class="field ${(t?.employment_type || (pipe ? 'Freelance' : 'Regular')) === 'Regular' ? '' : 'hidden'}" id="t-sal-f"><label for="t-sal">Monthly salary (₹, Regular)</label><input id="t-sal" name="monthly_salary" type="number" min="0" value="${t?.monthly_salary}">
         <div class="hint">For the Teacher pay statement. Leave blank to use the default in Settings.</div></div>
       <div class="field"><label for="t-cap">Monthly class capacity (sessions)</label><input id="t-cap" name="monthly_capacity" type="number" min="0" max="2000" value="${t?.monthly_capacity}">
         <div class="hint">Leave blank for no limit.</div></div>
@@ -86,7 +118,7 @@ function teacherForm(t, after) {
         </div>
       </fieldset>
       <div class="field"><label for="t-notes">Notes</label><textarea id="t-notes" name="notes">${t?.notes}</textarea></div>
-      ${raw(editing ? `<fieldset><legend>Status</legend><label class="check"><input type="checkbox" name="active" ${t.active ? 'checked' : ''}> Active (can be assigned work and sign in)</label><div class="field"></div></fieldset>` : '')}
+      ${raw(editing && !pipe ? `<fieldset><legend>Status</legend><label class="check"><input type="checkbox" name="active" ${t.active ? 'checked' : ''}> Active (can be assigned work and sign in)</label><div class="field"></div></fieldset>` : '')}
       ${raw(editing && !t.login_email ? '<p class="small muted">To let this teacher sign in, create a login on the Users page.</p>' : '')}
     </form>`,
     foot: `<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="t-form">${editing ? 'Save teacher' : 'Add teacher'}</button>`,
@@ -109,6 +141,8 @@ function teacherForm(t, after) {
         photo = p;
         d.querySelector('#t-avatar').innerHTML = `<img src="data:${p.type};base64,${await toBase64(p.blob)}" alt="Teacher photo">`;
       });
+      form.querySelectorAll('[name=stage]').forEach(r => r.addEventListener('change', () => form.querySelector('#t-pipe').classList.toggle('hidden', form.querySelector('[name=stage]:checked').value !== 'pipeline')));
+      form.querySelectorAll('[name=stage]').forEach(r => r.addEventListener('change', () => { if (r.checked) { form.querySelector('#t-type').value = r.value === 'pipeline' ? 'Freelance' : 'Regular'; form.querySelector('#t-type').dispatchEvent(new Event('change')); } }));
       form.querySelector('#t-type').addEventListener('change', ev => form.querySelector('#t-sal-f').classList.toggle('hidden', ev.target.value !== 'Regular'));
       onSubmit(form, async v => {
         if (!v.name.trim()) throw Object.assign(new Error('Name is required'), { data: { field: 'Name *' } });

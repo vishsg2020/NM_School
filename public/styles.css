@@ -812,3 +812,9 @@ details.more[open] > summary { margin-bottom: 10px; }
 .ac-save { width: 100%; border: 0; cursor: pointer; font: inherit; font-weight: 600; }
 .ac-box { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 10px; }
 .ac-box h3 { margin: 0 0 6px; font-size: 15px; }
+
+/* Hot lead */
+.hot-box { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--turmeric-soft); margin: 4px 0 12px; cursor: pointer; }
+.hot-box input { margin-top: 3px; }
+.hot-box b, .hot-box .small { display: block; }
+.hot-mark { font-size: 14px; }

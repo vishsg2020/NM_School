@@ -5,7 +5,7 @@
 const { audit } = require('../audit');
 const { isUniqueViolation } = require('../db');
 const {
-  bad, notFound, forbidden, conflict, str, int, oneOf, idParam, isValidDate, isValidTime, normPhone, today, thisMonth, istDay,
+  bad, notFound, forbidden, conflict, str, int, oneOf, idParam, isValidDate, isValidTime, normPhone, today, thisMonth, istDay, bool,
 } = require('../util');
 
 // Options from the sheet's Config tab. The four responses with special handling are always kept.
@@ -31,7 +31,7 @@ async function callOptions(db) {
     .map(r => (r === 'Pre Test Booked' ? 'Demo requested' : r)).filter((r, i, a) => a.indexOf(r) === i);
   if (!categories.includes(DEFAULT_CATEGORY)) categories.push(DEFAULT_CATEGORY);
   for (const s of SPECIAL) if (!responses.includes(s)) responses.push(s);
-  return { categories, responses, actions: ACTIONS, genders: GENDERS, special: SPECIAL, to_candidate: TO_CANDIDATE };
+  return { categories, responses, actions: ACTIONS, genders: GENDERS, special: SPECIAL, to_candidate: TO_CANDIDATE, interested: INTERESTED, not_positive: ['Not Available', 'Not Interested'] };
 }
 
 // Derived per lead: latest call, number of calls and status (Closed Won when the linked student is admitted).
@@ -59,7 +59,7 @@ const TAB_WHERE = {
 const TAB_ORDER = {
   later: `COALESCE(v.callback_at, '0000') ASC, v.last_called_at ASC`,
   reconnect: 'v.last_called_at ASC',
-  interested: 'v.last_called_at DESC',
+  interested: `COALESCE(v.callback_at, '9999') ASC, v.last_called_at DESC`, // by follow-up date
   pretest: 'v.last_called_at DESC NULLS LAST, v.id DESC',
   all: 'COALESCE(v.last_called_at, v.created_at) DESC, v.id DESC',
 };
@@ -112,8 +112,9 @@ module.exports = (app, { db , access }) => {
     if (q.from && isValidDate(q.from)) { where.push(`${istDay('v.last_called_at')} >= @from`); p.from = q.from; }
     if (q.to && isValidDate(q.to)) { where.push(`${istDay('v.last_called_at')} <= @to`); p.to = q.to; }
     if (q.created_month && /^\d{4}-\d{2}$/.test(q.created_month)) { where.push(`substr(${istDay('v.created_at')},1,7) = @cm`); p.cm = q.created_month; }
+    if (q.hot === '1') where.push('v.hot = 1');
     if (q.due === '1') where.push(`(v.callback_at IS NULL OR substr(v.callback_at,1,10) <= @t)`);
-    const rows = await db.all(`${WRAP(LEAD_SELECT)} WHERE ${TAB_WHERE[tab]} AND ${where.join(' AND ')} ORDER BY ${TAB_ORDER[tab]} LIMIT 1000`, p);
+    const rows = await db.all(`${WRAP(LEAD_SELECT)} WHERE ${TAB_WHERE[tab]} AND ${where.join(' AND ')} ORDER BY v.hot DESC, ${TAB_ORDER[tab]} LIMIT 1000`, p);
     // Tab badges: what needs a call (visibility only, no other filters).
     const counts = await db.get(`SELECT
         COUNT(*) FILTER (WHERE ${TAB_WHERE.later} AND (v.callback_at IS NULL OR substr(v.callback_at,1,10) <= @t)) AS later_due,
@@ -164,7 +165,16 @@ module.exports = (app, { db , access }) => {
       const tm = str(b.callback_time, { name: 'Time', max: 5 });
       if (tm && !isValidTime(tm)) throw bad('Call-back time is not valid', { field: 'Time (IST)' });
       call.callback_at = tm ? `${d}T${tm}` : d;
+    } else if (INTERESTED.includes(call.response)) {
+      // Interested: the follow-up call date (time optional). Shown on Today on that day.
+      const d = str(b.callback_date, { required: true, name: 'Follow-up call on', max: 10 });
+      if (!isValidDate(d)) throw bad('Follow-up call on: the date is not valid', { field: 'Follow-up call on' });
+      const tm = str(b.callback_time, { name: 'Time', max: 5 });
+      if (tm && !isValidTime(tm)) throw bad('Follow-up time is not valid', { field: 'Time (IST)' });
+      call.callback_at = tm ? `${d}T${tm}` : d;
     }
+    // Hot lead: set or cleared on each positive call; "Not Interested" clears it; "Not Available" leaves it as it was.
+    const hot = call.response === 'Not Interested' ? 0 : call.response === 'Not Available' ? null : (bool(b.hot) ? 1 : 0);
     const details = {};
     if (b.name !== undefined) details.name = str(b.name, { name: 'Name', max: 100 });
     if (b.location !== undefined) details.location = str(b.location, { name: 'Location', max: 100 });
@@ -209,6 +219,13 @@ module.exports = (app, { db , access }) => {
           if (Object.keys(changes).length) {
             await t.run(`UPDATE leads SET ${Object.keys(changes).map(k => `${k} = @${k}`).join(', ')}, updated_at = now_iso() WHERE id = @id`, { ...changes, id });
             await audit(t, req.user, 'lead', id, 'updated', Object.fromEntries(Object.keys(changes).map(k => [k, lead[k]])), changes);
+          }
+        }
+        if (hot !== null) {
+          const was = lead.isNew ? 0 : (lead.hot || 0);
+          if (hot !== was) {
+            await t.run(`UPDATE leads SET hot = ?, hot_at = ? WHERE id = ?`, [hot, hot ? new Date().toISOString() : null, id]);
+            await audit(t, req.user, 'lead', id, hot ? 'marked_hot' : 'unmarked_hot', { hot: was }, { hot });
           }
         }
         await t.run(`INSERT INTO lead_calls (lead_id, action, response, notes, callback_at, rep_id, idempotency_key)

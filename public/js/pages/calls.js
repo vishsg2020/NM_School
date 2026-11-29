@@ -9,7 +9,8 @@ import { waNumber, openShare, canShare } from '../share.js';
 import { barList } from '../charts.js';
 
 const TABS = [['later', 'Call later'], ['reconnect', 'Reconnect'], ['interested', 'Interested'], ['pretest', 'Demo / admission'], ['all', 'All leads']];
-const KEYS = ['q', 'category', 'response', 'rep', 'from', 'to', 'status', 'due', 'created_month'];
+const KEYS = ['q', 'category', 'response', 'rep', 'from', 'to', 'status', 'due', 'hot', 'created_month'];
+const HOT = '🔥';
 const RESP_TONE = { 'Call Later': 'amber', 'Not Available': 'amber', 'Demo requested': 'green', 'Direct admission': 'green', 'Group demo suggested': 'amber', 'Not Interested': 'red', Interested: 'blue', 'Interested – Price Issue': 'blue', 'Sent More Info': 'blue' };
 let optionsCache = null;
 const loadOptions = async () => (optionsCache = await get('/api/call-options')); // fresh each time (Settings can change them)
@@ -54,6 +55,7 @@ export async function render(page, { query }) {
       ${raw(isMgr ? `<div class="field"><label for="l-rep">Sales rep</label><select id="l-rep" name="rep">${opt('', 'Everyone', f.rep)}${opt('none', 'Unassigned', f.rep)}${options(state.reps.map(r => [r.id, r.name]), f.rep)}</select></div>` : '')}
       <div class="field"><label for="l-from">Last call from</label><input id="l-from" name="from" type="date" value="${f.from}"></div>
       <div class="field"><label for="l-to">To</label><input id="l-to" name="to" type="date" value="${f.to}"></div>
+      <div class="field"><label class="check top-gap"><input type="checkbox" name="hot" value="1" ${f.hot ? 'checked' : ''}> ${HOT} Hot leads only</label></div>
       ${raw(tab === 'later' ? `<div class="field"><label class="check top-gap"><input type="checkbox" name="due" value="1" ${f.due ? 'checked' : ''}> Due now only</label></div>` : '')}
       <input type="hidden" name="created_month" value="${f.created_month}">
       <button class="btn" type="button" id="l-clear">Clear filters</button>
@@ -74,11 +76,12 @@ export async function render(page, { query }) {
       }
       page.querySelector('#l-count').textContent = `${rows.length} lead${rows.length === 1 ? '' : 's'}${tab === 'later' ? ` · ${r.counts.later_due} due now` : ''}`;
       list.innerHTML = table([
-        { label: 'Lead', cell: l => `<a href="#/lead/${l.id}">${esc(l.name || 'No name')}</a><span class="sub">${esc(l.lead_code)}${l.location ? ' · ' + esc(l.location) : ''}${l.age ? ' · age ' + l.age : ''}</span>` },
+        { label: 'Lead', cell: l => `${l.hot ? `<span class="hot-mark" title="Hot lead">${HOT}</span> ` : ''}<a href="#/lead/${l.id}">${esc(l.name || 'No name')}</a><span class="sub">${esc(l.lead_code)}${l.location ? ' · ' + esc(l.location) : ''}${l.age ? ' · age ' + l.age : ''}</span>` },
         { label: 'Phone', cell: l => `<a href="tel:${esc(l.phone)}" class="nowrap">${esc(l.phone || '—')}</a>` },
         { label: 'Category', cell: l => esc(l.category) },
         { label: 'Last response', cell: l => respPill(l.last_response) + (l.last_notes ? `<span class="sub">“${esc(l.last_notes.slice(0, 80))}”</span>` : '') + (l.last_called_at ? `<span class="sub">${esc(when(l.last_called_at, l.last_source))}</span>` : '') },
         ...(tab === 'later' ? [{ label: 'Call back', cell: l => callbackText(l.callback_at, r.today) }] : []),
+        ...(tab === 'interested' ? [{ label: 'Follow-up', cell: l => (l.callback_at ? callbackText(l.callback_at, r.today) : '<span class="muted">Not set</span>') }] : []),
         ...(tab === 'all' || tab === 'pretest' ? [{ label: 'Status', cell: l => statusPill(l.status) + (l.candidate_code ? `<span class="sub">Candidate ${esc(l.candidate_code)}</span>` : '') }] : []),
         { label: 'Calls', cls: 'num', cell: l => esc(l.calls) },
         { label: 'Rep', cell: l => (l.rep_name ? esc(l.rep_name) : '<span class="muted">Unassigned</span>') },
@@ -125,6 +128,7 @@ export async function callForm(lead, after) {
         <div class="field"><label for="cl-cbt">Time (IST)</label><input id="cl-cbt" name="callback_time" type="time"></div>
       </div>
       <p class="small muted hidden" id="cl-hint"></p>
+      <label class="hot-box hidden" id="cl-hot-f"><input type="checkbox" name="hot" value="1" id="cl-hot" ${raw(lead?.hot ? 'checked' : '')}><span><b>${HOT} Hot lead</b><span class="small muted">Very likely to join. Shown first in every list and marked ${HOT}.</span></span></label>
       <div class="field"><label for="cl-notes">Notes</label><textarea id="cl-notes" name="notes" rows="3" maxlength="2000"></textarea></div>
     </form>`,
     foot: '<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="call-form" id="cl-save">Save call</button>',
@@ -136,11 +140,14 @@ export async function callForm(lead, after) {
         'Demo requested': 'After saving, Add candidate opens with these details (Demo requested).',
         'Direct admission': 'After saving, Add candidate opens with these details (Direct admission).',
         'Group demo suggested': 'The lead goes on the call list for the inform-by date.',
+        ...Object.fromEntries(opts.interested.map(x => [x, 'Goes to the Interested list and shows on Today on that day.'])),
       };
       const syncResp = () => {
         const r = form.querySelector('[name=response]:checked')?.value;
-        $('#cl-later').classList.toggle('hidden', r !== 'Call Later' && r !== 'Group demo suggested');
-        $('#cl-cbd-l').textContent = r === 'Group demo suggested' ? 'Inform family by *' : 'Call back on *';
+        const follow = opts.interested.includes(r);
+        $('#cl-later').classList.toggle('hidden', r !== 'Call Later' && r !== 'Group demo suggested' && !follow);
+        $('#cl-cbd-l').textContent = r === 'Group demo suggested' ? 'Inform family by *' : follow ? 'Follow-up call on *' : 'Call back on *';
+        $('#cl-hot-f').classList.toggle('hidden', !r || opts.not_positive.includes(r));
         $('#cl-cbt').closest('.field').classList.toggle('hidden', r === 'Group demo suggested');
         $('#cl-hint').textContent = hints[r] || ''; $('#cl-hint').classList.toggle('hidden', !hints[r]);
         d.querySelector('#cl-save').textContent = opts.to_candidate[r] && !current?.candidate_id ? 'Save call & add candidate' : 'Save call';
@@ -161,6 +168,7 @@ export async function callForm(lead, after) {
             box.innerHTML = `<div class="found"><b>Known number · ${esc(l.lead_code)}${l.name ? ' · ' + esc(l.name) : ''}</b><br>${l.calls} earlier call${l.calls === 1 ? '' : 's'}${l.last_response ? ` · last: ${esc(l.last_response)} on ${esc(when(l.last_called_at, l.last_source))}` : ''} · ${l.rep_name ? 'assigned to ' + esc(l.rep_name) : 'unassigned'} · <a href="#/lead/${l.id}">View history</a></div>`;
             for (const [k, sel] of [['name', '#cl-name'], ['location', '#cl-loc'], ['age', '#cl-age']]) if (!$(sel).value && l[k] != null) $(sel).value = l[k];
             if (!$('#cl-gender').value && l.gender) $('#cl-gender').value = l.gender;
+            $('#cl-hot').checked = !!l.hot;
             d.querySelector('#cl-rep-f')?.classList.add('hidden');
           } else {
             box.innerHTML = r.other_rep ? `<div class="notice warn">This number is a lead of <b>${esc(r.other_rep)}</b>. Ask the Manager to reassign it.</div>` : '<p class="small muted">New number: a lead is created when you save.</p>';
@@ -174,6 +182,7 @@ export async function callForm(lead, after) {
         const body = { ...v, idempotency_key: key };
         if (current) { body.lead_id = current.id; delete body.phone; }
         if (!body.age) delete body.age;
+        body.hot = !!v.hot;
         const saved = await api('POST', '/api/calls', body);
         close(); toast('Call saved');
         if (opts.to_candidate[v.response] && !saved.candidate_id) {
@@ -196,7 +205,7 @@ export async function renderLead(page, { id }) {
   const l = await get('/api/leads/' + id);
   const isMgr = can('manager');
   const reload = () => renderLead(page, { id });
-  page.innerHTML = html`<div class="page-head"><div><h1>${l.name || 'No name'} · ${l.lead_code}</h1>
+  page.innerHTML = html`<div class="page-head"><div><h1>${l.hot ? HOT + ' ' : ''}${l.name || 'No name'} · ${l.lead_code}</h1>
       <div class="sub">${l.phone} · ${l.category}${raw(l.location ? ' · ' + esc(l.location) : '')}${raw(l.age ? ' · age ' + l.age : '')} · ${l.rep_name || 'Unassigned'} · ${raw(statusPill(l.status))}</div></div>
     <div class="actions"><button class="btn primary" type="button" id="ld-call">Log call</button>
       <a class="btn" target="_blank" rel="noopener" href="${waLink(l)}">WhatsApp</a>

@@ -1155,7 +1155,8 @@ test('Calls: tele team logs calls, queues, pre-test hand-off, visibility, summar
   assert.equal(r.status, 201); assert.equal(r.data.calls, 2);
   assert.ok((await S.get('/api/leads?tab=reconnect')).data.rows.some(x => x.id === lead.id));
   assert.ok(!(await S.get('/api/leads?tab=later')).data.rows.some(x => x.id === lead.id));
-  await S.post('/api/calls', { lead_id: lead.id, response: 'Interested – Price Issue', notes: 'Asked for discount' });
+  assert.equal((await S.post('/api/calls', { lead_id: lead.id, response: 'Interested – Price Issue' })).status, 400, 'needs a follow-up date');
+  await S.post('/api/calls', { lead_id: lead.id, response: 'Interested – Price Issue', notes: 'Asked for discount', callback_date: '2026-10-18' });
   assert.ok((await S.get('/api/leads?tab=interested')).data.rows.some(x => x.id === lead.id));
   r = await S.post('/api/calls', { lead_id: lead.id, response: 'Not Interested' });
   assert.equal(r.data.status, 'Closed Lost');
@@ -2269,4 +2270,36 @@ test('At risk: signs, Today card, Students filter, "Called the family"; join tra
   assert.equal((await ensureCourseMeet(db, two[1].id)).meet_link, 'https://meet.google.com/keep-me-now');
   assert.equal((await db.get('SELECT meet_link FROM enrollments WHERE id = ?', [two[1].id])).meet_link, 'https://meet.google.com/keep-me-now');
   await db.run('UPDATE enrollments SET renewal_of = NULL WHERE id = ?', [two[1].id]);
+});
+
+test('Calls: follow-up date for interested leads, Hot lead; teacher pipeline', async () => {
+  // Interested needs a follow-up date; the time is optional.
+  assert.equal((await S.post('/api/calls', { phone: '+91 98470 55501', name: 'Hot Lead', response: 'Interested' })).status, 400);
+  let r = await S.post('/api/calls', { phone: '+91 98470 55501', name: 'Hot Lead', response: 'Interested', callback_date: '2026-10-15', callback_time: '18:30', hot: true });
+  assert.equal(r.status, 201); const id = r.data.id;
+  assert.equal(r.data.hot, 1); assert.equal(r.data.callback_at, '2026-10-15T18:30');
+  const cold = (await S.post('/api/calls', { phone: '+91 98470 55502', name: 'Cold Lead', response: 'Interested', callback_date: '2026-10-20' })).data;
+  assert.equal(cold.hot, 0);
+  let list = (await S.get('/api/leads?tab=interested')).data.rows;
+  assert.ok(list.findIndex(l => l.id === id) < list.findIndex(l => l.id === cold.id), 'hot first');
+  assert.deepEqual((await S.get('/api/leads?tab=interested&hot=1')).data.rows.map(l => l.id).filter(x => x === id || x === cold.id), [id]);
+  const td = (await S.get('/api/today')).data.items.find(i => i.kind === 'call' && i.action.id === id);
+  assert.ok(td && td.label === 'Follow-up call' && td.title.startsWith('🔥') && td.bucket === 'today', JSON.stringify(td));
+  // "Not Available" keeps the mark; "Not Interested" clears it.
+  r = await S.post('/api/calls', { lead_id: id, response: 'Not Available' }); assert.equal(r.data.hot, 1);
+  r = await S.post('/api/calls', { lead_id: id, response: 'Not Interested' }); assert.equal(r.data.hot, 0);
+
+  // Teacher pipeline: inactive (no planners) until Start teaching.
+  r = await M.post('/api/teachers', { name: 'Pipeline Teacher', stage: 'pipeline', employment_type: 'Freelance', supports_1to1: true, checked: 'Interview done', can_teach: 'Weekends',
+    hours: [{ weekday: 6, start_time: '09:00', end_time: '15:00' }] });
+  assert.equal(r.status, 201); const tid = r.data.id;
+  assert.equal(r.data.pipeline, 1); assert.equal(r.data.active, 0); assert.equal(r.data.checked, 'Interview done');
+  const sug = (await M.get('/api/slots/teachers?days=6&time=10:00&format=1:1')).data;
+  assert.ok(!JSON.stringify(sug).includes('Pipeline Teacher'), 'not suggested while in the pipeline');
+  assert.equal((await M.patch(`/api/teachers/${tid}`, { active: true })).data.active, 0, 'only Start teaching starts them');
+  r = await M.post(`/api/teachers/${tid}/start`, {});
+  assert.equal(r.status, 200); assert.equal(r.data.active, 1); assert.equal(r.data.pipeline, 0);
+  assert.equal((await M.post(`/api/teachers/${tid}/start`, {})).status, 400);
+  assert.ok(JSON.stringify((await M.get('/api/slots/teachers?days=6&time=10:00&format=1:1')).data).includes('Pipeline Teacher'), 'suggested once teaching');
+  await M.patch(`/api/teachers/${tid}`, { active: false, confirm: true });
 });

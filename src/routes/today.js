@@ -99,18 +99,20 @@ module.exports = (app, { db, access }) => {
 
     // ---- Calls to make: "Call later" leads whose call-back time has come, not called since.
     if (can('calls') && (mgr || sales)) {
-      const rows = await db.all(`SELECT l.id, l.name, l.phone, u.name AS rep_name, lc.callback_at, lc.response, lc.notes
+      const rows = await db.all(`SELECT l.id, l.name, l.phone, l.hot, u.name AS rep_name, lc.callback_at, lc.response, lc.notes
         FROM leads l LEFT JOIN users u ON u.id = l.assigned_rep_id
         JOIN LATERAL (SELECT response, callback_at, notes FROM lead_calls WHERE lead_id = l.id ORDER BY called_at DESC, id DESC LIMIT 1) lc ON true
-        WHERE lc.response = 'Call Later' AND COALESCE(substr(lc.callback_at,1,10), '0000') <= @next
+        WHERE (lc.response = 'Call Later' OR (lc.response IN ('Interested', 'Interested – Price Issue', 'Sent More Info') AND lc.callback_at IS NOT NULL))
+          AND COALESCE(substr(lc.callback_at,1,10), '0000') <= @next
           AND NOT EXISTS (SELECT 1 FROM students s JOIN enrollments e ON e.student_id = s.id WHERE s.candidate_id = l.candidate_id)
           ${sales ? 'AND (l.assigned_rep_id = @me OR l.assigned_rep_id IS NULL)' : ''}
-        ORDER BY lc.callback_at NULLS FIRST`, { next, me: user.id });
+        ORDER BY l.hot DESC, lc.callback_at NULLS FIRST`, { next, me: user.id });
       for (const r of rows) {
         const d = r.callback_at ? r.callback_at.slice(0, 10) : day;
         const late = d < day ? daysBetween(d, day) : 0;
-        add(bucket(d), { kind: 'call', label: 'Call back', at: r.callback_at || null, late: late ? `${late} day${late === 1 ? '' : 's'}` : null,
-          title: `${r.phone}${r.name ? ' · ' + r.name : ''}`, sub: [r.notes ? r.notes.slice(0, 60) : null, `Rep: ${r.rep_name || 'unassigned'}`].filter(Boolean).join(' · '),
+        const follow = r.response !== 'Call Later';
+        add(bucket(d), { kind: 'call', label: follow ? 'Follow-up call' : 'Call back', at: r.callback_at || null, late: late ? `${late} day${late === 1 ? '' : 's'}` : null,
+          title: `${r.hot ? '🔥 ' : ''}${r.phone}${r.name ? ' · ' + r.name : ''}`, sub: [follow ? r.response : null, r.notes ? r.notes.slice(0, 60) : null, `Rep: ${r.rep_name || 'unassigned'}`].filter(Boolean).join(' · '),
           action: { type: 'lead', id: r.id } });
       }
     }

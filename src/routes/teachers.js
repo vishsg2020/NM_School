@@ -39,6 +39,7 @@ function parseWindows(list, { withFormat, label }) {
   return out;
 }
 
+const CHECKED = ['Not checked yet', 'Interview done', 'Demo class done'];
 function teacherInput(b, existing = {}) {
   const t = existing.id ? { ...existing } : { phone: null, email: null, monthly_capacity: null, notes: null, about: null, monthly_salary: null };
   if (b.name !== undefined || !existing.id) t.name = str(b.name, { required: true, name: 'Name', max: 100 });
@@ -59,6 +60,9 @@ function teacherInput(b, existing = {}) {
   if (b.notes !== undefined) t.notes = str(b.notes, { name: 'Notes', max: 1000 });
   // Short introduction shown to parents on the student page.
   if (b.about !== undefined) t.about = str(b.about, { name: 'About', max: 400 });
+  // Pipeline teachers (ready, not started): how far they've been checked and when they can teach.
+  if (b.checked !== undefined || !existing.id) t.checked = oneOf(b.checked || null, CHECKED, { name: 'Checked' });
+  if (b.can_teach !== undefined || !existing.id) t.can_teach = str(b.can_teach, { name: 'Can teach', max: 200 });
   // Regular teachers: monthly salary for the pay statement (empty = the default in Settings).
   if (b.monthly_salary !== undefined) t.monthly_salary = b.monthly_salary === '' || b.monthly_salary === null ? null : int(b.monthly_salary, { min: 0, max: 1_000_000, name: 'Monthly salary' });
   return t;
@@ -124,12 +128,15 @@ module.exports = (app, { db , access }) => {
 
   app.post('/api/teachers', perm('teachers'), async (req, res) => {
     const t = teacherInput(req.body);
+    // "Pipeline": checked and ready but not started, so inactive (out of every planner and no sign-in) until Start teaching.
+    t.pipeline = req.body.stage === 'pipeline' ? 1 : 0; t.active = t.pipeline ? 0 : 1;
+    if (!t.pipeline) { t.checked = null; } else if (!t.checked) t.checked = 'Not checked yet';
     const hours = parseWindows(req.body.hours || [], { label: 'Working hours' });
     const slots = parseWindows(req.body.slots || [], { label: 'Availability slots', withFormat: true });
     checkSlotsInsideHours(hours, slots);
     const id = await db.tx(async tx => {
-      const r = await tx.get(`INSERT INTO teachers (name, phone, email, employment_type, supports_1to1, supports_3to1, monthly_capacity, notes, about, monthly_salary, levels)
-        VALUES (@name, @phone, @email, @employment_type, @supports_1to1, @supports_3to1, @monthly_capacity, @notes, @about, @monthly_salary, @levels) RETURNING id`, t);
+      const r = await tx.get(`INSERT INTO teachers (name, phone, email, employment_type, supports_1to1, supports_3to1, monthly_capacity, notes, about, monthly_salary, levels, active, pipeline, checked, can_teach)
+        VALUES (@name, @phone, @email, @employment_type, @supports_1to1, @supports_3to1, @monthly_capacity, @notes, @about, @monthly_salary, @levels, @active, @pipeline, @checked, @can_teach) RETURNING id`, t);
       await saveWindows(tx, r.id, hours, slots);
       await audit(tx, req.user, 'teacher', r.id, 'created', null, { ...t, hours, slots });
       return r.id;
@@ -142,7 +149,8 @@ module.exports = (app, { db , access }) => {
     if (!before) throw notFound('Teacher');
     const { hours: bh, slots: bs, login, has_photo, ...base } = before;
     const t = teacherInput(req.body, base);
-    if (req.body.active !== undefined) t.active = bool(req.body.active) ? 1 : 0;
+    if (!before.pipeline) t.checked = before.checked; // "Checked" is for pipeline teachers only
+    if (req.body.active !== undefined && !before.pipeline) t.active = bool(req.body.active) ? 1 : 0; // a pipeline teacher starts with Start teaching
     const hours = req.body.hours !== undefined ? parseWindows(req.body.hours, { label: 'Working hours' }) : bh;
     const slots = req.body.slots !== undefined ? parseWindows(req.body.slots, { label: 'Availability slots', withFormat: true }) : bs;
     checkSlotsInsideHours(hours, slots);
@@ -164,7 +172,7 @@ module.exports = (app, { db , access }) => {
     await db.tx(async tx => {
       await tx.run(`UPDATE teachers SET name=@name, phone=@phone, email=@email, employment_type=@employment_type,
         supports_1to1=@supports_1to1, supports_3to1=@supports_3to1, monthly_capacity=@monthly_capacity,
-        notes=@notes, about=@about, monthly_salary=@monthly_salary, levels=@levels, active=@active, updated_at=now_iso() WHERE id=@id`, t);
+        notes=@notes, about=@about, monthly_salary=@monthly_salary, levels=@levels, active=@active, checked=@checked, can_teach=@can_teach, updated_at=now_iso() WHERE id=@id`, t);
       if (req.body.hours !== undefined || req.body.slots !== undefined) await saveWindows(tx, before.id, hours, slots);
       if (t.active === 0) {
         const u = await tx.get('SELECT id FROM users WHERE teacher_id = ?', [before.id]);
@@ -174,6 +182,19 @@ module.exports = (app, { db , access }) => {
         { ...base, hours: bh, slots: bs }, { ...t, hours, slots });
     });
     res.json({ ...(await loadTeacher(db, before.id)), impact });
+  });
+
+  // Pipeline → teaching: the teacher becomes active and shows in Free class times, the planner and every teacher list.
+  app.post('/api/teachers/:id/start', perm('teachers'), async (req, res) => {
+    const id = int(req.params.id, { min: 1, name: 'Teacher' });
+    const t = await db.get('SELECT id, pipeline FROM teachers WHERE id = ?', [id]);
+    if (!t) throw notFound('Teacher');
+    if (!t.pipeline) throw bad('This teacher is not in the pipeline');
+    await db.tx(async tx => {
+      await tx.run('UPDATE teachers SET pipeline = 0, active = 1, updated_at = now_iso() WHERE id = ?', [id]);
+      await audit(tx, req.user, 'teacher', id, 'started_teaching', { pipeline: 1, active: 0 }, { pipeline: 0, active: 1 });
+    });
+    res.json(await loadTeacher(db, id));
   });
 
   // Teacher photo for the parents' student page (images only, shrunk in the browser first).
