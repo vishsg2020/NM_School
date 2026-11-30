@@ -10,6 +10,10 @@ const { nowMs } = require('../onboarding');
 const RISK = require('../at-risk');
 
 const PAUSED_DAYS = 7;
+/** Filter groups on the Today page, in the order the chips show. */
+const GROUPS = [['classes', 'Classes'], ['setup', 'Admissions & setup'], ['calls', 'Calls'], ['demos', 'Demos'], ['fees', 'Fees'], ['students', 'Students to check'], ['leave', 'Leave']];
+const GROUP_OF = { class: 'classes', call: 'calls', demo: 'demos', fee: 'fees', course: 'students', paused: 'students', risk: 'students' };
+const groupOf = i => GROUP_OF[i.kind] || (i.action && i.action.type === 'leave' ? 'leave' : 'setup');
 /** Now in IST 'YYYY-MM-DDTHH:MM' (tests pin it with NOW_OVERRIDE, or the day with TODAY_OVERRIDE). */
 function nowIst() {
   if (process.env.NOW_OVERRIDE) return new Date(nowMs() + 330 * 60000).toISOString().slice(0, 16);
@@ -197,11 +201,17 @@ module.exports = (app, { db, access }) => {
         action: { type: 'leave', id: r.id } });
     }
 
+    // Groups this person can have cards in (the same checks as the sections above), for the filter chips.
+    const has = { classes: can('classes') && (mgr || teacher), setup: can('admissions') && mgr, calls: can('calls') && (mgr || sales),
+      demos: can('pretests') || (teacher && can('results')), fees: can('payments') && mgr, students: can('students') && (mgr || teacher), leave: can('leave') && mgr };
+    for (const i of items) i.group = groupOf(i);
+    const groups = GROUPS.filter(([k]) => has[k]).map(([key, label]) => ({ key, label, count: items.filter(i => i.group === key).length }));
+
     const order = { overdue: 0, today: 1, upcoming: 2 };
     items.sort((a, b) => order[a.bucket] - order[b.bucket] || String(a.at || '').localeCompare(String(b.at || '')));
     const counts = { overdue: 0, today: 0, upcoming: 0 }; const kinds = {};
     for (const i of items) { counts[i.bucket]++; kinds[i.kind] = (kinds[i.kind] || 0) + 1; }
-    return { day, today: t, next, now, counts, kinds, items };
+    return { day, today: t, next, now, counts, kinds, groups, items };
   }
 
   app.get('/api/today', perm('dashboard'), async (req, res) => {

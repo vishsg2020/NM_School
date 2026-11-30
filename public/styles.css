@@ -907,3 +907,16 @@ details.more[open] > summary { margin-bottom: 10px; }
   .fu-wv { display: none; }
   .fu-wk:nth-child(even) .fu-wl { visibility: hidden; }
 }
+
+/* Today: filter chips */
+.tchips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 6px; margin: -2px 0 10px; scrollbar-width: thin; }
+.tchip { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  border-radius: 999px; padding: 4px 12px; font: 500 13.5px var(--sans); cursor: pointer; white-space: nowrap; }
+.tchip b { font-weight: 600; color: var(--muted); }
+.tchip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.tchip i.k-cl { background: #3C6FBF; } .tchip i.k-ot { background: #999; } .tchip i.k-ca { background: #2E8B62; } .tchip i.k-de { background: #7B54B5; }
+.tchip i.k-fe { background: #C7752A; } .tchip i.k-rk { background: #C0392B; } .tchip i.k-pa { background: #8A948F; }
+.tchip.zero { color: var(--muted); }
+.tchip.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.tchip.on b { color: #fff; }
+.tchip:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }

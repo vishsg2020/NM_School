@@ -7,6 +7,10 @@ import { paymentForm, sendReminder } from './admissions.js';
 
 const KIND = { class: 'cl', fee: 'fe', demo: 'de', call: 'ca', course: 'co', paused: 'pa', risk: 'rk', other: 'ot' };
 const COLS = [['overdue', 'Overdue', 'do first'], ['today', 'Today', ''], ['upcoming', 'Coming up', 'get ready']];
+// Filter chips: each group's colour dot matches its cards' edge.
+const DOT = { classes: 'cl', setup: 'ot', calls: 'ca', demos: 'de', fees: 'fe', students: 'rk', leave: 'pa' };
+const FKEY = 'nm-today-filter';
+const remembered = { get: () => { try { return localStorage.getItem(FKEY) || ''; } catch { return ''; } }, set: v => { try { localStorage.setItem(FKEY, v); } catch { /* private mode */ } } };
 const LONG = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 const SHORT = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 const inr = n => '₹' + Number(n || 0).toLocaleString('en-IN');
@@ -43,8 +47,17 @@ export async function render(page, { query }) {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(query.date || '') ? query.date : t;
   const d = await get('/api/today?date=' + day);
   const isToday = day === t;
-  const tab = COLS.some(c => c[0] === query.col) ? query.col : (d.counts.overdue ? 'overdue' : 'today');
-  const goDay = dd => go('/today' + (dd === t ? '' : '?date=' + dd));
+  // Filter: from the link (?f=), else the last one picked on this device. Counts and columns follow it.
+  const asked = query.f !== undefined ? query.f : remembered.get();
+  const f = d.groups.some(g => g.key === asked) ? asked : 'all';
+  if (query.f !== undefined) remembered.set(f === 'all' ? '' : f);
+  const shown = f === 'all' ? d.items : d.items.filter(i => i.group === f);
+  const counts = Object.fromEntries(COLS.map(([k]) => [k, shown.filter(i => i.bucket === k).length]));
+  const fLabel = f === 'all' ? '' : d.groups.find(g => g.key === f).label;
+  const tab = COLS.some(c => c[0] === query.col) ? query.col : (counts.overdue ? 'overdue' : 'today');
+  const link = (dd, ff) => { const q = new URLSearchParams(); if (dd !== t) q.set('date', dd); if (ff !== 'all') q.set('f', ff); else if (remembered.get()) q.set('f', 'all'); const x = q.toString(); return '/today' + (x ? '?' + x : ''); };
+  const goDay = dd => go(link(dd, f));
+  const chip = (key, label, n, dot) => `<button type="button" class="tchip${key === f ? ' on' : ''}${n ? '' : ' zero'}" data-f="${key}" aria-pressed="${key === f}">${dot ? `<i class="k-${dot}"></i>` : ''}${esc(label)} <b>${n}</b></button>`;
   page.innerHTML = html`<div class="page-head"><div><h1>Today</h1>
       <div class="sub">What needs doing, worked out from the records. ${isToday ? '' : 'You are looking at another day.'}</div></div></div>
     <div class="daybar" role="group" aria-label="Day">
@@ -54,17 +67,21 @@ export async function render(page, { query }) {
       ${raw(isToday ? '' : '<button class="btn small primary" type="button" id="d-today">Today</button>')}
       <label class="sr-only" for="d-pick">Choose a day</label><input id="d-pick" type="date" value="${day}">
     </div>
-    <div class="ttiles">${raw(COLS.map(([k, l, s]) => `<button type="button" class="ttile t-${k}${tab === k ? ' on' : ''}" data-col="${k}"><b>${d.counts[k]}</b><span>${esc(l)}${s ? ' · ' + esc(s) : ''}${k === 'upcoming' ? ' (' + esc(SHORT(d.next)) + ')' : ''}</span></button>`).join(''))}</div>
+    ${raw(d.groups.length > 1 ? `<div class="tchips" role="group" aria-label="Show">${chip('all', 'All', d.items.length)}${d.groups.map(g => chip(g.key, g.label, g.count, DOT[g.key])).join('')}</div>` : '')}
+    <div class="ttiles">${raw(COLS.map(([k, l, s]) => `<button type="button" class="ttile t-${k}${tab === k ? ' on' : ''}" data-col="${k}"><b>${counts[k]}</b><span>${esc(l)}${s ? ' · ' + esc(s) : ''}${k === 'upcoming' ? ' (' + esc(SHORT(d.next)) + ')' : ''}</span></button>`).join(''))}</div>
     <div class="tboard" data-tab="${tab}">${raw(COLS.map(([k, l]) => {
-      const list = d.items.filter(i => i.bucket === k);
+      const list = shown.filter(i => i.bucket === k);
+      const none = fLabel ? `Nothing for ${esc(fLabel)}` : k === 'overdue' ? 'Nothing overdue ✓' : 'All done ✓';
       return `<section class="tcol c-${k}${tab === k ? ' on' : ''}" aria-label="${esc(l)}"><h2>${esc(l)} <span>${list.length}</span></h2>
-        ${list.length ? list.map(x => card(x, day)).join('') : `<p class="tc-empty">${k === 'overdue' ? 'Nothing overdue ✓' : 'All done ✓'}</p>`}</section>`;
+        ${list.length ? list.map(x => card(x, day)).join('') : `<p class="tc-empty">${none}</p>`}</section>`;
     }).join(''))}</div>`;
   const reload = () => { render(page, { query }); window.dispatchEvent(new Event('nm:changed')); };
   page.querySelector('#d-prev').addEventListener('click', () => goDay(addDays(day, -1)));
   page.querySelector('#d-next').addEventListener('click', () => goDay(addDays(day, 1)));
   page.querySelector('#d-today')?.addEventListener('click', () => goDay(t));
   page.querySelector('#d-pick').addEventListener('change', e => { if (e.target.value) goDay(e.target.value); });
+  page.querySelector('.tchip.on:not([data-f=all])')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  page.querySelectorAll('[data-f]').forEach(b => b.addEventListener('click', () => { remembered.set(b.dataset.f === 'all' ? '' : b.dataset.f); go(link(day, b.dataset.f)); }));
   // Phone: the tiles switch the column (on a wide screen all three show).
   page.querySelectorAll('[data-col]').forEach(b => b.addEventListener('click', () => {
     page.querySelectorAll('[data-col]').forEach(x => x.classList.toggle('on', x === b));
