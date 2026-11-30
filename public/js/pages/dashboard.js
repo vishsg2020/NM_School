@@ -21,7 +21,9 @@ export async function render(page) {
   const d = await get('/api/dashboard');
   const m = d.metrics;
   const today = d.today;
-  const head = (sub) => `<div class="page-head"><div><h1>Good to see you, ${esc(state.me.name.split(' ')[0])}</h1><div class="sub">${esc(sub)}</div></div></div>`;
+  // Student journey (how a family becomes a student): on every role's Dashboard; Sales have it in their button row.
+  const JOURNEY = '<a class="btn" href="#/journey" data-track="Student journey">🧭 Student journey</a>';
+  const head = (sub, withJourney = true) => `<div class="page-head"><div><h1>Good to see you, ${esc(state.me.name.split(' ')[0])}</h1><div class="sub">${esc(sub)}</div></div>${withJourney ? `<div class="actions">${JOURNEY}</div>` : ''}</div>`;
 
   if (d.role === 'manager') {
     page.innerHTML = head(`${fmtDate(today)} · figures for ${fmtMonth(d.month)} where marked`) + `
@@ -65,8 +67,8 @@ export async function render(page) {
     // Calls: what to call now, and this month's target (worked out on the server for this rep only).
     const [lc, cs] = await Promise.all([get('/api/leads?tab=later&due=1').catch(() => null), get('/api/calls/summary').catch(() => null)]);
     const me = cs?.reps?.[0];
-    page.innerHTML = head(fmtDate(today)) + `
-      <div class="page-head"><div class="actions"><button class="btn primary" type="button" id="dash-call">Log a call</button><a class="btn" href="#/pretests?new=1">Add candidate</a></div></div>
+    page.innerHTML = head(fmtDate(today), false) + `
+      <div class="page-head"><div class="actions"><button class="btn primary" type="button" id="dash-call">Log a call</button><a class="btn" href="#/pretests?new=1">Add candidate</a>${JOURNEY}</div></div>
       <div class="metric-groups">
         ${lc ? group('My calls', [
           metric('Call back now', lc.counts.later_due, '#/calls?tab=later&due=1', lc.counts.later_due ? 'attention' : ''),

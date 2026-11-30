@@ -14,7 +14,7 @@ const FEATURES = {
   slots: ['Free class times', 'slots'], admissions: ['Admissions', 'admissions'], students: ['Students', 'students'], student: ['Student page', 'students'],
   payments: ['Payments', 'payments'], calendar: ['Calendar', 'classes'], classes: ['Class Activity', 'classes'], leave: ['Leave & holidays', 'leave'],
   teachers: ['Teachers', 'teachers'], pay: ['Teacher pay', 'teachers'], reports: ['Reports', 'reports'], usage: ['Feature use', 'reports'],
-  settings: ['Settings', 'admin'], account: ['My account', null],
+  settings: ['Settings', 'admin'], account: ['My account', null], journey: ['Student journey', 'dashboard'],
   'family:home': ['Family home', 'family'], 'family:profile': ['Family · profile', 'family'],
 };
 /** Timed forms: form id → label. */
