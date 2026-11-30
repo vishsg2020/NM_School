@@ -15,6 +15,11 @@ import * as share from './share.js';
 import * as todayPage from './pages/today.js';
 import * as leave from './pages/leave.js';
 import { openNotifications, refreshBell } from './pages/notifications.js';
+import * as usagePage from './pages/usage.js';
+import { createTracker } from './usage.js';
+
+// Feature use (Reports → Feature use): counted by role, never by person. Form ids here are the timed tasks.
+const tracker = createTracker({ url: '/api/usage', tasks: ['call-form', 'lead-form', 'cand-form', 'res-form', 'adm-form', 'pay-form', 'pl-form', 'sch-form', 'act-form', 'rk-form', 'fl-form', 't-form'] });
 
 const app = document.getElementById('app');
 
@@ -45,7 +50,7 @@ const NAV = [
 ];
 // Area of each page, for view-only mode (pages a role may only view hide their change buttons).
 const PAGE_AREA = { dashboard: 'dashboard', today: 'dashboard', pretests: 'pretests', candidate: 'pretests', calls: 'calls', lead: 'calls', slots: 'slots', share: 'share', leave: 'leave', admissions: 'admissions',
-  payments: 'payments', students: 'students', student: 'students', calendar: 'classes', classes: 'classes', teachers: 'teachers', pay: 'teachers', reports: 'reports' };
+  payments: 'payments', students: 'students', student: 'students', calendar: 'classes', classes: 'classes', teachers: 'teachers', pay: 'teachers', reports: 'reports', usage: 'reports' };
 const READ_ONLY_PAGES = new Set(['dashboard', 'reports']); // nothing to change there anyway
 const showItem = i => (i.admin ? isAdmin() : canView(i.area));
 
@@ -71,9 +76,11 @@ const ROUTES = {
   leave: leave.render,
   lead: calls.renderLead,
   account: users.renderAccount,
+  usage: usagePage.render,
 };
 
 function renderLogin(message) {
+  tracker.page(null); tracker.flush();
   document.title = 'Sign in · Nalla Malayalam Language Academy';
   app.innerHTML = html`<div class="login-wrap">
     <div class="login-art">
@@ -171,6 +178,8 @@ async function route() {
   document.body.toggleAttribute('data-ro', Boolean(area && can('manager') && access(area) === 'view' && !READ_ONLY_PAGES.has(area)));
   if (!fn) { page.innerHTML = stateBox('error', 'Page not found', 'Use the menu to find what you need.'); return; }
   if ((area && !canView(area)) || (name === 'settings' && !isAdmin())) { page.innerHTML = stateBox('error', 'You do not have access to this page', 'Ask the Admin if you need it (Settings → Roles & access).'); return; }
+  if (ROUTES[name]) tracker.page(name);
+  const t0 = performance.now();
   page.innerHTML = stateBox('loading');
   // Render into a detached container and swap it in only if this is still the latest navigation,
   // so a slow page can never overwrite the page the user moved on to.
@@ -181,6 +190,7 @@ async function route() {
     if (document.body.hasAttribute('data-ro')) view.insertAdjacentHTML('afterbegin', '<div class="notice info ro-note" role="status">You have view-only access to this page.</div>');
     page.replaceChildren(view);
     page.focus({ preventScroll: true });
+    tracker.load(name, performance.now() - t0); tracker.seen(view);
     refreshBadges(); refreshBell();
   } catch (err) {
     if (seq !== renderSeq) return;
@@ -206,6 +216,7 @@ function demoBand(on) {
   });
 }
 function renderDowntime() {
+  tracker.page(null);
   document.title = 'Downtime · Nalla Malayalam Language Academy';
   app.innerHTML = `<div class="login-wrap"><div class="login-art"><img class="login-logo" src="img/logo-white.png" alt="" width="640" height="784"></div>
     <main class="login-form"><div class="downtime"><h2>Downtime</h2>

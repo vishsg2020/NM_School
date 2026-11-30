@@ -153,6 +153,9 @@ module.exports.publicRoutes = (app, { db }) => {
     return k;
   }
 
+  // Feature use from the family pages (counted as the role "Family", never per family).
+  app.post('/api/family/usage', fam, async (req, res) => { res.json({ ok: true, n: await require('../feature-use').ingest(db, 'family', req.body) }); });
+
   app.post('/api/family/signin', async (req, res) => {
     const code = String(req.body.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16);
     const phone = str(req.body.phone, { required: true, name: 'WhatsApp number', max: 30 });

@@ -2,6 +2,7 @@
 import { mountStudentPage } from './student-page.js';
 import { zoneOptions } from './tz.js';
 import { esc, MONTHS } from './shared.js';
+import { createTracker } from './usage.js';
 
 const box = document.getElementById('fam');
 const sub = document.getElementById('fam-sub');
@@ -10,13 +11,15 @@ const day = d => `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]}
 const time12 = t => { const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 const LABELS = ['', 'Poor', 'Not great', 'Okay', 'Good', 'Excellent'];
 const ML_HOME = ['Speaks well', 'Speaks a little', "Understands, doesn't speak", 'None'];
+// Feature use, counted as the role "Family" (never per family).
+const tracker = createTracker({ url: '/api/family/usage', tasks: ['pf'] });
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
 
 async function call(method, url, body) {
   const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'nm-app' }, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
   const j = await r.json().catch(() => ({}));
   if (r.status === 503 && j.code === 'DOWNTIME') { downtime(); const e = new Error('Downtime'); e.status = 503; e.downtime = true; throw e; }
-  if (!r.ok) { const e = new Error(j.error || 'Something went wrong. Please try again.'); e.status = r.status; throw e; }
+  if (!r.ok) { const e = new Error(j.error || 'Something went wrong. Please try again.'); e.status = r.status; e.field = j.field; throw e; }
   return j;
 }
 
@@ -31,6 +34,7 @@ function downtime() {
 
 // ---------- Sign in ----------
 function signIn(msg) {
+  tracker.page(null);
   const code = new URLSearchParams(location.search).get('code') || '';
   outBtn.classList.add('hidden'); sub.textContent = 'Family sign-in';
   box.innerHTML = `<form id="si" novalidate>
@@ -94,8 +98,9 @@ async function profileForm(kid, { registering, done }) {
     ${registering ? '' : '<button class="btn fb-send" type="button" id="pf-cancel">Back</button>'}
     <p class="fb-err" id="pf-err" role="alert"></p></form>`;
   const f = box.querySelector('#pf');
+  tracker.page('family:profile'); tracker.taskOpen('pf', f);
   f.querySelectorAll('[name=events_optin]').forEach(r => r.addEventListener('change', () => f.querySelector('#pf-ch').classList.toggle('hidden', f.events_optin.value !== 'yes')));
-  f.querySelector('#pf-cancel')?.addEventListener('click', done);
+  f.querySelector('#pf-cancel')?.addEventListener('click', () => { tracker.taskClose(); done(); });
   f.querySelector('#pf-file').addEventListener('change', async ev => {
     const file = ev.target.files[0]; if (!file) return;
     const err = f.querySelector('#pf-err'); err.textContent = '';
@@ -110,8 +115,9 @@ async function profileForm(kid, { registering, done }) {
     const btn = f.querySelector('[type=submit]'); btn.disabled = true; f.querySelector('#pf-err').textContent = '';
     const fd = new FormData(f); const v = Object.fromEntries(fd);
     v.events_channels = fd.getAll('events_channels'); v.photo_consent = !!fd.get('photo_consent'); v.terms = !!fd.get('terms');
-    try { await call('PUT', `/api/family/students/${kid.id}/profile`, v); done(true); }
-    catch (e) { f.querySelector('#pf-err').textContent = e.message; btn.disabled = false; }
+    tracker.taskSubmit('pf');
+    try { await call('PUT', `/api/family/students/${kid.id}/profile`, v); tracker.taskSaved('pf'); done(true); }
+    catch (e) { window.dispatchEvent(new CustomEvent('nm:form-error', { detail: { id: 'pf', field: e.field } })); f.querySelector('#pf-err').textContent = e.message; btn.disabled = false; }
   });
 }
 
@@ -155,6 +161,7 @@ async function home(me, kidId) {
     return profileForm(kid, { registering: true, done: () => start(kid.id) });
   }
   sub.textContent = 'Family';
+  tracker.taskClose(); tracker.page('family:home');
   box.innerHTML = `${me.students.length > 1 ? `<div class="fam-kids" role="tablist">${me.students.map(k => `<button type="button" role="tab" class="fam-kid ${k.id === kid.id ? 'on' : ''}" aria-selected="${k.id === kid.id}" data-kid="${k.id}">${esc(k.name)}</button>`).join('')}</div>` : ''}
     <div class="row fam-top"><h2 class="fam-h">${esc(kid.name)}</h2><button class="btn small" type="button" id="fam-edit">Profile</button></div>
     ${rateCard(kid)}${notesCard(kid)}<div id="fam-sp"></div>`;
@@ -179,6 +186,7 @@ async function home(me, kidId) {
   }
   if (kid.course) await mountStudentPage(box.querySelector('#fam-sp'), kid.course.page);
   else box.querySelector('#fam-sp').innerHTML = '<p class="muted">The class schedule appears here once the course is set up.</p>';
+  tracker.seen(box);
 }
 
 async function start(kidId) {

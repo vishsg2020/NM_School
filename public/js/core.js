@@ -16,6 +16,7 @@ export async function api(method, url, body) {
       credentials: 'same-origin',
     });
   } catch {
+    window.dispatchEvent(new CustomEvent('nm:api-error', { detail: { status: 0 } }));
     throw new ApiError(0, { error: 'Cannot reach the server. Check your connection and try again.' });
   }
   const data = await res.json().catch(() => null);
@@ -23,7 +24,7 @@ export async function api(method, url, body) {
   if (demoFlag !== null) setDemo(demoFlag === '1', seq);
   if (res.status === 503 && data && data.code === 'DOWNTIME') window.dispatchEvent(new Event('nm:downtime'));
   if (res.status === 401 && url !== '/api/login') { window.dispatchEvent(new Event('nm:signed-out')); }
-  if (!res.ok) throw new ApiError(res.status, data);
+  if (!res.ok) { window.dispatchEvent(new CustomEvent('nm:api-error', { detail: { status: res.status, code: data && data.code } })); throw new ApiError(res.status, data); }
   return data;
 }
 export const get = url => api('GET', url);
@@ -118,7 +119,7 @@ export function drawer({ title, body, foot = '', onMount, wide = false }) {
   d.innerHTML = `<div class="drawer-head"><h2 id="drawer-title">${esc(title)}</h2><button class="close-x" type="button" aria-label="Close">×</button></div>
     <div class="drawer-body">${body}</div>${foot ? `<div class="drawer-foot">${foot}</div>` : ''}`;
   const prevFocus = document.activeElement;
-  const close = () => { back.remove(); d.remove(); document.removeEventListener('keydown', onKey); openDrawer = null; prevFocus && prevFocus.focus && prevFocus.focus(); };
+  const close = () => { if (!d.isConnected) return; back.remove(); d.remove(); document.removeEventListener('keydown', onKey); openDrawer = null; window.dispatchEvent(new CustomEvent('nm:drawer-close')); prevFocus && prevFocus.focus && prevFocus.focus(); };
   const onKey = e => {
     if (e.key === 'Escape') close();
     if (e.key === 'Tab') { // keep focus inside
@@ -134,6 +135,7 @@ export function drawer({ title, body, foot = '', onMount, wide = false }) {
   document.addEventListener('keydown', onKey);
   document.body.append(back, d);
   openDrawer = close;
+  window.dispatchEvent(new CustomEvent('nm:drawer-open', { detail: { el: d } }));
   onMount && onMount(d, close);
   const first = d.querySelector('input:not([type=hidden]), select, textarea');
   (first || d.querySelector('.close-x')).focus();
@@ -192,8 +194,9 @@ export function onSubmit(form, handler) {
     busy = true;
     const btns = [...document.querySelectorAll(`button[form="${form.id}"], #${form.id} button[type=submit]`)];
     btns.forEach(b => { b.disabled = true; b.dataset.label = b.textContent; b.textContent = 'Saving…'; });
-    try { clearFormError(form); await handler(formData(form), e); }
-    catch (err) { if (form.isConnected) showFormError(form, err); else toast(err.message || String(err), 'error'); }
+    const said = (name, detail) => window.dispatchEvent(new CustomEvent(name, { detail: { id: form.id, ...detail } }));
+    try { clearFormError(form); said('nm:form-submit'); await handler(formData(form), e); said('nm:form-saved'); }
+    catch (err) { said('nm:form-error', { field: err.data && err.data.field }); if (form.isConnected) showFormError(form, err); else toast(err.message || String(err), 'error'); }
     finally { busy = false; btns.forEach(b => { if (b.isConnected) { b.disabled = false; b.textContent = b.dataset.label; } }); }
   });
 }

@@ -1,4 +1,4 @@
-import { get, esc, html, raw, pill, inr, fmtDate, fmtMonth, table, todayLocal, starsText, drawer, stateBox, fmtStamp, fmtDT } from '../core.js';
+import { get, can, esc, html, raw, pill, inr, fmtDate, fmtMonth, table, todayLocal, starsText, drawer, stateBox, fmtStamp, fmtDT } from '../core.js';
 
 /** Small accessible bar chart (SVG, no inline styles). series: [{key,label,alt}] */
 function barChart(rows, series, { money = false } = {}) {
@@ -33,6 +33,7 @@ export async function render(page, { query }) {
         <label><input type="radio" name="period" value="month" ${all ? '' : 'checked'}><span>Month</span></label>
         <label><input type="radio" name="period" value="all" ${all ? 'checked' : ''}><span>All time</span></label></div>
       <label class="sr-only" for="rep-m">Month</label><input id="rep-m" type="month" value="${pickedMonth}" ${all ? 'disabled' : ''}>
+      ${raw(can('manager') ? '<a class="btn" href="#/usage">Feature use</a>' : '')}
       <a class="btn primary" href="/api/reports/export?month=${month}" download>Download Excel${all ? ' (all time)' : ''}</a>
       <button class="btn" type="button" id="rep-print">Print / save as PDF</button></div></div>
     <div class="metric-groups">
