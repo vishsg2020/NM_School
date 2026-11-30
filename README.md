@@ -450,6 +450,24 @@ times, so imported Call Later leads show as due now.
 
 ---
 
+## Single sign-in with NM Office
+
+People sign in once, in NM Office; the Online school accepts NM Office's one-time pass and then follows the NM Office
+session. The contract is in [docs/sso.md](docs/sso.md). The family sign-in and the parents' pages are not part of it.
+
+- **Switch on:** in Netlify, set `NM_OFFICE_URL` (already there for the leave sync) and `NM_OFFICE_SSO_KEY` (the school key
+  from NM Office's `npm run sso:keys`). Single sign-in is on only when both are set. Never put the key in the code or the chat.
+- **Not signed in:** the app sends the browser to `NM_OFFICE_URL/sso/start?app=school&back=<the page>`. NM Office sends it
+  back to `/sso`, which exchanges the pass on the server, finds the active login with the same email (letter case ignored)
+  and returns to the page. No matching login: "You have no access to this app. Ask the Owner." (no login is created).
+- **Following NM Office:** checked at most every few minutes (NM Office says how often). Signed out there, or a different
+  email: signed out here. NM Office unreachable: kept until NM Office's end date. Sign out here signs out of NM Office too.
+- **Fallback:** `/#/sign-in` keeps this app's own email and password sign-in, for when NM Office is down. Those sign-ins
+  are not checked with NM Office and, as in Books, last 30 days of use (`SESSION_DAYS`).
+- **Every own sign-in** ends after 30 days without use, and at once when the password is changed or reset (other devices),
+  the login is switched off, or the role changes.
+- **Trying it on one computer:** NM Office on port 3000, Online school on 3001 (`PORT=3001 npm start`), Books on 3002.
+
 ## 5. Roles and access
 
 Five roles; each person has one. The **Admin** decides what the other roles can do in **Settings → Roles & access**: for each

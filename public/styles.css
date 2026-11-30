@@ -976,3 +976,10 @@ details.more[open] > summary { margin-bottom: 10px; }
 .jr-nav span { color: var(--jr-muted); font-size: 14px; }
 @media (max-width: 1100px) { .jr-hint { display: block; } }
 @media (max-width: 700px) { .jr { padding: 10px; margin: 0 -6px; } .jr-cols { grid-template-columns: minmax(0, 1fr); gap: 6px; } }
+
+/* /sso (single sign-in) and the sign-in page when NM Office sign-in is on */
+.sso-box { max-width: 380px; width: 100%; }
+.sso-box .btn { margin: 4px 8px 0 0; }
+.sso-alt { margin-top: 22px; }
+.sso-btn { display: flex; justify-content: center; width: 100%; margin-bottom: 14px; }
+.sso-or { text-align: center; margin: 0 0 14px; }

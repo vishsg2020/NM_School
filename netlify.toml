@@ -99,6 +99,11 @@
 
 # Family login (sign-in link, registration, family home). Must come before the app shell below.
 [[redirects]]
+  from = "/sso"
+  to = "/sso.html"
+  status = 200
+
+[[redirects]]
   from = "/family"
   to = "/family.html"
   status = 200

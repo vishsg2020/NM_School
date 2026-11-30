@@ -3,6 +3,7 @@ const path = require('path');
 const express = require('express');
 const cookieParser = require('cookie-parser');
 const { createAuth, requireAuth } = require('./auth');
+const sso = require('./sso');
 const { createAccess } = require('./access');
 const { HttpError } = require('./util');
 const { createDemoDb, createSwitchDb } = require('./db');
@@ -11,7 +12,7 @@ const demoTime = require('./demo');
 
 // Demo time: these always use the real data — sign-in, users and Roles & access, the Demo time switch itself, and
 // everything parents, customers and other services open (public links, family login, webhooks).
-const REAL_PATHS = /^\/(login|logout|health|me|me\/password|demo-time(\/.*)?|users(\/.*)?|access|public\/.*|family\/.*|hooks\/.*)$/;
+const REAL_PATHS = /^\/(login|logout|health|me|me\/password|sso\/.*|demo-time(\/.*)?|users(\/.*)?|access|public\/.*|family\/.*|hooks\/.*)$/;
 const LOCKED = req => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && /^\/(users(\/.*)?|access)$/.test(req.path);
 const downtime = () => new HttpError(503, 'Downtime: the app is in Demo time for training. Please try again later.', { code: 'DOWNTIME' });
 
@@ -71,10 +72,18 @@ function createApp(realDb) {
       demoContext.run({ demo: true }, next);
     } catch (e) { next(e); }
   });
+  // Teachers can't sign in during Demo time (they see Downtime).
+  const refuse = async u => { if (u.role === 'teacher' && (await demoTime.state(realDb)).on) throw downtime(); };
   app.post('/api/login', async (req, res) => {
-    const user = await auth.login(req, res, req.body.email, req.body.password);
-    if (user.access_role === 'teacher' && (await demoTime.state(realDb)).on) { await auth.logout(req, res); throw downtime(); }
+    const user = await auth.login(req, res, req.body.email, req.body.password, { refuse });
     res.json({ user });
+  });
+  // Single sign-in with NM Office (docs/sso.md). config: whether it is on and where to send people to sign in.
+  app.get('/api/sso/config', (_req, res) => { const c = sso.config(); res.json({ on: c.on, office_url: c.on ? c.url : null }); });
+  // The /sso page sends the one-time pass here. Never logged.
+  app.post('/api/sso/exchange', async (req, res) => {
+    const user = await auth.ssoLogin(res, req.body && req.body.ticket, { refuse });
+    res.json({ user, back: sso.safeBack(req.body && req.body.back) });
   });
   app.post('/api/logout', async (req, res) => { await auth.logout(req, res); res.json({ ok: true }); });
   app.get('/api/health', async (_req, res) => { await db.get('SELECT 1 AS ok'); res.json({ ok: true }); });
@@ -122,6 +131,7 @@ function createApp(realDb) {
   app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html', maxAge: '1h' }));
   app.get('/f/:token', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'feedback.html')));
   app.get(/^\/family\/?$/, (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'family.html')));
+  app.get(/^\/sso\/?$/, (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'sso.html')));
   app.get('/s/:token', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'student.html')));
   app.get('/m/:token', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'monitor.html')));
   app.get('/c/:token', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'leave.html')));

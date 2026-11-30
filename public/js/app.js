@@ -81,6 +81,35 @@ const ROUTES = {
   journey: journeyPage.render,
 };
 
+// Single sign-in with NM Office (on when the server has NM_OFFICE_URL and NM_OFFICE_SSO_KEY). Not signed in → NM Office,
+// which sends the browser back to /sso and then to the page they were on. /#/sign-in keeps this app's own sign-in.
+const ssoCfg = { on: false, office_url: null, loaded: false };
+async function loadSso() {
+  if (ssoCfg.loaded) return ssoCfg;
+  try { Object.assign(ssoCfg, await get('/api/sso/config'), { loaded: true }); } catch { /* off */ }
+  return ssoCfg;
+}
+const onSignInPage = () => /^#\/sign-in\b/.test(location.hash);
+const officeStart = () => {
+  const h = location.hash.replace(/^#/, '');
+  const back = h && h !== '/' && !onSignInPage() ? h : '/';
+  return `${ssoCfg.office_url}/sso/start?app=school&back=${encodeURIComponent(back)}`;
+};
+function toOffice() {
+  tracker.page(null);
+  document.title = 'Signing in · Nalla Malayalam Language Academy';
+  app.innerHTML = `<div class="login-wrap"><div class="login-art"><img class="login-logo" src="img/logo-white.png" alt="" width="640" height="784"></div>
+    <main class="login-form"><div class="sso-box" role="status"><h2>Signing you in</h2><p class="muted">Taking you to NM Office to sign in…</p>
+    <p class="small muted sso-alt">NM Office not opening? <a href="#/sign-in">Sign in with this app's own login</a></p></div></main></div>`;
+  location.assign(officeStart());
+}
+/** Not signed in: straight to NM Office when single sign-in is on (auto), otherwise this app's sign-in page. */
+async function needSignIn(message, auto) {
+  await loadSso();
+  if (ssoCfg.on && auto && !onSignInPage()) return toOffice();
+  renderLogin(message);
+}
+
 function renderLogin(message) {
   tracker.page(null); tracker.flush();
   document.title = 'Sign in · Nalla Malayalam Language Academy';
@@ -93,11 +122,13 @@ function renderLogin(message) {
     <main class="login-form">
       <form id="login" novalidate>
         <h2>Sign in</h2>
-        <p class="muted">Use the account your Manager created for you.</p>
         ${raw(message ? `<div class="notice info">${esc(message)}</div>` : '')}
+        ${raw(ssoCfg.on ? `<a class="btn primary sso-btn" href="${esc(officeStart())}" id="sso-go">Sign in with NM Office</a>
+          <div class="notice warn">Use the form below only when NM Office is down. You stay signed in for 30 days of use.</div>
+          <p class="muted small sso-or">or with this app's own login</p>` : '<p class="muted">Use the account your Manager created for you.</p>')}
         <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="username" required></div>
         <div class="field"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
-        <button class="btn primary" type="submit">Sign in</button>
+        <button class="btn ${ssoCfg.on ? '' : 'primary'}" type="submit">Sign in</button>
       </form>
     </main></div>`;
   const form = document.getElementById('login');
@@ -164,7 +195,8 @@ export async function refreshBadges() {
 
 let renderSeq = 0;
 async function route() {
-  if (!state.me) return;
+  if (!state.me) { if (onSignInPage() && !document.getElementById('login')) renderLogin(); return; }
+  if (onSignInPage()) { history.replaceState(null, '', '#/dashboard'); }
   closeDrawer();
   const { parts, query } = parseHash();
   const name = parts[0] || 'dashboard';
@@ -237,12 +269,13 @@ window.addEventListener('nm:downtime', () => { if (state.me) { state.me = null; 
 setInterval(() => { if (document.visibilityState === 'visible' && state.me) get('/api/demo-time').catch(() => {}); }, 20000);
 
 async function boot() {
+  loadSso(); // known before anyone signs out
   try {
     const r = await get('/api/me');
     state.me = r.user;
   } catch (e) { state.me = null; if (e.data && e.data.code === 'DOWNTIME') return renderDowntime(); }
   if (state.me) demoBand(isDemo());
-  if (!state.me) return renderLogin();
+  if (!state.me) return needSignIn(undefined, true);
   await loadLookups();
   renderShell();
   if (!location.hash || location.hash === '#/' ) history.replaceState(null, '', '#/dashboard');
@@ -253,7 +286,7 @@ async function boot() {
 window.addEventListener('hashchange', route);
 // New notifications show up within a minute while the app is open (and on every page change).
 setInterval(() => { if (state.me && document.visibilityState === 'visible') refreshBell(); }, 60000);
-window.addEventListener('nm:signed-out', () => { if (state.me) { state.me = null; renderLogin('Your session has ended. Please sign in again.'); } });
+window.addEventListener('nm:signed-out', () => { if (state.me) { state.me = null; needSignIn('Your session has ended. Please sign in again.', true); } });
 window.addEventListener('nm:changed', () => { loadLookups().catch(() => {}); refreshBadges(); });
 window.addEventListener('nm:rerender', () => route());
 window.addEventListener('unhandledrejection', e => { toast(e.reason?.message || 'Something went wrong', 'error'); });

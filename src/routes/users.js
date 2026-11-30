@@ -15,8 +15,11 @@ module.exports = (app, { db , access }) => {
   app.post('/api/me/password', async (req, res) => {
     const u = await db.get('SELECT * FROM users WHERE id = ?', [req.user.id]);
     if (!(await bcrypt.compare(String(req.body.current_password || ''), u.password_hash))) throw bad('Current password is incorrect');
-    await db.run('UPDATE users SET password_hash = ? WHERE id = ?', [hashPassword(req.body.new_password), u.id]);
-    await audit(db, req.user, 'user', u.id, 'password_changed');
+    await db.tx(async t => {
+      await t.run('UPDATE users SET password_hash = ? WHERE id = ?', [hashPassword(req.body.new_password), u.id]);
+      await t.run('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?', [u.id, req.sessionHash || '']); // other phones and computers
+      await audit(t, req.user, 'user', u.id, 'password_changed');
+    });
     res.json({ ok: true });
   });
 
@@ -83,6 +86,7 @@ module.exports = (app, { db , access }) => {
       await t.run('UPDATE users SET name = ?, email = ?, active = ?, role = ?, teacher_id = ? WHERE id = ?', [next.name, next.email, next.active, next.role, next.teacher_id, before.id]);
       if (b.password) {
         await t.run('UPDATE users SET password_hash = ? WHERE id = ?', [hashPassword(b.password), before.id]);
+        await t.run('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?', [before.id, before.id === req.user.id ? req.sessionHash || '' : '']);
         await audit(t, req.user, 'user', before.id, 'password_reset');
       }
       if (!next.active || next.role !== before.role) await t.run('DELETE FROM sessions WHERE user_id = ?', [before.id]); // sign out after a role change
