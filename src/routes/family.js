@@ -92,9 +92,28 @@ module.exports = (app, { db, access }) => {
     const f = await findFamily(db, s.phone_norm);
     const sessions = f ? (await db.get('SELECT COUNT(*)::int AS n FROM family_sessions WHERE family_id = ? AND expires_at > ?', [f.id, new Date().toISOString()])).n : 0;
     const link = f ? await db.get('SELECT created_at, expires_at, used_at FROM family_codes WHERE family_id = ? ORDER BY id DESC LIMIT 1', [f.id]) : null;
+    // Links for this family (student page): the current course's page, the monitor page, the latest class to rate,
+    // what is outstanding (Pay now is on the student page) and leave choices waiting for the family.
+    const e = await db.get(`SELECT id, status FROM enrollments WHERE student_id = ?
+      ORDER BY CASE status WHEN 'Active' THEN 0 WHEN 'Paused' THEN 1 WHEN 'Upcoming' THEN 2 ELSE 3 END, id DESC LIMIT 1`, [s.id]);
+    let links = { page: null, monitor: s.monitor_token ? { token: s.monitor_token } : null, rate: null, outstanding: 0, leave: [] };
+    if (e && !s.archived_at) {
+      const since = new Date(Date.parse(today() + 'T00:00:00Z') - 7 * 864e5).toISOString().slice(0, 10);
+      const cl = await db.get(`SELECT cl.id, cl.scheduled_at, f.token, f.submitted_at FROM classes cl
+        LEFT JOIN feedback f ON f.class_id = cl.id AND f.kind = 'class'
+        WHERE cl.enrollment_id = ? AND cl.status = 'Completed' AND substr(cl.scheduled_at,1,10) >= ? ORDER BY cl.scheduled_at DESC LIMIT 1`, [e.id, since]);
+      links = {
+        ...links,
+        page: { enrollment_id: e.id, token: await ensureShareToken(db, e.id, req.user) },
+        rate: cl ? { class_id: cl.id, at: cl.scheduled_at, token: cl.token || null, rated: !!cl.submitted_at } : null,
+        outstanding: Number((await db.get(`SELECT COALESCE(SUM(amount), 0) AS n FROM payments WHERE enrollment_id = ? AND status IN ('Pending', 'Overdue')`, [e.id])).n),
+        leave: await db.all(`SELECT lc.token, lc.label, lc.first_at FROM leave_choices lc JOIN enrollments x ON x.id = lc.enrollment_id
+          WHERE x.student_id = ? AND lc.answer IS NULL AND lc.token IS NOT NULL AND lc.first_at > ? ORDER BY lc.first_at`, [s.id, `${today()}T00:00`]),
+      };
+    }
     res.json({
       phone: s.phone, registered_at: s.registered_at, last_login_at: f ? f.last_login_at : null, signed_in_phones: sessions, last_link: link,
-      dob: s.dob, ml_home: s.ml_home, instagram: s.instagram, photo_consent: s.photo_consent,
+      dob: s.dob, ml_home: s.ml_home, instagram: s.instagram, photo_consent: s.photo_consent, links,
     });
   });
 

@@ -15,7 +15,7 @@ const DEFAULT_DURATION = { '1:1': 30, '3:1': 40, '10:1': 40 };
 const SELECT = `
   SELECT cl.*, t.name AS teacher_name, e.course, e.student_id, e.total_classes, e.completed_classes, e.meet_link, e.platform,
          (e.total_classes - e.completed_classes) AS remaining_classes, e.status AS enrollment_status,
-         c.student_name, c.lead_id, rb.name AS recorded_by_name,
+         c.student_name, c.lead_id, rb.name AS recorded_by_name, (s.registered_at IS NOT NULL) AS family_registered,
          fb.token AS feedback_token, fb.submitted_at AS feedback_at, fb.rating AS feedback_rating, fb.tags AS feedback_tags, fb.comment AS feedback_comment
   FROM classes cl
   JOIN teachers t ON t.id = cl.teacher_id

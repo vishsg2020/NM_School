@@ -3,6 +3,7 @@ import { mountStudentPage } from './student-page.js';
 import { zoneOptions } from './tz.js';
 import { esc, MONTHS } from './shared.js';
 import { createTracker } from './usage.js';
+import { mountNextClass } from './next-class.js';
 
 const box = document.getElementById('fam');
 const sub = document.getElementById('fam-sub');
@@ -152,6 +153,16 @@ function notesCard(kid) {
     ${n.parent_note ? `<div>“${esc(n.parent_note)}”</div>` : ''}${n.topics ? `<div class="small"><b>Covered:</b> ${esc(n.topics)}</div>` : ''}${n.homework ? `<div class="small"><b>Homework:</b> ${esc(n.homework)}</div>` : ''}</div>`).join('')}</section>`;
 }
 
+// "Add to Home Screen": the family home opens like an app. Shown until dismissed, and not when already opened from the icon.
+function homeScreenTip() {
+  const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+  if (standalone || store.get('fam-hs-tip')) return '';
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  return `<section class="hs-tip" id="hs-tip"><b>Keep this on your phone like an app</b>
+    <p class="small">${ios ? 'Tap the Share button <span aria-hidden="true">⬆︎</span>, then <b>Add to Home Screen</b>.' : 'Tap the menu <span aria-hidden="true">⋮</span>, then <b>Add to Home screen</b> (or Install app).'}</p>
+    <button type="button" class="hs-x" id="hs-tip-x" aria-label="Hide this tip">✕</button></section>`;
+}
+
 async function home(me, kidId) {
   outBtn.classList.remove('hidden');
   const kid = me.students.find(k => k.id === kidId) || me.students[0];
@@ -164,7 +175,7 @@ async function home(me, kidId) {
   tracker.taskClose(); tracker.page('family:home');
   box.innerHTML = `${me.students.length > 1 ? `<div class="fam-kids" role="tablist">${me.students.map(k => `<button type="button" role="tab" class="fam-kid ${k.id === kid.id ? 'on' : ''}" aria-selected="${k.id === kid.id}" data-kid="${k.id}">${esc(k.name)}</button>`).join('')}</div>` : ''}
     <div class="row fam-top"><h2 class="fam-h">${esc(kid.name)}</h2><button class="btn small" type="button" id="fam-edit">Profile</button></div>
-    ${rateCard(kid)}${notesCard(kid)}<div id="fam-sp"></div>`;
+    <div id="fam-nc"></div>${homeScreenTip()}${rateCard(kid)}${notesCard(kid)}<div id="fam-sp"></div>`;
   box.querySelectorAll('[data-kid]').forEach(b => b.addEventListener('click', () => home(me, Number(b.dataset.kid))));
   box.querySelector('#fam-edit').addEventListener('click', () => profileForm(kid, { registering: false, done: () => start(kid.id) }));
   const rc = box.querySelector('#fam-rate');
@@ -184,7 +195,9 @@ async function home(me, kidId) {
       } catch (e) { rc.querySelector('#rate-err').textContent = e.message; ev.target.disabled = false; }
     });
   }
-  if (kid.course) await mountStudentPage(box.querySelector('#fam-sp'), kid.course.page);
+  box.querySelector('#hs-tip-x')?.addEventListener('click', () => { store.set('fam-hs-tip', '1'); box.querySelector('#hs-tip').remove(); });
+  if (kid.course) mountNextClass(box.querySelector('#fam-nc'), kid.course.page);
+  if (kid.course) await mountStudentPage(box.querySelector('#fam-sp'), kid.course.page, { nextCard: false });
   else box.querySelector('#fam-sp').innerHTML = '<p class="muted">The class schedule appears here once the course is set up.</p>';
   tracker.seen(box);
 }

@@ -102,16 +102,15 @@ export async function renderProfile(page, { id }) {
       <div><h1>${s.student_name} ${raw(s.flagged_at ? pill('⚑ Flagged', 'red').__raw : '')} ${raw(s.archived_at ? pill('Removed', 'red').__raw : '')}</h1>
       <div class="sub">${s.student_code} · ${s.lead_id} · Sales rep ${s.sales_rep_name}</div></div></div>
       <div class="actions"><a class="btn" href="#/classes?student=${s.id}">Class activity</a><a class="btn" href="#/candidate/${s.candidate_id}">Onboarding record</a>
-        ${raw(isMgr && !s.archived_at ? '<button class="btn" type="button" id="st-monitor">Copy monitor link</button>' : '')}
         ${raw(isMgr && !s.archived_at ? `<button class="btn" type="button" id="st-flag">${s.flagged_at ? 'Clear flag' : '⚑ Flag'}</button>` : '')}
         ${raw(isMgr && !s.archived_at ? '<button class="btn danger" type="button" id="st-remove">Remove student</button>' : '')}
         ${raw(s.archived_at && isAdmin() ? '<button class="btn primary" type="button" id="st-restore">Restore student</button>' : '')}</div></div>
     ${raw(s.flagged_at ? `<div class="notice error flag-banner" role="status">⚑ Flagged by ${esc(s.flagged_by_name || '—')}, ${esc(fmtStamp(s.flagged_at))}: “${esc(s.flag_note)}”. The Admin was alerted.</div>` : '')}
     ${raw(s.archived_at ? `<div class="notice error flag-banner" role="status">Removed by ${esc(s.archived_by_name || '—')}, ${esc(fmtStamp(s.archived_at))}: ${esc(s.archive_reason)}. Future classes were cancelled; fees and history are kept.${isAdmin() ? '' : ' Only the Admin can restore.'}</div>` : '')}
-    ${raw(isMgr && s.has_monitor_link ? '<p class="small muted">A monitor link is on for this student. <button class="linkish" type="button" id="st-monitor-off">Switch it off</button> · <button class="linkish" type="button" id="st-monitor-new">Make a new link</button></p>' : '')}
     <div class="cols-3">
       <div class="stack" id="enrollments"></div>
       <div class="stack">
+        ${raw(isMgr && !s.archived_at ? '<section class="panel" id="fam-box"><h2>Links for this family</h2><p class="muted small">Loading…</p></section>' : '')}
         <section class="panel"><div class="row"><h2>Details</h2><span class="spacer"></span>${raw(isMgr ? '<button class="btn small" type="button" id="edit-ident">Edit ID &amp; photos</button>' : '')}</div><dl class="facts">
           <dt>Student ID</dt><dd>${s.student_code}</dd>
           ${raw(isMgr ? `<dt>Aadhaar</dt><dd>${s.aadhaar_last4 ? 'XXXX XXXX ' + esc(s.aadhaar_last4) : '—'}</dd>` : '')}
@@ -119,8 +118,8 @@ export async function renderProfile(page, { id }) {
           <dt>Parent</dt><dd>${s.parent_name || '—'}</dd>
           ${raw(s.phone ? `<dt>Phone</dt><dd><a href="tel:${esc(s.phone)}">${esc(s.phone)}</a></dd>` : '')}
           <dt>Age</dt><dd>${s.age ?? '—'}</dd><dt>Location</dt><dd>${s.location || '—'}</dd>
+          <div id="fam-facts" class="facts-more"></div>
         </dl></section>
-        ${raw(isMgr && !s.archived_at ? '<section class="panel" id="fam-box"><h2>Family login</h2><p class="muted small">Loading…</p></section>' : '')}
         ${raw(s.result ? html`<section class="panel"><h2>Pre-test</h2><dl class="facts">
           <dt>Recommended</dt><dd>${s.result.recommended_course}</dd><dt>Teacher</dt><dd>${s.result.teacher_name}</dd>
           <dt>Assessment</dt><dd>${s.result.assessment}</dd></dl></section>` : '')}
@@ -143,7 +142,7 @@ export async function renderProfile(page, { id }) {
         ${raw(isMgr && e.status === 'Paused' ? '<button class="btn small primary" type="button" data-act="restart">Restart</button>' : '')}
         ${raw(isMgr && ['Active', 'Paused', 'Upcoming'].includes(e.status) ? '<button class="btn small danger" type="button" data-act="terminate">Terminate</button>' : '')}
         ${raw(isMgr && e.status === 'Active' ? '<button class="btn small" type="button" data-act="reset">Reset schedule</button>' : '')}
-        <button class="btn small" type="button" data-act="share">Copy student page link</button>
+        ${raw(isMgr ? '' : '<button class="btn small" type="button" data-act="share">Copy student page link</button>')}
         ${raw(isMgr ? '<button class="btn small" type="button" data-act="edit">Edit</button>' : '')}</div>
       <dl class="facts">
         <dt>Teacher</dt><dd>${e.teacher_name}</dd>
@@ -524,11 +523,12 @@ function materialForm(e, after) {
 }
 
 // ---------- PT-03: flag, remove, monitor link ----------
-function wireStudentActions(page, s, reload) {
-  const $ = sel => page.querySelector(sel);
+/** Monitor page (Links for this family): make and copy, new link, switch off. */
+function wireMonitor(box, s, reload) {
+  const $ = sel => box.querySelector(sel);
   const monitorUrl = t => `${location.origin}/m/${t}`;
   $('#st-monitor')?.addEventListener('click', async () => {
-    try { const r = await api('POST', `/api/students/${s.id}/monitor-link`, {}); copyText(monitorUrl(r.token), 'Monitor link copied'); if (!s.has_monitor_link) reload(); }
+    try { const r = await api('POST', `/api/students/${s.id}/monitor-link`, {}); await copyText(monitorUrl(r.token), 'Monitor link copied'); reload(); }
     catch (e) { toast(e.message, 'error'); }
   });
   $('#st-monitor-off')?.addEventListener('click', async () => {
@@ -536,8 +536,12 @@ function wireStudentActions(page, s, reload) {
     await api('POST', `/api/students/${s.id}/monitor-link`, { off: true }); toast('Monitor link switched off'); reload();
   });
   $('#st-monitor-new')?.addEventListener('click', async () => {
-    const r = await api('POST', `/api/students/${s.id}/monitor-link`, { renew: true }); copyText(monitorUrl(r.token), 'New monitor link copied (the old one stops working)'); reload();
+    const r = await api('POST', `/api/students/${s.id}/monitor-link`, { renew: true }); await copyText(monitorUrl(r.token), 'New monitor link copied (the old one stops working)'); reload();
   });
+}
+
+function wireStudentActions(page, s, reload) {
+  const $ = sel => page.querySelector(sel);
   $('#st-flag')?.addEventListener('click', () => {
     if (s.flagged_at) {
       confirmBox({ title: 'Clear the flag?', message: s.flag_note, confirmLabel: 'Clear flag' }).then(async ok => { if (ok) { await api('DELETE', `/api/students/${s.id}/flag`, {}); toast('Flag cleared'); reload(); } });
@@ -597,29 +601,77 @@ async function afterCourseBox(box, e, s, reload) {
 const waDigits = phone => { let d = String(phone || '').replace(/\D/g, '').replace(/^00/, ''); if (d.length === 11 && d.startsWith('0')) d = d.slice(1); if (d.length === 10) d = '91' + d; return d; };
 
 /** Family login: registration, last sign-in, Send sign-in link (WhatsApp), sign out on all phones, what the family added. */
+// Links for this family: every link to give a family, in one card (the family login first; the others when needed).
 async function familyBox(box, s) {
   const f = await get(`/api/students/${s.id}/family`).catch(() => null);
   if (!f) { box.remove(); return; }
-  const ml = f.ml_home ? esc(f.ml_home) : '—';
-  box.innerHTML = `<div class="row"><h2>Family login</h2><span class="spacer"></span>${f.registered_at ? pill('Registered', 'green').__raw : pill('Not registered', 'amber').__raw}</div>
-    <dl class="facts">
-      <dt>Registered</dt><dd>${f.registered_at ? esc(fmtStamp(f.registered_at)) : '—'}</dd>
-      <dt>Last sign-in</dt><dd>${f.last_login_at ? esc(fmtStamp(f.last_login_at)) : 'Never'}${f.signed_in_phones ? ` · ${f.signed_in_phones} phone${f.signed_in_phones === 1 ? '' : 's'}` : ''}</dd>
-      <dt>Last link</dt><dd>${f.last_link ? `${esc(fmtStamp(f.last_link.created_at))} · ${f.last_link.used_at ? 'used' : f.last_link.expires_at < new Date().toISOString() ? 'expired' : 'not used yet'}` : '—'}</dd>
-      ${f.registered_at ? `<dt>Date of birth</dt><dd>${f.dob ? esc(fmtDate(f.dob)) : '—'}</dd><dt>Malayalam at home</dt><dd>${ml}</dd>
-      <dt>Instagram</dt><dd>${f.instagram ? `<a href="https://instagram.com/${esc(f.instagram)}" target="_blank" rel="noopener">@${esc(f.instagram)}</a>` : '—'}</dd>
-      <dt>Photo consent</dt><dd>${f.photo_consent ? 'Yes' : 'No'}</dd>` : ''}
-    </dl>
-    <div class="row"><button class="btn small primary" type="button" id="fam-link">${f.registered_at ? 'Send sign-in link' : 'Send registration link'}</button>
-      ${f.signed_in_phones ? '<button class="btn small" type="button" id="fam-out">Sign out on all phones</button>' : ''}
-      <button class="btn small" type="button" id="fam-hist">Student history</button></div>
-    <p class="small muted">The link works once, for 7 days. The family types their WhatsApp number to use it. Changes they make show in the student's history.</p>`;
+  const L = f.links || {};
+  const first = s.student_name.split(' ')[0];
+  const pageUrl = L.page ? `${location.origin}/s/${L.page.token}` : null;
+  const monitorUrl = L.monitor ? `${location.origin}/m/${L.monitor.token}` : null;
+  const linkState = f.last_link ? `${f.last_link.used_at ? 'used' : f.last_link.expires_at < new Date().toISOString() ? 'expired' : 'not used yet'}` : '';
+  // The registration answers sit with the student's Details.
+  const facts = page => page && (page.innerHTML = f.registered_at ? `<dt>Date of birth</dt><dd>${f.dob ? esc(fmtDate(f.dob)) : '—'}</dd>
+    <dt>Malayalam at home</dt><dd>${f.ml_home ? esc(f.ml_home) : '—'}</dd>
+    <dt>Instagram</dt><dd>${f.instagram ? `<a href="https://instagram.com/${esc(f.instagram)}" target="_blank" rel="noopener">@${esc(f.instagram)}</a>` : '—'}</dd>
+    <dt>Photo consent</dt><dd>${f.photo_consent ? 'Yes' : 'No'}</dd>` : '');
+  facts(document.getElementById('fam-facts'));
+  const row = (icon, title, badge, sub, acts, main = false) => `<div class="lk${main ? ' main' : ''}"><span class="lk-ic" aria-hidden="true">${icon}</span>
+    <div><b>${title}</b> ${badge}<div class="small muted">${sub}</div></div><div class="lk-act">${acts}</div></div>`;
+  box.innerHTML = `<div class="row"><h2>Links for this family</h2><span class="spacer"></span><button class="btn small" type="button" id="lk-all">Copy all in one message</button></div>
+    ${row('★', 'Family login', f.registered_at ? pill('Registered', 'green').__raw : pill('Not registered', 'amber').__raw,
+    `Everything about ${esc(first)} in one place: next class and Join, homework, fees, rating. ${f.last_login_at ? `Last sign-in ${esc(fmtStamp(f.last_login_at))}${f.signed_in_phones ? ` · ${f.signed_in_phones} phone${f.signed_in_phones === 1 ? '' : 's'}` : ''}` : 'Not signed in yet'}${f.last_link ? ` · last link ${esc(fmtStamp(f.last_link.created_at))}, ${linkState}` : ''}`,
+    `<button class="btn small primary" type="button" id="fam-link">${f.registered_at ? 'Send sign-in link' : 'Send registration link'}</button>${f.signed_in_phones ? '<button class="btn small" type="button" id="fam-out">Sign out on all phones</button>' : ''}<button class="btn small" type="button" id="fam-hist">Student history</button>`, true)}
+    ${pageUrl ? row('▤', 'Student page', '<span class="small muted">no login</span>', 'Schedule, Join, fees and terms. For families who haven\'t registered yet.',
+    `<button class="btn small" type="button" id="lk-page">Copy message</button><a class="btn small" href="${esc(pageUrl)}" target="_blank" rel="noopener">Open</a>`) : ''}
+    ${row('◉', 'Monitor page', monitorUrl ? pill('On', 'green').__raw : pill('Off', 'grey').__raw, 'Read-only progress, for a grandparent or sponsor.',
+    monitorUrl ? '<button class="btn small" type="button" id="st-monitor">Copy</button><button class="btn small" type="button" id="st-monitor-new">New link</button><button class="btn small" type="button" id="st-monitor-off">Switch off</button>'
+      : '<button class="btn small" type="button" id="st-monitor">Make and copy</button>')}
+    ${L.rate ? row('☆', 'Rate the class', L.rate.rated ? pill(`${fmtDate(L.rate.at.slice(0, 10))} · rated`, 'green').__raw : pill(`${fmtDate(L.rate.at.slice(0, 10))} · not rated`, 'grey').__raw,
+      f.registered_at ? 'The family is asked on their family home. Copy only if they don\'t use it.' : 'A quick rating link for the parent (no login).',
+      L.rate.rated ? '' : '<button class="btn small" type="button" id="lk-rate">Copy message</button>') : ''}
+    ${L.outstanding > 0 && pageUrl ? row('₹', 'Pay now', pill(`${inr(L.outstanding)} outstanding`, 'amber').__raw, 'Pay now is on the student page and the family home.',
+      '<button class="btn small" type="button" id="lk-pay">Copy payment message</button>') : ''}
+    ${(L.leave || []).map((c, i) => row('✈', 'Leave choice', pill(`from ${fmtDate(c.first_at.slice(0, 10))}`, 'amber').__raw, `${esc(c.label)}: the family chooses a substitute or moving the class.`,
+      `<button class="btn small" type="button" data-lk-leave="${i}">Copy message</button>`)).join('')}`;
+  const msgs = {
+    page: () => `Hi! Here is ${first}'s Malayalam class page with the teacher, the class calendar, Join, the end date and our terms: ${pageUrl}`,
+    pay: () => `Hi! ${first}'s Malayalam class fee of ${inr(L.outstanding)} is due. You can pay with Pay now on the class page: ${pageUrl}`,
+  };
+  box.querySelector('#lk-page')?.addEventListener('click', () => copyText(msgs.page(), 'Student page message copied — paste it in WhatsApp'));
+  box.querySelector('#lk-pay')?.addEventListener('click', () => copyText(msgs.pay(), 'Payment message copied — paste it in WhatsApp'));
+  box.querySelectorAll('[data-lk-leave]').forEach(b => b.addEventListener('click', () => {
+    const c = L.leave[Number(b.dataset.lkLeave)];
+    copyText(`Hi! ${first}'s teacher is on leave for ${c.label}. Please choose a substitute teacher or moving the class to after the course ends: ${location.origin}/c/${c.token}`, 'Leave choice message copied — paste it in WhatsApp');
+  }));
+  box.querySelector('#lk-rate')?.addEventListener('click', async () => {
+    try {
+      const r = L.rate.token ? { token: L.rate.token } : await api('POST', `/api/classes/${L.rate.class_id}/feedback-link`);
+      copyText(`Hi! How was ${first}'s Malayalam class on ${fmtDate(L.rate.at.slice(0, 10))}? A quick rating (about 10 seconds, no login): ${feedbackUrl(r.token)}`, 'Rating message copied — paste it in WhatsApp');
+    } catch (e) { toast(e.message, 'error'); }
+  });
+  // One WhatsApp message with the family login and the student page. A new sign-in link only when no phone is signed in.
+  box.querySelector('#lk-all').addEventListener('click', async () => {
+    try {
+      const parts = [`Hi! ${first}'s Malayalam class links:`];
+      if (f.signed_in_phones) parts.push(`• Family home (you are already signed in on your phone): ${location.origin}/family`);
+      else {
+        const r = await api('POST', `/api/students/${s.id}/family-link`, {});
+        parts.push(`• Family home, with everything in one place (${f.registered_at ? 'sign in' : 'register'} with this link; it works once, for 7 days): ${r.url}`);
+      }
+      if (pageUrl) parts.push(`• Class page (no login): ${pageUrl}`);
+      if (L.outstanding > 0 && pageUrl) parts.push(`• Fee due: ${inr(L.outstanding)}, Pay now is on the class page.`);
+      await copyText(parts.join('\n'), 'All links copied in one message — paste it in WhatsApp');
+      if (!f.signed_in_phones) familyBox(box, s);
+    } catch (e) { toast(e.message, 'error'); }
+  });
   box.querySelector('#fam-link').addEventListener('click', () => familyLinkDrawer(s.id, !!f.registered_at, () => familyBox(box, s)));
   box.querySelector('#fam-hist').addEventListener('click', () => get(`/api/students/${s.id}/history`).then(h => drawer({ title: `Student history · ${s.student_name}`, body: historyList(h) })));
   box.querySelector('#fam-out')?.addEventListener('click', async () => {
     if (!(await confirmBox({ title: 'Sign out on all phones?', message: 'The family will need a new sign-in link to see their page again.', confirmLabel: 'Sign out' }))) return;
     await api('POST', `/api/students/${s.id}/family-signout`, {}); toast('Signed out on all phones'); familyBox(box, s);
   });
+  wireMonitor(box, s, () => familyBox(box, s));
 }
 
 /** The registration / sign-in link as a WhatsApp message (after admission, and from the Family login box). */

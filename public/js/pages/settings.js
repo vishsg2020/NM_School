@@ -21,6 +21,7 @@ export async function render(page, ctx) {
 
 async function renderGeneral(page, { query }) {
   const [dt, g, fb, terms, rem, pay, co, roy, em, ac, rk] = await Promise.all([get('/api/demo-time'), get('/api/settings/google'), get('/api/settings/feedback'), get('/api/settings/terms'), get('/api/settings/reminders'), get('/api/settings/pay-rates'), get('/api/call-options'), get('/api/settings/royalty'), get('/api/settings/email'), get('/api/settings/after-course'), get('/api/settings/at-risk')]);
+  const cj = await get('/api/settings/class-join').catch(() => ({ open_minutes: 5 }));
   const rate = (k, label) => html`<div class="field"><label for="pr-${k}">${label} (₹)</label><input id="pr-${k}" name="${k}" type="number" min="0" value="${pay.rates[k]}"></div>`;
   const account = g.account_email || g.suggested_account;
   const status = g.connected
@@ -134,6 +135,14 @@ async function renderGeneral(page, { query }) {
       </form>
     </section>
 
+    <section class="panel" id="class-join"><h2>Classes: Join button</h2>
+      <p class="small muted">On the family home and the student page, the next class shows a countdown. Its Join button opens this many minutes before the class and stays open until the class ends.</p>
+      <form id="cj-form" class="row" novalidate>
+        <div class="field"><label for="cj-min">Join opens (minutes before)</label><input id="cj-min" name="open_minutes" type="number" min="1" max="30" step="1" value="${cj.open_minutes}" required></div>
+        <button class="btn" type="submit">Save</button>
+      </form>
+    </section>
+
     <section class="panel" id="at-risk"><h2>At risk of leaving</h2>
       <p class="small muted">A student shows on Today and under Students → At risk with this many signs (or when flagged). Signs: missed classes, fee overdue, a class rated 2★ or less or "would recommend" 6 or less, 1–3 classes left with no renewal (or said "maybe"/"no" to continuing), paused too long.</p>
       <form id="rk-set" novalidate>
@@ -203,6 +212,7 @@ async function renderGeneral(page, { query }) {
   page.querySelector('#dt-reset')?.addEventListener('click', async () => {
     if (await confirmBox({ title: 'Reset practice data?', message: 'Everything done in the practice copy is removed and the original sample data comes back. The real data is not touched.', confirmLabel: 'Reset practice data', danger: true })) dtGo('/api/demo-time/reset', 'Practice data reset');
   });
+  onSubmit(page.querySelector('#cj-form'), async v => { const r = await api('PUT', '/api/settings/class-join', { open_minutes: Number(v.open_minutes) }); toast(`Join opens ${r.open_minutes} minutes before the class`); });
   onSubmit(page.querySelector('#rk-set'), async v => { await api('PUT', '/api/settings/at-risk', v); toast('At-risk settings saved'); });
   onSubmit(page.querySelector('#terms-form'), async v => { await api('PUT', '/api/settings/terms', v); toast('Terms saved'); });
   page.querySelector('#terms-default').addEventListener('click', () => { page.querySelector('#terms-t').value = terms.default; });

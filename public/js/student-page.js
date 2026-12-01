@@ -1,5 +1,6 @@
 // Parents' student page (no login): teacher, weekly slot, progress, class calendar, end date and terms.
 import { esc, MONTHS_LONG as MONTHS } from './shared.js';
+import { mountNextClass } from './next-class.js';
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const time12 = t => { const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 const dateText = d => { const [y, m, dd] = d.split('-').map(Number); return `${DAYS[new Date(Date.UTC(y, m - 1, dd)).getUTCDay()]} ${dd} ${MONTHS[m - 1].slice(0, 3)} ${y}`; };
@@ -24,7 +25,7 @@ function calendar(ym, classes) {
 }
 
 /** The student page for one course (by its share token). Used at /s/<token> and inside the family login. */
-export async function mountStudentPage(box, token, { setSub = () => {}, extraTop = '' } = {}) {
+export async function mountStudentPage(box, token, { setSub = () => {}, extraTop = '', nextCard = true } = {}) {
   let s;
   try {
     const r = await fetch(`/api/public/student/${encodeURIComponent(token)}`);
@@ -38,7 +39,6 @@ export async function mountStudentPage(box, token, { setSub = () => {}, extraTop
   const months = [...new Set(s.classes.map(c => c.at.slice(0, 7)))].sort();
   let ym = months.includes(todayIST().slice(0, 7)) ? todayIST().slice(0, 7) : (months.find(x => x >= todayIST().slice(0, 7)) || months.at(-1) || todayIST().slice(0, 7));
   const slot = s.slot_days ? `${s.slot_days.split(',').map(d => DAYS[d]).join(' · ')}` : '—';
-  const next = s.classes.find(c => c.kind === 'upcoming' && c.at.slice(0, 10) >= todayIST());
 
   // Course finished: congratulations, the KVS Bundles coupon, the WhatsApp community and the events question.
   const ac = s.after_course;
@@ -105,8 +105,8 @@ export async function mountStudentPage(box, token, { setSub = () => {}, extraTop
       </div>
       ${s.paused_from ? `<p class="sp-missed">Classes are <b>paused</b> from ${esc(dateText(s.paused_from))}. The new end date is shared when classes restart.</p>` : ''}
       ${s.terminated_on ? `<p class="sp-missed">This course ended on <b>${esc(dateText(s.terminated_on))}</b>.</p>` : ''}
-      ${next && !s.paused_from && !s.terminated_on ? `<p class="sp-next">Next class: <b>${esc(dateText(next.at.slice(0, 10)))}, ${esc(time12(next.at.slice(11, 16)))} IST${next.local ? ` (${esc(next.local)})` : ''}</b>${next.substitute ? ` · with ${esc(next.substitute)} (substitute)` : ''}</p>` : ''}
-      ${s.meet_link && !s.terminated_on ? `<a class="sp-join" id="sp-join" href="${esc(s.meet_link)}" target="_blank" rel="noopener">Join class on Google Meet</a><p class="small muted">Same link every class. Join a few minutes early.</p>` : ''}
+      ${nextCard ? '<div id="sp-nc"></div>' : ''}
+      ${!nextCard && s.meet_link && !s.terminated_on ? '<p class="small muted">The Join button is on the next class card above. Same Google Meet link every class.</p>' : ''}
       ${(() => { const m = s.classes.filter(c => c.moved && c.at.slice(0, 10) >= todayIST()); return m.length ? `<p class="small">${m.map(c => `${esc(dateText(c.at.slice(0, 10)))}: ${c.moved === 'holiday' ? 'holiday, class moved to the end of the course' : c.moved === 'leave' ? 'teacher on leave, class moved to the end of the course' : 'holiday, no class'}`).join('<br>')}</p>` : ''; })()}
       ${s.missed ? `<p class="sp-missed">Missed classes so far: <b>${s.missed}</b></p>` : ''}
       ${(s.payments || []).length ? `<section class="sp-fees"><h2>Fees</h2>${s.payments.map(p => `<div class="sp-fee"><span><b>${esc(p.stage === 'Extra' ? 'Extra class' : p.stage)} ₹${Number(p.amount).toLocaleString('en-IN')}</b>
@@ -121,10 +121,8 @@ export async function mountStudentPage(box, token, { setSub = () => {}, extraTop
       <ol class="sp-terms">${s.terms.map(t => `<li>${esc(t)}</li>`).join('')}</ol>
       <p class="fb-foot">Times are India time (IST)${s.slot_local ? ', with your local time in brackets' : ''}. Questions? Reply on WhatsApp.</p>`;
     wireDone();
-    // The teacher sees that the family joined (and when). The Meet link opens either way.
-    box.querySelector('#sp-join')?.addEventListener('click', () => {
-      fetch(`/api/public/student/${encodeURIComponent(token)}/join`, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'nm-app' }, body: '{}' }).catch(() => {});
-    });
+    // Countdown and Join (opens a few minutes before the class; the teacher sees the tap).
+    const nc = box.querySelector('#sp-nc'); if (nc) mountNextClass(nc, token);
     box.querySelector('#prev').addEventListener('click', () => { ym = addMonth(ym, -1); draw(); });
     box.querySelector('#next').addEventListener('click', () => { ym = addMonth(ym, 1); draw(); });
     box.querySelectorAll('[data-pay]').forEach(b => b.addEventListener('click', async () => {

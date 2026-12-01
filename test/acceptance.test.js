@@ -11,3 +11,4 @@ require('./acceptance/06-recent');
 require('./acceptance/07-feature-use');
 require('./acceptance/08-today-filters');
 require('./acceptance/09-sso');
+require('./acceptance/10-class-day');

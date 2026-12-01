@@ -2,7 +2,8 @@
 // AD-02: a public page for the parent (no login) — teacher, weekly slot, class calendar, end date and terms.
 const crypto = require('crypto');
 const { audit } = require('../audit');
-const { notFound, str, idParam, bool, today } = require('../util');
+const { notFound, str, idParam, bool, today, int, baseUrl } = require('../util');
+const CD = require('../class-day');
 const tz = require('../tz');
 
 const DEFAULT_TERMS = [
@@ -44,7 +45,16 @@ module.exports = (app, { db , access }) => {
       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now_iso()`, [terms, req.user.id]);
     res.json({ terms: await termsText(db) });
   });
+  // Settings → General → Classes: when the family's Join button opens.
+  app.get('/api/settings/class-join', admin, async (_req, res) => res.json(await CD.joinSettings(db)));
+  app.put('/api/settings/class-join', admin, async (req, res) => {
+    const open = int(req.body.open_minutes, { name: 'Minutes before the class', min: 1, max: 30, required: true });
+    await db.run(`INSERT INTO app_settings (key, value, updated_by) VALUES (?, ?, ?)
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now_iso()`, [CD.JOIN_KEY, JSON.stringify({ open_minutes: open }), req.user.id]);
+    res.json(await CD.joinSettings(db));
+  });
 };
+
 
 /** Public routes (no login): registered before the login check. */
 module.exports.publicRoutes = (app, { db }) => {
@@ -93,6 +103,22 @@ module.exports.publicRoutes = (app, { db }) => {
       terms: (await termsText(db)).split('\n').map(x => x.trim()).filter(Boolean),
       after_course: await afterCourse(e),
     });
+  });
+
+  // The next class (or the one running now): countdown and Join on the family home and the student page.
+  app.get('/api/public/student/:token/next', async (req, res) => {
+    const e = await load(req.params.token);
+    if (!e) throw notFound('Student page');
+    res.set('Cache-Control', 'no-store');
+    if (['Paused', 'Terminated', 'Completed'].includes(e.status)) return res.json({ now: Date.now(), next: null, status: e.status });
+    res.json({ ...(await CD.nextClass(db, e)), status: e.status });
+  });
+  // Every class as a calendar the family adds to their phone (it refreshes, so moved classes move there too).
+  app.get('/api/public/student/:token/calendar.ics', async (req, res) => {
+    const e = await load(req.params.token);
+    if (!e) throw notFound('Student page');
+    res.set({ 'Content-Type': 'text/calendar; charset=utf-8', 'Content-Disposition': 'inline; filename="malayalam-classes.ics"', 'Cache-Control': 'no-store' });
+    res.send(await CD.calendar(db, e, `${baseUrl(req)}/s/${e.share_token}`));
   });
 
   app.get('/api/public/student/:token/teacher-photo', async (req, res) => {

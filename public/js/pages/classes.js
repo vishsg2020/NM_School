@@ -352,8 +352,10 @@ function offerFeedback(c) {
     title: 'Class completed',
     body: `<p><strong>${esc(c.student_name)}</strong> · ${esc(fmtDT(c.scheduled_at))}</p>
       <p>${c.remaining_classes} class${c.remaining_classes === 1 ? '' : 'es'} remaining in the package.</p>
-      <div class="fb-box"><p>Send the parent a quick rating link (no login, about 10 seconds). Copy the message and paste it into WhatsApp.</p>
-      <button class="btn primary" type="button" id="fb-copy">Copy feedback message</button></div>
+      ${c.family_registered ? `<div class="fb-box"><p>The family uses their family home, so they'll be asked to rate this class there. No need to send anything.</p>
+      <button class="btn small" type="button" id="fb-copy">Copy a rating message anyway</button></div>`
+    : `<div class="fb-box"><p>Send the parent a quick rating link (no login, about 10 seconds). Copy the message and paste it into WhatsApp.</p>
+      <button class="btn primary" type="button" id="fb-copy">Copy feedback message</button></div>`}
       ${c.remaining_classes === 0 ? '<p class="notice info">This was the last class. You can now send the course feedback link and write the end-of-course report on the student profile.</p>' : ''}`,
     foot: '<button class="btn" type="button" data-close>Done</button>',
     onMount: d => d.querySelector('#fb-copy').addEventListener('click', async ev => {
