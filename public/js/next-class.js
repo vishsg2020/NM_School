@@ -57,8 +57,12 @@ export function mountNextClass(el, token, { calendar = true } = {}) {
       <div class="nc-top">${st === 'running' ? `Class running · started ${esc(ist(n.start_ms))}` : 'Next class'} · with ${who}</div>
       <div class="nc-clock" role="timer" aria-live="off">${c.d ? `<span>${c.d}<small>${c.d === 1 ? 'day' : 'days'}</small></span>` : ''}<span>${c.h}<small>hours</small></span><span>${c.m}<small>min</small></span><span>${c.s}<small>sec</small></span></div>
       <div class="nc-when"><b>${esc(istDay(n.start_ms, now()))}, ${esc(ist(n.start_ms))} IST</b>${n.local ? ` · ${esc(n.local)}` : ''} · ${n.minutes} min</div>
+      ${n.late_minutes && !n.teacher_started ? `<p class="nc-late">${esc(n.substitute || n.teacher)} is running about ${n.late_minutes} minutes late. The class starts a little later; please keep this page open.</p>` : ''}
+      ${st === 'running' && n.teacher_started && !joined ? `<p class="nc-note">${esc(n.substitute || n.teacher)} has started the class.</p>` : ''}
       ${joinBtn}
-      ${joined ? `<p class="nc-note">You tapped Join at ${esc(joined)}. Your teacher can see it.</p>`
+      ${joined && n.join_confirmed === 'yes' ? `<p class="nc-ok">✓ ${esc(n.substitute || n.teacher)} confirmed you joined.</p>`
+        : joined && n.join_confirmed === 'no' ? `<p class="nc-late">${esc(n.substitute || n.teacher)} can't see you in the class yet. Please check you are in the Google Meet.</p>`
+        : joined ? `<p class="nc-note">You tapped Join at ${esc(joined)}. Waiting for ${esc(n.substitute || n.teacher)} to see you in the class…</p>`
         : canJoin ? '' : `<p class="nc-note">Join opens ${data.open_minutes} minutes before the class.</p>`}
       ${calendar ? `<p class="nc-cal"><a href="${esc(webcal)}">📅 Add all classes to my calendar</a> · <a href="https://calendar.google.com/calendar/render?cid=${encodeURIComponent(webcal)}" target="_blank" rel="noopener">Google Calendar</a></p>` : ''}
     </div>`;

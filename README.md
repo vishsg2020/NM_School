@@ -450,6 +450,24 @@ times, so imported Call Later leads show as due now.
 
 ---
 
+## Class day: links, Join, Start class and the setup check
+
+- **Links for this family** (student page, Manager): the family login first (send link, sign out on all phones,
+  history), then the student page, the monitor page, the class rating, Pay now and leave choices, and **Copy all in
+  one message**.
+- **Next class card** (family home and student page): live countdown, IST and the family's own time, and **Join**,
+  which opens a few minutes before the class (Settings → General → Classes, default 5) and stays open until the class
+  ends. The Meet link is only sent once Join is open. Tapping Join records the time. **Add all classes to my
+  calendar** gives an `.ics` link that refreshes. The family home installs like an app (`family.webmanifest`).
+- **Teachers, on Today → Your classes now**: **Start class** (from 10 minutes before) opens the course's Google Meet.
+  The first Start of the day asks for the **setup check** (camera, microphone, sound, internet, light, battery,
+  browser; nothing is recorded, only results are saved) or a reason to skip it. When the family taps Join, the teacher
+  is asked "Are they in the Meet?"; the answer fills in Update class and shows on the family home. **I'm running late**
+  (5/10/15 minutes) shows a banner to the family. Not joined 5 minutes after the start: WhatsApp or call the family.
+  The screen checks every 15 seconds around a class.
+- **Manager**: Today shows "Class not started" (5 minutes after the time) and setup checks skipped or failed today;
+  the Teachers page has a Setup check column.
+
 ## Single sign-in with NM Office
 
 People sign in once, in NM Office; the Online school accepts NM Office's one-time pass and then follows the NM Office

@@ -194,6 +194,8 @@ export async function activityForm(id, after) {
   // CA-02: the list only says what happened. A class stays Scheduled until one is chosen; old "Rescheduled" rows are read-only.
   const legacy = c.status === 'Rescheduled';
   const statusOpts = lockedStatus ? ['Completed'] : OUTCOMES;
+  // From Start class: "Did the family join?" Yes → Completed; Not in the class → Student absent (the teacher can change it).
+  const suggested = c.join_confirmed === 'yes' ? 'Completed' : c.join_confirmed === 'no' ? 'Student Absent' : '';
   drawer({
     title: `${c.class_code} · ${c.student_name}`,
     body: html`<form id="act-form" novalidate>
@@ -209,7 +211,8 @@ export async function activityForm(id, after) {
       <div class="grid2">
         <div class="field"><label for="a-st">What happened?</label>${raw(legacy
           ? `<input id="a-st" value="Rescheduled" disabled><input type="hidden" name="status" value="">`
-          : `<select id="a-st" name="status" ${lockedStatus ? 'disabled' : ''}>${options(statusOpts, c.status === 'Scheduled' ? '' : c.status, c.status === 'Scheduled' ? 'Choose… (not held yet)' : undefined)}</select>`)}
+          : `<select id="a-st" name="status" ${lockedStatus ? 'disabled' : ''}>${options(statusOpts, c.status === 'Scheduled' ? suggested : c.status, c.status === 'Scheduled' ? 'Choose… (not held yet)' : undefined)}</select>`)}
+          ${raw(c.status === 'Scheduled' && suggested ? '<div class="hint">Filled in from your answer to “Did the family join?”. Change it if needed.</div>' : '')}
           ${raw(lockedStatus ? '<div class="hint">Completed classes can only be changed by the Manager.</div>'
             : legacy ? '<div class="hint">An older record. Classes are now moved with Change date / time.</div>'
               : c.status === 'Scheduled' ? '<div class="hint">Leave on Choose… to save notes before the class; it stays Scheduled.</div>' : '')}</div>

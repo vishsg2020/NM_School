@@ -105,7 +105,10 @@ module.exports = (app, { db , access }) => {
         (SELECT COUNT(*) FROM enrollments e WHERE e.teacher_id = t.id AND e.status = 'Active') AS active_enrollments,
         (SELECT COUNT(DISTINCT c.scheduled_at) FROM classes c WHERE c.teacher_id = t.id
             AND substr(c.scheduled_at,1,7) = ? AND c.status NOT IN ('Cancelled','Rescheduled')) AS sessions_this_month,
-        (SELECT email FROM users u WHERE u.teacher_id = t.id) AS login_email
+        (SELECT email FROM users u WHERE u.teacher_id = t.id) AS login_email,
+        (SELECT sc.day FROM setup_checks sc WHERE sc.teacher_id = t.id ORDER BY sc.id DESC LIMIT 1) AS setup_day,
+        (SELECT sc.result FROM setup_checks sc WHERE sc.teacher_id = t.id ORDER BY sc.id DESC LIMIT 1) AS setup_result,
+        (SELECT sc.reason FROM setup_checks sc WHERE sc.teacher_id = t.id ORDER BY sc.id DESC LIMIT 1) AS setup_reason
       FROM teachers t ORDER BY t.active DESC, t.name`, [month]);
     const hours = await db.all('SELECT teacher_id, weekday, start_time, end_time FROM teacher_hours ORDER BY weekday, start_time');
     const slots = await db.all('SELECT teacher_id, weekday, start_time, end_time, format FROM teacher_slots ORDER BY weekday, start_time');

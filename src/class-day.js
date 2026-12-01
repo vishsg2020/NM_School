@@ -21,7 +21,8 @@ async function nextClass(db, e) {
   const now = nowMs();
   const { open_minutes: openMin } = await joinSettings(db);
   // Look a little back so a running class (up to 4 hours long) is found too.
-  const rows = await db.all(`SELECT cl.id, cl.scheduled_at, cl.duration_min, cl.status, cl.family_joined_at, t.name AS teacher
+  const rows = await db.all(`SELECT cl.id, cl.scheduled_at, cl.duration_min, cl.status, cl.family_joined_at, cl.join_confirmed, cl.teacher_started_at,
+      cl.late_minutes, t.name AS teacher
     FROM classes cl JOIN teachers t ON t.id = cl.teacher_id
     WHERE cl.enrollment_id = ? AND cl.status IN ('Scheduled', 'Completed') AND cl.scheduled_at >= ?
     ORDER BY cl.scheduled_at LIMIT 6`, [e.id, istOf(now - 4 * 3600e3)]);
@@ -37,6 +38,8 @@ async function nextClass(db, e) {
       teacher: c.teacher, substitute: c.teacher !== e.teacher_name ? c.teacher : null,
       local: tz.familyLabel(c.scheduled_at, e.family_tz) || null,
       joined_at: c.family_joined_at || null,
+      // The teacher's side: started the class, saw the family in the Meet (yes / not yet), running late.
+      teacher_started: !!c.teacher_started_at, join_confirmed: c.join_confirmed || null, late_minutes: c.late_minutes || null,
       // The Meet link only once Join is open, so the button is the way in.
       meet_link: isOpen ? e.meet_link || null : null,
     },

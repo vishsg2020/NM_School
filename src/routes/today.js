@@ -5,14 +5,14 @@
 //   upcoming – the next day (get ready)
 // Each section only shows when the person's role can see that area (Settings → Roles & access), and Sales / Teachers
 // see only their own records. Nothing is stored: every item is worked out from the records each time.
-const { bad, isValidDate, today, nowParts, addDays, daysBetween, MONTHS } = require('../util');
+const { bad, isValidDate, today, nowParts, addDays, addMinutes, daysBetween, MONTHS } = require('../util');
 const { nowMs } = require('../onboarding');
 const RISK = require('../at-risk');
 
 const PAUSED_DAYS = 7;
 /** Filter groups on the Today page, in the order the chips show. */
 const GROUPS = [['classes', 'Classes'], ['setup', 'Admissions & setup'], ['calls', 'Calls'], ['demos', 'Demos'], ['fees', 'Fees'], ['students', 'Students to check'], ['leave', 'Leave']];
-const GROUP_OF = { class: 'classes', call: 'calls', demo: 'demos', fee: 'fees', course: 'students', paused: 'students', risk: 'students' };
+const GROUP_OF = { class: 'classes', live: 'classes', call: 'calls', demo: 'demos', fee: 'fees', course: 'students', paused: 'students', risk: 'students' };
 const groupOf = i => GROUP_OF[i.kind] || (i.action && i.action.type === 'leave' ? 'leave' : 'setup');
 /** Now in IST 'YYYY-MM-DDTHH:MM' (tests pin it with NOW_OVERRIDE, or the day with TODAY_OVERRIDE). */
 function nowIst() {
@@ -199,6 +199,31 @@ module.exports = (app, { db, access }) => {
       for (const r of rows) add(r.first_at.slice(0, 10) <= next ? 'today' : 'upcoming', { kind: 'other', label: 'Leave: no answer yet', at: r.first_at,
         title: `${r.n} famil${r.n === 1 ? 'y hasn\'t' : 'ies haven\'t'} answered`, sub: `${r.teacher_name} off ${dd(r.date_from)}${r.date_to !== r.date_from ? ' – ' + dd(r.date_to) : ''}`,
         action: { type: 'leave', id: r.id } });
+    }
+
+    // Class day (Manager): a class the teacher hasn't started 5 minutes after its time, and setup checks skipped or failed today.
+    if (mgr && can('classes') && day === t) {
+      const NO_START = 5;
+      const late = await db.all(`SELECT MIN(cl.id) AS id, cl.scheduled_at, MAX(cl.duration_min) AS duration_min, t.name AS teacher_name,
+          string_agg(c.student_name, ', ' ORDER BY c.student_name) AS names
+        FROM classes cl JOIN teachers t ON t.id = cl.teacher_id JOIN enrollments e ON e.id = cl.enrollment_id
+        JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id
+        WHERE cl.status = 'Scheduled' AND cl.teacher_started_at IS NULL AND cl.scheduled_at >= @from AND cl.scheduled_at <= @cut
+        GROUP BY cl.teacher_id, t.name, cl.scheduled_at`, { from: `${t}T00:00`, cut: addMinutes(now, -NO_START) });
+      for (const r of late) {
+        if (addMinutes(r.scheduled_at.slice(0, 16), r.duration_min) <= now) continue; // over: "Class to update" takes it from here
+        add('today', { kind: 'live', label: 'Class not started', at: r.scheduled_at, title: `${r.teacher_name} hasn't started the class`,
+          sub: `${r.names} · ${NO_START}+ minutes after the time`, action: { type: 'class', id: r.id, label: 'Open' } });
+      }
+      const checks = await db.all(`SELECT DISTINCT ON (sc.teacher_id) sc.teacher_id, sc.result, sc.reason, sc.details, sc.checked_at, t.name AS teacher_name
+        FROM setup_checks sc JOIN teachers t ON t.id = sc.teacher_id WHERE sc.day = ? ORDER BY sc.teacher_id, sc.id DESC`, [t]);
+      for (const c of checks.filter(x => x.result === 'skipped' || x.result === 'fail')) {
+        let d = {}; try { d = JSON.parse(c.details || '{}'); } catch { d = {}; }
+        const why = c.result === 'skipped' ? `Reason: ${c.reason || '—'}`
+          : ['camera', 'mic', 'speaker'].filter(k => d[k] && d[k] !== 'ok').map(k => ({ camera: 'camera', mic: 'microphone', speaker: 'sound' }[k])).concat(Number(d.mbps) < 1 ? ['internet'] : []).join(', ') || 'see the teacher';
+        add('today', { kind: 'live', label: c.result === 'skipped' ? 'Setup check skipped' : 'Setup check failed', at: `${t}T${new Date(Date.parse(c.checked_at) + 330 * 60000).toISOString().slice(11, 16)}`,
+          title: c.teacher_name, sub: c.result === 'skipped' ? why : `Problem with: ${why}`, action: { type: 'teachers', id: c.teacher_id, label: 'Teachers' } });
+      }
     }
 
     // Groups this person can have cards in (the same checks as the sections above), for the filter chips.

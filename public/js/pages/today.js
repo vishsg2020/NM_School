@@ -1,11 +1,12 @@
 // Today (menu, under Dashboard): what needs doing for a day, in three columns: Overdue · do first, Today, Coming up · get ready.
 // Each card has its kind (coloured edge) and one button. The day can be moved with ‹ › or picked.
-import { get, esc, html, raw, fmtTime, todayLocal, addDays, go, toast, drawer, api, onSubmit } from '../core.js';
+import { get, esc, html, raw, fmtTime, todayLocal, addDays, go, toast, drawer, api, onSubmit, state } from '../core.js';
 import { familyAfter } from '../tz.js';
 import { activityForm } from './classes.js';
+import { mountLive } from './live.js';
 import { paymentForm, sendReminder } from './admissions.js';
 
-const KIND = { class: 'cl', fee: 'fe', demo: 'de', call: 'ca', course: 'co', paused: 'pa', risk: 'rk', other: 'ot' };
+const KIND = { class: 'cl', live: 'cl', fee: 'fe', demo: 'de', call: 'ca', course: 'co', paused: 'pa', risk: 'rk', other: 'ot' };
 const COLS = [['overdue', 'Overdue', 'do first'], ['today', 'Today', ''], ['upcoming', 'Coming up', 'get ready']];
 // Filter chips: each group's colour dot matches its cards' edge.
 const DOT = { classes: 'cl', setup: 'ot', calls: 'ca', demos: 'de', fees: 'fe', students: 'rk', leave: 'pa' };
@@ -25,10 +26,10 @@ function whenText(x, day) {
 }
 function button(x) {
   const a = x.action;
-  if (a.type === 'class') return `<button class="btn small primary" type="button" data-class="${a.id}">Update class</button>`;
+  if (a.type === 'class') return `<button class="btn small primary" type="button" data-class="${a.id}">${esc(a.label || 'Update class')}</button>`;
   if (a.type === 'risk') return `<div class="row tc-btns"><a class="btn small" href="#/student/${a.id}">Open</a><button class="btn small primary" type="button" data-called="${a.id}">Called the family</button></div>`;
   if (a.type === 'fee') return `<div class="row tc-btns"><button class="btn small" type="button" data-remind="${a.id}">Remind</button><button class="btn small primary" type="button" data-paid="${a.id}">Mark paid</button></div>`;
-  const href = { candidate: `#/candidate/${a.id}`, lead: `#/lead/${a.id}`, student: `#/student/${a.id}`, leave: `#/leave?case=${a.id}` }[a.type];
+  const href = { candidate: `#/candidate/${a.id}`, lead: `#/lead/${a.id}`, student: `#/student/${a.id}`, leave: `#/leave?case=${a.id}`, teachers: '#/teachers' }[a.type];
   const label = a.label || (a.type === 'lead' ? 'Log call' : 'Open');
   const primary = a.primary || a.type === 'lead';
   return `<a class="btn small ${primary ? 'primary' : ''}" href="${href}">${esc(label)}</a>`;
@@ -60,6 +61,7 @@ export async function render(page, { query }) {
   const chip = (key, label, n, dot) => `<button type="button" class="tchip${key === f ? ' on' : ''}${n ? '' : ' zero'}" data-f="${key}" aria-pressed="${key === f}">${dot ? `<i class="k-${dot}"></i>` : ''}${esc(label)} <b>${n}</b></button>`;
   page.innerHTML = html`<div class="page-head"><div><h1>Today</h1>
       <div class="sub">What needs doing, worked out from the records. ${isToday ? '' : 'You are looking at another day.'}</div></div></div>
+    ${raw(isToday && state.me && state.me.teacher_id ? '<div id="live" hidden></div>' : '')}
     <div class="daybar" role="group" aria-label="Day">
       <button class="btn" type="button" id="d-prev" aria-label="Previous day">‹</button>
       <span class="dayname">${LONG(day)}</span>
@@ -76,6 +78,7 @@ export async function render(page, { query }) {
         ${list.length ? list.map(x => card(x, day)).join('') : `<p class="tc-empty">${none}</p>`}</section>`;
     }).join(''))}</div>`;
   const reload = () => { render(page, { query }); window.dispatchEvent(new Event('nm:changed')); };
+  const live = page.querySelector('#live'); if (live) mountLive(live, { onChange: () => window.dispatchEvent(new Event('nm:changed')) });
   page.querySelector('#d-prev').addEventListener('click', () => goDay(addDays(day, -1)));
   page.querySelector('#d-next').addEventListener('click', () => goDay(addDays(day, 1)));
   page.querySelector('#d-today')?.addEventListener('click', () => goDay(t));

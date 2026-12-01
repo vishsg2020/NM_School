@@ -17,6 +17,7 @@ import * as leave from './pages/leave.js';
 import { openNotifications, refreshBell } from './pages/notifications.js';
 import * as usagePage from './pages/usage.js';
 import * as journeyPage from './pages/journey.js';
+import * as setupCheckPage from './pages/setup-check.js';
 import { createTracker } from './usage.js';
 
 // Feature use (Reports → Feature use): counted by role, never by person. Form ids here are the timed tasks.
@@ -51,7 +52,7 @@ const NAV = [
 ];
 // Area of each page, for view-only mode (pages a role may only view hide their change buttons).
 const PAGE_AREA = { dashboard: 'dashboard', today: 'dashboard', pretests: 'pretests', candidate: 'pretests', calls: 'calls', lead: 'calls', slots: 'slots', share: 'share', leave: 'leave', admissions: 'admissions',
-  payments: 'payments', students: 'students', student: 'students', calendar: 'classes', classes: 'classes', teachers: 'teachers', pay: 'teachers', reports: 'reports', usage: 'reports', journey: 'dashboard' };
+  payments: 'payments', students: 'students', student: 'students', calendar: 'classes', classes: 'classes', teachers: 'teachers', pay: 'teachers', reports: 'reports', usage: 'reports', journey: 'dashboard', 'setup-check': 'classes' };
 const READ_ONLY_PAGES = new Set(['dashboard', 'reports']); // nothing to change there anyway
 const showItem = i => (i.admin ? isAdmin() : canView(i.area));
 
@@ -79,6 +80,7 @@ const ROUTES = {
   account: users.renderAccount,
   usage: usagePage.render,
   journey: journeyPage.render,
+  'setup-check': setupCheckPage.render,
 };
 
 // Single sign-in with NM Office (on when the server has NM_OFFICE_URL and NM_OFFICE_SSO_KEY). Not signed in → NM Office,
@@ -202,7 +204,7 @@ async function route() {
   const name = parts[0] || 'dashboard';
   const page = document.getElementById('page');
   document.querySelectorAll('[data-nav]').forEach(a => a.toggleAttribute('aria-current', false));
-  const navName = { candidate: 'pretests', student: 'students', journey: 'dashboard', usage: 'reports' }[name] || name;
+  const navName = { candidate: 'pretests', student: 'students', journey: 'dashboard', usage: 'reports', 'setup-check': 'today' }[name] || name;
   document.querySelector(`[data-nav="${navName}"]`)?.setAttribute('aria-current', 'page');
   const fn = ROUTES[name];
   const seq = ++renderSeq;

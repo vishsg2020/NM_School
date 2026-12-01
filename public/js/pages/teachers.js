@@ -1,6 +1,17 @@
 import { api, get, esc, html, raw, pill, table, drawer, onSubmit, options, toast, fmtTime, WEEKDAYS, confirmBox, ApiError, canEdit } from '../core.js';
 import { shrinkImage, guessType, toBase64 } from '../files.js';
 
+// The teacher's last setup check (camera, microphone, sound, internet, light): once a day, before the first Start class.
+const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+function setupCell(t) {
+  if (!t.setup_day) return '<span class="muted">Never</span>';
+  const days = Math.round((Date.parse(istToday()) - Date.parse(t.setup_day)) / 864e5);
+  const when = days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : `${days} days ago`;
+  const tone = { pass: 'green', tips: 'amber', fail: 'red', skipped: 'amber' }[t.setup_result];
+  const label = { pass: '✓ Ready', tips: 'Ready, with tips', fail: 'Problem', skipped: 'Skipped' }[t.setup_result];
+  return `${pill(label, tone).__raw}<span class="sub">${when}${t.setup_result === 'skipped' && t.setup_reason ? ` · ${esc(t.setup_reason)}` : ''}</span>`;
+}
+
 const LEVELS = ['Starter', 'Reader', 'Writer', 'Malayalam Master'];
 const summarize = list => {
   if (!list.length) return '<span class="muted">Not set</span>';
@@ -49,6 +60,7 @@ export async function render(page, { query = {} } = {}) {
     { label: 'Availability slots', cell: t => summarize(t.slots) },
     { label: 'This month', cell: t => `${t.sessions_this_month} sessions${t.monthly_capacity != null ? ` of ${t.monthly_capacity}` : ''}<span class="sub">${t.active_enrollments} active students</span>` },
     { label: 'Login', cell: t => (t.login_email ? esc(t.login_email) : '<span class="muted">No login</span>') },
+    { label: 'Setup check', cell: setupCell },
     { label: 'Status', cell: t => pill(t.active ? 'Active' : 'Inactive').__raw },
     { label: 'Actions', cls: 'cell-actions', cell: t => `<button class="btn small" type="button" data-edit="${t.id}">Edit</button>${t.active && canEdit('leave') ? ` <a class="btn small" href="#/leave?add=${t.id}">Add leave</a>` : ''}` },
   ], rows, { empty: 'No teachers yet', emptyHint: ' Add teachers before assigning pre-tests or classes.' });
