@@ -371,6 +371,7 @@ module.exports = (app, { db, access }) => {
         await saveOptions(tx, r.id, ropts);
         await audit(tx, req.user, 'enrollment', r.id, 'renewed', null, { ...e, ...ropts, renewal_of: prev.id, advance: adv, final: fin });
         await audit(tx, req.user, 'enrollment', prev.id, 'renewal_added', null, { renewal_id: r.id, course: e.course });
+        await require('../awards').renewalAward(tx, r.id, prev.teacher_id, req.user); // when switched on in Settings → Targets & awards
         return r.id;
       });
     } catch (err) {

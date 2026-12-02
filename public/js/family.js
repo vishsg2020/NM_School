@@ -172,6 +172,7 @@ function homeScreenTip() {
 // Fees: one coloured card under the next class — amber when due within a week, red when overdue. Gone once paid.
 const FEE_SOON = 7;
 function feeCard(el, s, token) {
+  if (!el) return; // the family moved to another tab while it loaded
   const open = (s.payments || []).filter(p => p.status === 'Pending' || p.status === 'Overdue');
   const days = d => Math.round((Date.parse(d + 'T00:00:00Z') - Date.parse(s.today + 'T00:00:00Z')) / 864e5);
   const late = open.filter(p => p.status === 'Overdue' || days(p.date) < 0);
@@ -291,6 +292,51 @@ function wireOffers(root, o) {
   }));
 }
 
+// Feedback tab: thank the teacher (appreciation badges, no money) and rate the team (salesperson, Project Manager).
+async function teamCards(el, kid) {
+  const box = el.querySelector('#fam-team'); if (!box) return;
+  let t;
+  try { t = await call('GET', `/api/family/students/${kid.id}/team`); } catch { return; }
+  const parts = [];
+  if (t.teacher) parts.push(t.teacher.sent
+    ? `<section class="fam-oc"><span class="fam-k">Thank your teacher</span><b>You thanked ${esc(t.teacher.full_name)} this month ✓</b><div class="small muted">She sees it on her page. Thank you!</div></section>`
+    : `<section class="fam-oc" id="fam-badge"><span class="fam-k">Thank your teacher</span><h3>Give ${esc(t.teacher.full_name)} a spot award</h3>
+      <div class="small muted">Pick what made the classes special. ${esc(t.teacher.full_name)} sees it on her page.</div>
+      <div class="fam-badges" role="group" aria-label="What made the classes special">${t.badges.map(([k, l]) => `<button type="button" class="fam-chip" data-badge="${k}" aria-pressed="false">${esc(l)}</button>`).join('')}</div>
+      <textarea rows="2" maxlength="300" placeholder="A thank-you note (optional)" aria-label="A thank-you note (optional)"></textarea>
+      <button class="btn primary" type="button" id="badge-send">Send the award</button><p class="fb-err" id="badge-err"></p></section>`);
+  const who = [['sales', t.sales, 'Helped you join'], ['pm', t.pm, 'Project Manager · looks after your classes']].filter(x => x[1]);
+  if (who.length) parts.push(`<section class="fam-oc" id="fam-rt"><span class="fam-k">Rate our team</span>
+    ${who.map(([role, p, sub]) => `<div class="fam-who"><span class="fam-av" aria-hidden="true">${esc(p.name.slice(0, 1))}</span><div><b>${esc(p.name)}</b><div class="small muted">${esc(sub)}</div>
+      <div class="fam-stars" role="radiogroup" aria-label="Stars for ${esc(p.name)}" data-role="${role}" data-val="${p.stars || 0}">${[1, 2, 3, 4, 5].map(n => `<button type="button" role="radio" aria-checked="${n === p.stars}" aria-label="${n} of 5" data-n="${n}" class="${n <= (p.stars || 0) ? 'on' : ''}">★</button>`).join('')}</div>
+      <input type="text" maxlength="500" placeholder="A comment (optional)" aria-label="Comment for ${esc(p.name)}" data-c="${role}" value="${esc(p.comment || '')}"></div></div>`).join('')}
+    <button class="btn primary" type="button" id="rt-send">${who.some(x => x[1].stars) ? 'Update ratings' : 'Send ratings'}</button><p class="fb-err" id="rt-err"></p></section>`);
+  box.innerHTML = parts.join('');
+  const bd = box.querySelector('#fam-badge');
+  bd?.querySelectorAll('[data-badge]').forEach(b => b.addEventListener('click', () => { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', String(on)); b.classList.toggle('on', on); }));
+  bd?.querySelector('#badge-send').addEventListener('click', async ev => {
+    const badges = [...bd.querySelectorAll('[data-badge][aria-pressed=true]')].map(b => b.dataset.badge);
+    if (!badges.length) { bd.querySelector('#badge-err').textContent = 'Pick at least one.'; return; }
+    ev.target.disabled = true;
+    try {
+      await call('POST', `/api/family/students/${kid.id}/badge`, { badges, note: bd.querySelector('textarea').value });
+      bd.innerHTML = `<span class="fam-k">Thank your teacher</span><b>Sent! ${esc(t.teacher.full_name)} will see it on her page 🏆</b>`;
+    } catch (e) { bd.querySelector('#badge-err').textContent = e.message; ev.target.disabled = false; }
+  });
+  const rt = box.querySelector('#fam-rt');
+  rt?.querySelectorAll('.fam-stars').forEach(g => g.querySelectorAll('[data-n]').forEach(b => b.addEventListener('click', () => {
+    const n = Number(b.dataset.n); g.dataset.val = n;
+    g.querySelectorAll('[data-n]').forEach(x => { x.classList.toggle('on', Number(x.dataset.n) <= n); x.setAttribute('aria-checked', String(Number(x.dataset.n) === n)); });
+  })));
+  rt?.querySelector('#rt-send').addEventListener('click', async ev => {
+    const ratings = [...rt.querySelectorAll('.fam-stars')].filter(g => Number(g.dataset.val)).map(g => ({ role: g.dataset.role, stars: Number(g.dataset.val), comment: rt.querySelector(`[data-c=${g.dataset.role}]`).value }));
+    if (!ratings.length) { rt.querySelector('#rt-err').textContent = 'Tap the stars first.'; return; }
+    ev.target.disabled = true;
+    try { await call('POST', `/api/family/students/${kid.id}/team-rating`, { ratings }); rt.querySelector('#rt-err').textContent = ''; ev.target.textContent = 'Thank you! ✓'; }
+    catch (e) { rt.querySelector('#rt-err').textContent = e.message; ev.target.disabled = false; }
+  });
+}
+
 async function home(me, kidId) {
   outBtn.classList.remove('hidden');
   const kid = me.students.find(k => k.id === kidId) || me.students[0];
@@ -359,8 +405,9 @@ async function home(me, kidId) {
       if (offers && offers.offers.length) store.set('fam-offers-seen', String(Math.max(seenOffers(), ...offers.offers.map(o => o.id))));
       box.querySelector('[data-tab=offers] .fam-badge').innerHTML = '';
     } else if (t === 'feedback') {
-      el.innerHTML = `<h2 class="fam-h">Feedback</h2>${rateCard(kid)}${feedbackCards(kid, fb)}`;
+      el.innerHTML = `<h2 class="fam-h">Feedback</h2>${rateCard(kid)}${feedbackCards(kid, fb)}<div id="fam-team"></div>`;
       wireRate(el, kid);
+      if (kid.course) await teamCards(el, kid);
     } else {
       el.innerHTML = `<h2 class="fam-h">Me</h2>
         <section class="fam-me"><b>${esc(me.phone)}</b><div class="small muted">Your sign-in (WhatsApp number)</div></section>

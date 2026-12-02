@@ -22,3 +22,4 @@ require('./acceptance/17-calls-tools');
 require('./acceptance/18-class-any');
 require('./acceptance/19-family-app');
 require('./acceptance/20-offers');
+require('./acceptance/21-awards');

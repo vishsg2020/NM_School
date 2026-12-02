@@ -1257,3 +1257,19 @@ body.fam-has-bar{padding-bottom:calc(104px + env(safe-area-inset-bottom,0px))}
 .fam-me-row>span:nth-child(2){display:grid;gap:2px}
 .pa-tools{align-items:flex-end}.pa-tools .field{margin:0;min-width:220px;flex:1}
 .fam-feetab .sp-fees>h2{display:none}
+/* Awards: family thank-you and team ratings, Manage → Awards, the 🏆 card */
+.fam-badges{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.fam-chip{border:1.5px solid var(--line);border-radius:999px;padding:8px 12px;font:inherit;font-size:14px;background:var(--surface);color:inherit;cursor:pointer;min-height:40px}
+.fam-chip.on{border-color:var(--green);background:#EAF5E3;color:var(--green);font-weight:600}
+.fam-oc textarea,.fam-oc input[type=text]{width:100%;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:inherit;margin:4px 0}
+.fam-who{display:flex;gap:12px;align-items:flex-start;margin-top:10px}.fam-who>div{flex:1;min-width:0}
+.fam-av{flex:none;width:42px;height:42px;border-radius:50%;background:#EAF5E3;color:var(--green);display:grid;place-items:center;font-weight:700}
+.fam-stars{display:flex;gap:2px}.fam-stars button{background:none;border:0;padding:2px 3px;font-size:28px;line-height:1;color:#D5DBD7;cursor:pointer;min-width:36px;min-height:40px}
+.fam-stars button.on{color:#C58A12}
+.aw-tools{align-items:flex-end}.aw-tools .field{margin:0;min-width:180px}
+.aw-sum{display:flex;flex-wrap:wrap;gap:12px 32px;margin:14px 0 6px}.aw-sum>div{display:grid}.aw-sum b{font-size:24px}
+.aw-comments{list-style:none;padding:0;margin:0;display:grid;gap:10px}.aw-comments li{border-bottom:1px solid var(--line);padding-bottom:8px}
+.aw-card{display:flex;gap:14px;align-items:flex-start;background:linear-gradient(140deg,#FFF6E0,#FBEFD2);border:1px solid #E9CF8F;border-radius:14px;padding:14px 16px;margin:0 0 14px}
+.aw-trophy{font-size:30px;line-height:1}.aw-list{flex:1;min-width:0;display:grid;gap:8px}
+.aw-card .btn{flex:none}
+@media (max-width:600px){.aw-card{flex-wrap:wrap}.aw-card .btn{margin-left:44px}}

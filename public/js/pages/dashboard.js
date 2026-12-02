@@ -2,6 +2,7 @@ import { get, esc, inr, fmtDT, fmtDate, fmtTime, fmtMonth, pill, state, table, h
 import { columnChart, barList } from '../charts.js';
 import { callForm } from './calls.js';
 import { MONTHS } from '../shared.js';
+import { mountMyAwards } from './awards.js';
 
 const metric = (label, value, href, tone = '') =>
   `<a class="metric ${tone}" href="${href}"><span class="metric-label">${esc(label)}</span><span class="metric-value">${esc(value)}</span></a>`;
@@ -18,6 +19,12 @@ function pretestTable(rows, showTeacher = true) {
 }
 
 export async function render(page) {
+  await renderRole(page);
+  const h = page.querySelector('.page-head');
+  if (h) { const el = document.createElement('div'); el.id = 'my-awards'; h.after(el); mountMyAwards(el); }
+}
+
+async function renderRole(page) {
   const d = await get('/api/dashboard');
   const m = d.metrics;
   const today = d.today;

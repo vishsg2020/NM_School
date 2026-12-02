@@ -220,6 +220,8 @@ module.exports.publicRoutes = (app, { db }) => {
   require('./push').familyRoutes(app, db, fam);
   // Offers & events (src/routes/offers.js).
   require('./offers').familyRoutes(app, db, fam, kidsOf);
+  // Thank your teacher and Rate our team (src/routes/awards.js).
+  require('./awards').familyRoutes(app, db, fam, kidsOf);
 
   // Feature use from the family pages (counted as the role "Family", never per family).
   app.post('/api/family/usage', fam, async (req, res) => { res.json({ ok: true, n: await require('../feature-use').ingest(db, 'family', req.body) }); });

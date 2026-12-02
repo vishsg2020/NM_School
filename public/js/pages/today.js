@@ -4,6 +4,7 @@ import { get, esc, html, raw, fmtTime, todayLocal, addDays, go, toast, drawer, a
 import { familyAfter } from '../tz.js';
 import { mountLive } from './live.js';
 import { mountPushCard } from '../push.js';
+import { mountMyAwards } from './awards.js';
 import { paymentForm, sendReminder } from './admissions.js';
 
 const KIND = { class: 'cl', live: 'cl', fee: 'fe', demo: 'de', call: 'ca', course: 'co', paused: 'pa', risk: 'rk', other: 'ot' };
@@ -61,7 +62,7 @@ export async function render(page, { query }) {
   const chip = (key, label, n, dot) => `<button type="button" class="tchip${key === f ? ' on' : ''}${n ? '' : ' zero'}" data-f="${key}" aria-pressed="${key === f}">${dot ? `<i class="k-${dot}"></i>` : ''}${esc(label)} <b>${n}</b></button>`;
   page.innerHTML = html`<div class="page-head"><div><h1>Today</h1>
       <div class="sub">What needs doing, worked out from the records. ${isToday ? '' : 'You are looking at another day.'}</div></div></div>
-    <div id="push-card"></div>
+    <div id="push-card"></div><div id="my-awards"></div>
     ${raw(isToday && state.me && state.me.teacher_id ? '<div id="live" hidden></div>' : '')}
     <div class="daybar" role="group" aria-label="Day">
       <button class="btn" type="button" id="d-prev" aria-label="Previous day">‹</button>
@@ -79,6 +80,7 @@ export async function render(page, { query }) {
         ${list.length ? list.map(x => card(x, day)).join('') : `<p class="tc-empty">${none}</p>`}</section>`;
     }).join(''))}</div>`;
   const reload = () => { render(page, { query }); window.dispatchEvent(new Event('nm:changed')); };
+  mountMyAwards(page.querySelector('#my-awards'));
   mountPushCard(page.querySelector('#push-card'), { call: api, base: '/api/push', settings: '#/account',
     text: state.me && state.me.teacher_id ? 'Get a reminder 10 minutes before each class, and if a class still needs updating.' : 'Get urgent items on your phone, even when the app is closed.' });
   const live = page.querySelector('#live'); if (live) mountLive(live, { onChange: () => window.dispatchEvent(new Event('nm:changed')) });

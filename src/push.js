@@ -21,6 +21,7 @@ const KINDS = {
   class_not_started: { roles: ['admin', 'manager'], label: "A teacher hasn't started a class (5+ minutes)" },
   onboarding_urgent: { roles: ['admin', 'manager'], label: "Urgent: a new student's setup is late" },
   group_demo_due: { roles: ['sales'], label: 'Tell a family about the group demo' },
+  award: { roles: ['admin', 'manager', 'sales', 'teacher'], label: 'You got an award or a thank-you from a family' },
 };
 const SOON_MIN = 10;          // class_soon: this many minutes before
 const UPDATE_AFTER_MIN = 15;  // class_update: this many minutes after the class ends, if still not updated

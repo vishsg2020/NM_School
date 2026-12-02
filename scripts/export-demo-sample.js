@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const pg = require('pg');
 
-const SKIP = new Set(['sessions', 'login_failures', 'schema_migrations', 'families', 'family_codes', 'family_sessions', 'family_offer_interest']);
+const SKIP = new Set(['sessions', 'login_failures', 'schema_migrations', 'families', 'family_codes', 'family_sessions', 'family_offer_interest', 'awards', 'team_ratings']);
 const SECRET_SETTINGS = /^(google_|role_access$)/; // never in the sample; Roles & access always comes from the real data
 
 (async () => {

@@ -9,6 +9,7 @@ import { renderClassPage } from './pages/class-page.js';
 import { renderParents } from './pages/parents.js';
 import * as teachers from './pages/teachers.js';
 import * as reports from './pages/reports.js';
+import * as awardsPage from './pages/awards.js';
 import * as users from './pages/users.js';
 import * as settings from './pages/settings.js';
 import * as pay from './pages/pay.js';
@@ -52,12 +53,13 @@ const NAV = [
     { path: 'teachers', label: 'Teachers', area: 'teachers' },
     // Teacher pay is hidden from the menu (Dec 2026): pay will move to NM Office. The page still opens at #/pay.
     { path: 'reports', label: 'Reports', area: 'reports' },
+    { path: 'awards', label: 'Awards', area: 'teachers', manager: true },
     { path: 'settings', label: 'Settings', admin: true },
   ] },
 ];
 // Area of each page, for view-only mode (pages a role may only view hide their change buttons).
 const PAGE_AREA = { dashboard: 'dashboard', today: 'dashboard', pretests: 'pretests', candidate: 'pretests', calls: 'calls', lead: 'calls', slots: 'slots', share: 'share', leave: 'leave', admissions: 'admissions',
-  payments: 'payments', parents: 'students', students: 'students', student: 'students', calendar: 'classes', classes: 'classes', class: 'classes', 'past-classes': 'classes', teachers: 'teachers', pay: 'teachers', reports: 'reports', usage: 'reports', journey: 'dashboard', 'setup-check': 'classes' };
+  payments: 'payments', parents: 'students', students: 'students', student: 'students', calendar: 'classes', classes: 'classes', class: 'classes', 'past-classes': 'classes', teachers: 'teachers', pay: 'teachers', reports: 'reports', awards: 'teachers', usage: 'reports', journey: 'dashboard', 'setup-check': 'classes' };
 const READ_ONLY_PAGES = new Set(['dashboard', 'reports']); // nothing to change there anyway
 const showItem = i => (i.admin ? isAdmin() : i.manager ? can('manager') && canView(i.area) : canView(i.area));
 
@@ -76,6 +78,7 @@ const ROUTES = {
   class: async (view, { id }) => { const c = await get(`/api/classes/${encodeURIComponent(id)}`); return renderClassPage(view, { id: c.student_id, classId: c.id }); },
   teachers: teachers.render,
   reports: reports.render,
+  awards: awardsPage.render,
   users: (page) => { location.replace('#/settings?tab=users'); },
   settings: settings.render,
   pay: pay.render,

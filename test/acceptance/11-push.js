@@ -36,9 +36,9 @@ test('Push notifications: devices, choices, events, timed class pushes, once onl
     // Staff: each role sees only its own kinds.
     r = await T1.get('/api/push/prefs');
     assert.equal(r.data.key, keys.publicKey);
-    assert.deepEqual(r.data.kinds.map(k => k.kind), ['class_soon', 'class_update']);
-    assert.deepEqual((await M.get('/api/push/prefs')).data.kinds.map(k => k.kind), ['class_not_started', 'onboarding_urgent']);
-    assert.deepEqual((await S.get('/api/push/prefs')).data.kinds.map(k => k.kind), ['group_demo_due']);
+    assert.deepEqual(r.data.kinds.map(k => k.kind), ['class_soon', 'class_update', 'award']);
+    assert.deepEqual((await M.get('/api/push/prefs')).data.kinds.map(k => k.kind), ['class_not_started', 'onboarding_urgent', 'award']);
+    assert.deepEqual((await S.get('/api/push/prefs')).data.kinds.map(k => k.kind), ['group_demo_due', 'award']);
     assert.equal((await h.anon.get('/api/push/prefs')).status, 401);
     // Devices.
     assert.equal((await T1.post('/api/push/devices', { subscription: { endpoint: 'http://not-https', keys: { p256dh: 'a', auth: 'b' } } })).status, 400);
@@ -50,7 +50,7 @@ test('Push notifications: devices, choices, events, timed class pushes, once onl
     assert.equal(r.data.devices.length, 1); assert.equal(r.data.devices[0].this, true);
     // My notifications: switch one off (kinds of other roles are ignored).
     r = await T1.put('/api/push/prefs', { off: ['class_update', 'join_open'] });
-    assert.deepEqual(r.data.kinds.map(k => `${k.kind}:${k.on}`), ['class_soon:true', 'class_update:false']);
+    assert.deepEqual(r.data.kinds.map(k => `${k.kind}:${k.on}`), ['class_soon:true', 'class_update:false', 'award:true']);
     assert.deepEqual((await db.all(`SELECT kind FROM push_off WHERE owner = ?`, [PUSH.userOwner((await db.get(`SELECT id FROM users WHERE email = 't1@x.in'`)).id)])).map(x => x.kind), ['class_update']);
     // Send me a test.
     r = await T1.post('/api/push/test', {});
