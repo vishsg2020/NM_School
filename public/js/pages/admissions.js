@@ -140,7 +140,7 @@ export async function openAdmission(s, after, { renew = null } = {}) {
         ${raw(renew ? '' : `<label class="check"><input type="checkbox" name="send_material" id="a-mat"> Send study material</label>
         <div class="field hidden" id="a-mat-f"><label for="a-addr">Postal address *</label><textarea id="a-addr" name="material_address" rows="2" maxlength="300" placeholder="House, street, city, PIN / postcode, country">${esc(s.address || '')}</textarea>
           <div class="hint">It goes on the "Study material to send" list and the Manager is notified.</div></div>`)}
-        <label class="check"><input type="checkbox" name="auto_schedule" id="a-auto" ${renew ? '' : 'checked'}> ${direct ? 'Book the first (evaluation) class when I save' : 'Book the classes when I save'}</label>
+        <label class="check"><input type="checkbox" name="auto_schedule" id="a-auto" checked> ${direct ? 'Book the first (evaluation) class when I save' : 'Book the classes when I save'}</label>
         <div class="field"><label for="a-notes">Notes</label><textarea id="a-notes" name="notes" maxlength="2000"></textarea></div>
       </details>
     </form>`,
@@ -306,11 +306,19 @@ export async function openAdmission(s, after, { renew = null } = {}) {
         const advance = { amount: adv, status: paid() ? 'Paid' : 'Pending', date: v.Advance_date, method: paid() ? v.Advance_method : null, reference: paid() ? v.Advance_reference : '' };
         const final = { amount: bal, status: 'Pending', date: bal > 0 ? v.Final_date : v.Advance_date, method: null, reference: '' };
         if (renew) {
-          await api('POST', `/api/enrollments/${renew.id}/renew`, {
+          const next = await api('POST', `/api/enrollments/${renew.id}/renew`, {
             course: v.course, class_mode: mode(), teacher_id: v.teacher_id, start_date: v.start_date, slot_days: slotDays(), slot_time: v.slot_time,
             total_classes: v.total_classes, total_fee: total, notes: v.notes, advance, final, idempotency_key: key, ...opts,
           });
-          close(); toast('Renewal saved: the next course is Upcoming'); after && after();
+          close(); toast(next.status === 'Active' ? 'Renewal saved: the next course has started' : 'Renewal saved: the next course is Upcoming');
+          // The classes of the next course are booked too; a clash opens the Schedule form, filled in.
+          const plan = { days: slotDays(), time: v.slot_time, count: Number(v.total_classes) };
+          const ok = v.auto_schedule ? await autoSchedule(next, plan) : true;
+          after && after();
+          if (!ok) setTimeout(async () => {
+            const { scheduleForm } = await import('./classes.js');
+            scheduleForm({ ...next, slot_days: plan.days.join(','), slot_time: plan.time }, () => window.dispatchEvent(new Event('nm:rerender')));
+          }, 700);
           return;
         }
         const saved = await api('POST', '/api/admissions', {

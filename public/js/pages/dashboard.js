@@ -111,7 +111,7 @@ export async function render(page) {
       <section class="panel"><h2>Today's classes</h2>
         ${table([
           { label: 'Time', cell: r => esc(fmtTime(r.scheduled_at.slice(11))) },
-          { label: 'Student', cell: r => `<a href="#/classes?open=${r.id}">${esc(r.student_name)}</a><span class="sub">${esc(r.course)} · ${esc(r.format)}</span>` },
+          { label: 'Student', cell: r => `<a href="#/class/${r.id}">${esc(r.student_name)}</a><span class="sub">${esc(r.course)} · ${esc(r.format)}</span>` },
           { label: 'Status', cell: r => pill(r.status).__raw },
         ], d.today_classes, { empty: 'No classes today' })}
       </section>

@@ -128,11 +128,15 @@ module.exports = (app, { db, access }) => {
     const isMgr = req.user.role === 'manager';
     const s = await db.get(`SELECT s.id, s.ml_home, c.student_name, c.first_name, c.age, c.family_tz, c.parent_name FROM students s JOIN candidates c ON c.id = s.candidate_id WHERE s.id = ?`, [sid]);
     if (!s) throw notFound('Student');
+    // ?class=ID: the page for one chosen class (opened from Today, the calendar or Class Activity), any day.
+    const cid = req.query.class ? idParam(req.query.class) : null;
+    const picked = cid ? await db.get(`SELECT cl.id, cl.enrollment_id, cl.teacher_id FROM classes cl JOIN enrollments e ON e.id = cl.enrollment_id WHERE cl.id = ? AND e.student_id = ?`, [cid, sid]) : null;
+    if (cid && (!picked || (!isMgr && picked.teacher_id !== req.user.teacher_id))) throw notFound('Class');
     const e = await db.get(`SELECT e.id, e.course, e.class_mode, e.status, e.total_classes, e.completed_classes, e.meet_link, e.teacher_id, t.name AS teacher_name
-      FROM enrollments e JOIN teachers t ON t.id = e.teacher_id WHERE e.student_id = ?
-      ORDER BY CASE e.status WHEN 'Active' THEN 0 WHEN 'Paused' THEN 1 WHEN 'Upcoming' THEN 2 ELSE 3 END, e.id DESC LIMIT 1`, [sid]);
+      FROM enrollments e JOIN teachers t ON t.id = e.teacher_id WHERE e.student_id = ? ${picked ? 'AND e.id = ?' : ''}
+      ORDER BY CASE e.status WHEN 'Active' THEN 0 WHEN 'Paused' THEN 1 WHEN 'Upcoming' THEN 2 ELSE 3 END, e.id DESC LIMIT 1`, picked ? [sid, picked.enrollment_id] : [sid]);
     const mine = clause => (isMgr ? '' : clause);
-    if (!isMgr) {
+    if (!isMgr && !picked) {
       const ok = e && (e.teacher_id === req.user.teacher_id || await db.get('SELECT 1 AS ok FROM classes WHERE enrollment_id = ? AND teacher_id = ? LIMIT 1', [e.id, req.user.teacher_id]));
       if (!ok) throw notFound('Student');
     }
@@ -148,7 +152,8 @@ module.exports = (app, { db, access }) => {
       const todays = await db.all(`SELECT ${cols} FROM classes cl JOIN teachers t ON t.id = cl.teacher_id
         WHERE cl.enrollment_id = @eid AND cl.status IN ('Scheduled', 'Completed', 'Student Absent', 'Teacher Absent', 'Cancelled')
           AND cl.scheduled_at >= @from AND cl.scheduled_at <= @to${own} ORDER BY cl.scheduled_at`, args);
-      today = todays.find(c => istMs(c.scheduled_at) + c.duration_min * 60e3 > now) || todays[todays.length - 1] || null;
+      today = picked ? await db.get(`SELECT ${cols} FROM classes cl JOIN teachers t ON t.id = cl.teacher_id WHERE cl.id = ?`, [picked.id])
+        : todays.find(c => istMs(c.scheduled_at) + c.duration_min * 60e3 > now) || todays[todays.length - 1] || null;
       last = await db.get(`SELECT cl.id, cl.scheduled_at, cl.topics, cl.homework, cl.rating_homework, t.name AS teacher_name FROM classes cl JOIN teachers t ON t.id = cl.teacher_id
         WHERE cl.enrollment_id = @eid AND cl.status = 'Completed' AND cl.scheduled_at < @before ORDER BY cl.scheduled_at DESC LIMIT 1`, { ...args, before: today ? today.scheduled_at : args.now });
       next = await db.all(`SELECT cl.id, cl.scheduled_at, cl.duration_min, t.name AS teacher_name FROM classes cl JOIN teachers t ON t.id = cl.teacher_id
@@ -176,8 +181,12 @@ module.exports = (app, { db, access }) => {
       WHERE e.student_id = @sid AND e.graduated_at IS NOT NULL AND (p.id IS NULL OR p.status <> 'Done') ${isMgr ? '' : 'AND e.teacher_id = @tid'}
       ORDER BY e.id DESC LIMIT 2`, { sid, tid: req.user.teacher_id || -1 });
     const grad_ids = [...new Set([...(e && ['Active', 'Completed'].includes(e.status) ? [e.id] : []), ...gradOpen.map(r => r.id)])];
+    // The next class still to update (before now, still Scheduled), for "Next class to update →".
+    const todo = await db.get(`SELECT cl.id FROM classes cl WHERE cl.status = 'Scheduled' AND cl.scheduled_at < @now ${isMgr ? '' : 'AND cl.teacher_id = @tid'}
+      AND cl.id <> @cur ORDER BY cl.scheduled_at LIMIT 1`, { now: istOf(now), tid: req.user.teacher_id || -1, cur: today ? today.id : -1 });
     res.set('Cache-Control', 'no-store');
     res.json({
+      picked: !!picked, next_todo: todo ? todo.id : null,
       now, start_before: START_BEFORE, no_show_after: NO_SHOW_AFTER,
       student: { id: s.id, name: s.student_name, first: s.first_name || s.student_name.split(' ')[0], age: s.age, ml_home: s.ml_home, parent: s.parent_name, family_zone: s.family_tz || null, family_now: zoneNow },
       grad_ids,

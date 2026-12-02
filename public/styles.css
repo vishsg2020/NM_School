@@ -1212,3 +1212,10 @@ details.more[open] > summary { margin-bottom: 10px; }
 .wa-done h3{margin:0 0 4px}
 .wa-progress i.w0{width:0%}.wa-progress i.w5{width:5%}.wa-progress i.w10{width:10%}.wa-progress i.w15{width:15%}.wa-progress i.w20{width:20%}.wa-progress i.w25{width:25%}.wa-progress i.w30{width:30%}.wa-progress i.w35{width:35%}.wa-progress i.w40{width:40%}.wa-progress i.w45{width:45%}.wa-progress i.w50{width:50%}.wa-progress i.w55{width:55%}.wa-progress i.w60{width:60%}.wa-progress i.w65{width:65%}.wa-progress i.w70{width:70%}.wa-progress i.w75{width:75%}.wa-progress i.w80{width:80%}.wa-progress i.w85{width:85%}.wa-progress i.w90{width:90%}.wa-progress i.w95{width:95%}.wa-progress i.w100{width:100%}
 .list-tools{align-items:center;margin-bottom:8px}.list-tools .result-count{margin:0}
+/* Past classes to update */
+.pc-tools{align-items:flex-end}.pc-tools .field{margin:0;min-width:200px}
+.pc-seg{display:inline-grid;grid-template-columns:repeat(4,auto);margin-bottom:0}
+@media (max-width:600px){.pc-seg{grid-template-columns:1fr 1fr}}
+.pc-notice{margin-top:6px}.pc-notice label{margin-left:8px}
+.pc-foot{margin-top:12px;align-items:center}
+.cp-picked{margin-bottom:10px}

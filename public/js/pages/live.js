@@ -1,7 +1,6 @@
 // Teacher's classes around now (top of Today): Start class, "did the family join?", I'm running late, Call the family.
 // Checks every 15 seconds while a class is about to start or running (once a minute otherwise), so a family's Join shows quickly.
 import { get, api, esc, toast, drawer, onSubmit } from '../core.js';
-import { activityForm } from './classes.js';
 
 const ist = ms => new Date(ms).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s?(am|pm)$/i, (_, x) => ' ' + x.toUpperCase());
 const two = n => String(Math.max(0, Math.floor(n))).padStart(2, '0');
@@ -111,7 +110,7 @@ export function mountLive(el, { onChange } = {}) {
       catch (err) { toast(err.message, 'error'); b.disabled = false; }
       return;
     }
-    if (b.dataset.update) activityForm(Number(b.dataset.update), () => { load(); onChange && onChange(); });
+    if (b.dataset.update) location.hash = `#/class/${Number(b.dataset.update)}`; // the class page, for any class
   });
   const timer = setInterval(() => {
     if (!el.isConnected) { clearInterval(timer); return; }

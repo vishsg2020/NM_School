@@ -218,6 +218,19 @@ module.exports = (app, { db , access }) => {
     res.json({ ok: true });
   });
 
+  // Past classes to update (Manager and Admin): every class before now that is still Scheduled, oldest first.
+  app.get('/api/past-classes', perm('classes', { manager: true }), async (req, res) => {
+    const tid = Number(req.query.teacher) || null;
+    const nowIst = new Date((process.env.NOW_OVERRIDE ? Date.parse(process.env.NOW_OVERRIDE) : Date.now()) + 330 * 60000).toISOString().slice(0, 16);
+    const rows = await db.all(`SELECT cl.id, cl.class_code, cl.scheduled_at, cl.duration_min, cl.format, cl.teacher_id, t.name AS teacher_name,
+        e.id AS enrollment_id, e.course, e.student_id, c.student_name
+      FROM classes cl JOIN enrollments e ON e.id = cl.enrollment_id JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id
+      JOIN teachers t ON t.id = cl.teacher_id
+      WHERE cl.status = 'Scheduled' AND cl.scheduled_at < @now ${tid ? 'AND cl.teacher_id = @tid' : ''}
+      ORDER BY cl.scheduled_at LIMIT 300`, { now: nowIst, tid });
+    res.json(rows);
+  });
+
   // Reset schedule (Manager): remove every upcoming Scheduled class of an enrollment from a date, to schedule again.
   app.post('/api/enrollments/:id/reset-schedule', perm('classes', { manager: true }), async (req, res) => {
     const e = await db.get('SELECT * FROM enrollments WHERE id = ?', [idParam(req.params.id)]);
@@ -368,3 +381,4 @@ module.exports = (app, { db , access }) => {
 };
 
 module.exports.checkSlot = checkSlot;
+

@@ -166,14 +166,14 @@ export async function renderProfile(page, { id, query = {} }) {
   }
   wrap.innerHTML = s.enrollments.map(e => html`<section class="panel" data-enr="${e.id}">
       <div class="row"><h2>${e.course} · ${e.class_mode}</h2>${raw(e.graduated_at ? pill('Graduated', 'green').__raw : pill(e.status).__raw)}${raw(!e.graduated_at && e.status === 'Active' && e.total_classes > 0 && (e.completed_classes >= e.total_classes || (e.end_date && e.end_date < today)) ? ' ' + pill('Ready to graduate', 'amber').__raw : '')}<span class="spacer"></span>
-        ${raw(['Active', 'Upcoming'].includes(e.status) ? '<button class="btn small primary" type="button" data-act="schedule">Schedule classes</button>' : '')}
+        ${raw(['Active', 'Upcoming'].includes(e.status) && e.remaining_classes > 0 && !s.classes.some(c => c.enrollment_id === e.id && c.status === 'Scheduled')
+    ? '<button class="btn small primary" type="button" data-act="schedule">Schedule classes</button>' : '')}
         ${raw(isMgr && e.status === 'Upcoming' ? '<button class="btn small" type="button" data-act="start">Start this course now</button>' : '')}
         ${raw(isMgr && ['Active', 'Completed'].includes(e.status) && !s.enrollments.some(x => x.renewal_of === e.id) ? `<button class="btn small ${e.remaining_classes <= 3 ? 'primary' : ''}" type="button" data-act="renew">Renew</button>` : '')}
         ${raw(isMgr && e.status === 'Active' ? '<button class="btn small" type="button" data-act="pause">Pause</button>' : '')}
         ${raw(isMgr && e.status === 'Paused' ? '<button class="btn small primary" type="button" data-act="restart">Restart</button>' : '')}
         ${raw(isMgr && ['Active', 'Paused', 'Upcoming'].includes(e.status) ? '<button class="btn small danger" type="button" data-act="terminate">Terminate</button>' : '')}
         ${raw(isMgr && e.status === 'Active' ? '<button class="btn small" type="button" data-act="reset">Reset schedule</button>' : '')}
-        ${raw(isMgr ? '' : '<button class="btn small" type="button" data-act="share">Copy student page link</button>')}
         ${raw(isMgr ? '<button class="btn small" type="button" data-act="edit">Edit</button>' : '')}</div>
       <dl class="facts">
         <dt>Teacher</dt><dd>${e.teacher_name}</dd>
@@ -641,7 +641,6 @@ async function familyBox(box, s) {
   if (!f) { box.remove(); return; }
   const L = f.links || {};
   const first = s.student_name.split(' ')[0];
-  const pageUrl = L.page ? `${location.origin}/s/${L.page.token}` : null;
   const monitorUrl = L.monitor ? `${location.origin}/m/${L.monitor.token}` : null;
   const linkState = f.last_link ? `${f.last_link.used_at ? 'used' : f.last_link.expires_at < new Date().toISOString() ? 'expired' : 'not used yet'}` : '';
   // The registration answers sit with the student's Details.
@@ -652,53 +651,21 @@ async function familyBox(box, s) {
   facts(document.getElementById('fam-facts'));
   const row = (icon, title, badge, sub, acts, main = false) => `<div class="lk${main ? ' main' : ''}"><span class="lk-ic" aria-hidden="true">${icon}</span>
     <div><b>${title}</b> ${badge}<div class="small muted">${sub}</div></div><div class="lk-act">${acts}</div></div>`;
-  box.innerHTML = `<div class="row"><h2>Links for this family</h2><span class="spacer"></span><button class="btn small" type="button" id="lk-all">Copy all in one message</button></div>
+  // Dec 2026: the family login holds the student page, rating and Pay now, so only the login (and the Monitor page, for a
+  // grandparent or sponsor) are given out here.
+  box.innerHTML = `<div class="row"><h2>Links for this family</h2></div>
     ${row('★', 'Family login', f.registered_at ? pill('Registered', 'green').__raw : pill('Not registered', 'amber').__raw,
     `Everything about ${esc(first)} in one place: next class and Join, homework, fees, rating. ${f.last_login_at ? `Last sign-in ${esc(fmtStamp(f.last_login_at))}${f.signed_in_phones ? ` · ${f.signed_in_phones} phone${f.signed_in_phones === 1 ? '' : 's'}` : ''}` : 'Not signed in yet'}${f.last_link ? ` · last link ${esc(fmtStamp(f.last_link.created_at))}, ${linkState}` : ''}`,
     `<button class="btn small primary" type="button" id="fam-link">${f.registered_at ? 'Send sign-in link' : 'Send registration link'}</button>${f.signed_in_phones ? '<button class="btn small" type="button" id="fam-out">Sign out on all phones</button>' : ''}<button class="btn small" type="button" id="fam-hist">Student history</button>`, true)}
-    ${pageUrl ? row('▤', 'Student page', '<span class="small muted">no login</span>', 'Schedule, Join, fees and terms. For families who haven\'t registered yet.',
-    `<button class="btn small" type="button" id="lk-page">Copy message</button><a class="btn small" href="${esc(pageUrl)}" target="_blank" rel="noopener">Open</a>`) : ''}
     ${row('◉', 'Monitor page', monitorUrl ? pill('On', 'green').__raw : pill('Off', 'grey').__raw, 'Read-only progress, for a grandparent or sponsor.',
     monitorUrl ? '<button class="btn small" type="button" id="st-monitor">Copy</button><button class="btn small" type="button" id="st-monitor-new">New link</button><button class="btn small" type="button" id="st-monitor-off">Switch off</button>'
       : '<button class="btn small" type="button" id="st-monitor">Make and copy</button>')}
-    ${L.rate ? row('☆', 'Rate the class', L.rate.rated ? pill(`${fmtDate(L.rate.at.slice(0, 10))} · rated`, 'green').__raw : pill(`${fmtDate(L.rate.at.slice(0, 10))} · not rated`, 'grey').__raw,
-      f.registered_at ? 'The family is asked on their family home. Copy only if they don\'t use it.' : 'A quick rating link for the parent (no login).',
-      L.rate.rated ? '' : '<button class="btn small" type="button" id="lk-rate">Copy message</button>') : ''}
-    ${L.outstanding > 0 && pageUrl ? row('₹', 'Pay now', pill(`${inr(L.outstanding)} outstanding`, 'amber').__raw, 'Pay now is on the student page and the family home.',
-      '<button class="btn small" type="button" id="lk-pay">Copy payment message</button>') : ''}
     ${(L.leave || []).map((c, i) => row('✈', 'Leave choice', pill(`from ${fmtDate(c.first_at.slice(0, 10))}`, 'amber').__raw, `${esc(c.label)}: the family chooses a substitute or moving the class.`,
       `<button class="btn small" type="button" data-lk-leave="${i}">Copy message</button>`)).join('')}`;
-  const msgs = {
-    page: () => `Hi! Here is ${first}'s Malayalam class page with the teacher, the class calendar, Join, the end date and our terms: ${pageUrl}`,
-    pay: () => `Hi! ${first}'s Malayalam class fee of ${inr(L.outstanding)} is due. You can pay with Pay now on the class page: ${pageUrl}`,
-  };
-  box.querySelector('#lk-page')?.addEventListener('click', () => copyText(msgs.page(), 'Student page message copied — paste it in WhatsApp'));
-  box.querySelector('#lk-pay')?.addEventListener('click', () => copyText(msgs.pay(), 'Payment message copied — paste it in WhatsApp'));
   box.querySelectorAll('[data-lk-leave]').forEach(b => b.addEventListener('click', () => {
     const c = L.leave[Number(b.dataset.lkLeave)];
     copyText(`Hi! ${first}'s teacher is on leave for ${c.label}. Please choose a substitute teacher or moving the class to after the course ends: ${location.origin}/c/${c.token}`, 'Leave choice message copied — paste it in WhatsApp');
   }));
-  box.querySelector('#lk-rate')?.addEventListener('click', async () => {
-    try {
-      const r = L.rate.token ? { token: L.rate.token } : await api('POST', `/api/classes/${L.rate.class_id}/feedback-link`);
-      copyText(`Hi! How was ${first}'s Malayalam class on ${fmtDate(L.rate.at.slice(0, 10))}? A quick rating (about 10 seconds, no login): ${feedbackUrl(r.token)}`, 'Rating message copied — paste it in WhatsApp');
-    } catch (e) { toast(e.message, 'error'); }
-  });
-  // One WhatsApp message with the family login and the student page. A new sign-in link only when no phone is signed in.
-  box.querySelector('#lk-all').addEventListener('click', async () => {
-    try {
-      const parts = [`Hi! ${first}'s Malayalam class links:`];
-      if (f.signed_in_phones) parts.push(`• Family home (you are already signed in on your phone): ${location.origin}/family`);
-      else {
-        const r = await api('POST', `/api/students/${s.id}/family-link`, {});
-        parts.push(`• Family home, with everything in one place (${f.registered_at ? 'sign in' : 'register'} with this link; it works once, for 7 days): ${r.url}`);
-      }
-      if (pageUrl) parts.push(`• Class page (no login): ${pageUrl}`);
-      if (L.outstanding > 0 && pageUrl) parts.push(`• Fee due: ${inr(L.outstanding)}, Pay now is on the class page.`);
-      await copyText(parts.join('\n'), 'All links copied in one message — paste it in WhatsApp');
-      if (!f.signed_in_phones) familyBox(box, s);
-    } catch (e) { toast(e.message, 'error'); }
-  });
   box.querySelector('#fam-link').addEventListener('click', () => familyLinkDrawer(s.id, !!f.registered_at, () => familyBox(box, s)));
   box.querySelector('#fam-hist').addEventListener('click', () => get(`/api/students/${s.id}/history`).then(h => drawer({ title: `Student history · ${s.student_name}`, body: historyList(h) })));
   box.querySelector('#fam-out')?.addEventListener('click', async () => {

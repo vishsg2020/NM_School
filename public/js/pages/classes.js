@@ -55,7 +55,7 @@ export async function renderActivity(page, { query }) {
     form.addEventListener('submit', e => { e.preventDefault(); loadMonth(); });
     page.querySelector('#c-clear').addEventListener('click', () => { form.querySelectorAll('input,select').forEach(x => { x.value = ''; }); loadMonth(); });
     list.addEventListener('click', e => {
-      const b = e.target.closest('[data-open]'); if (b) activityForm(b.dataset.open, loadMonth);
+      const b = e.target.closest('[data-open]'); if (b) location.hash = `#/class/${b.dataset.open}`;
     });
     await loadMonth();
     return;
@@ -96,10 +96,10 @@ export async function renderActivity(page, { query }) {
     const ch = e.target.closest('[data-change]');
     if (ch) { ch.closest('details')?.removeAttribute('open'); get('/api/classes/' + ch.dataset.change).then(c => changeForm(c, load)).catch(err => toast(err.message, 'error')); return; }
     const b = e.target.closest('[data-open]');
-    if (b) { b.closest('details')?.removeAttribute('open'); activityForm(b.dataset.open, load); }
+    if (b) { b.closest('details')?.removeAttribute('open'); location.hash = `#/class/${b.dataset.open}`; }
   });
   await load();
-  if (query.open) activityForm(query.open, load);
+  if (query.open) { location.replace(`#/class/${encodeURIComponent(query.open)}`); return; } // old links: the class page
 }
 
 /** Month grid (Mon–Sun) of classes, plus pre-tests when no student/status filter is set. */
@@ -500,6 +500,71 @@ function sessionEv(g, oneTeacher) {
   const allDone = g.every(x => x.status === 'Completed');
   const allCancelled = g.every(x => ['Cancelled', 'Teacher Absent', 'Student Absent'].includes(x.status));
   const names = g.map(x => esc(x.student_name)).join(', ');
-  const href = g.length === 1 ? `#/classes?open=${c.id}` : `#/classes?date=${c.scheduled_at.slice(0, 10)}`;
+  const href = g.length === 1 ? `#/class/${c.id}` : `#/classes?date=${c.scheduled_at.slice(0, 10)}`;
   return `<a class="ev ${allDone ? 'done' : ''} ${allCancelled ? 'cancel' : ''}" href="${href}"><b>${esc(fmtTime(c.scheduled_at.slice(11)))} · ${esc(c.format)}${c.format === '3:1' ? ` (${g.length}/3)` : ''}</b>${names}${oneTeacher ? '' : ` · ${esc(c.teacher_name)}`}${allDone ? ' · done' : ''}</a>`;
+}
+
+// ---------- Past classes to update (Manager and Admin) ----------
+// Every class before now that is still Scheduled. Each row starts on Held; change the ones that went differently and
+// save them all at once (each saved through the same rules as the class page, one by one). Absent rows ask whether
+// there was notice. Topics and homework can be added later from each class.
+const BULK = [['Completed', 'Held'], ['Student Absent', 'Absent'], ['Teacher Absent', "Teacher couldn't"], ['Cancelled', 'Cancelled']];
+export async function renderPastClasses(page, { query }) {
+  const f = { teacher: query.teacher || '' };
+  page.innerHTML = `<div class="page-head"><div><h1>Past classes to update</h1>
+      <p class="muted">Everything before now that is still Scheduled. Each row starts on <b>Held</b>; change the ones that went differently, then save them all at once. Topics and homework can be added later from each class.</p></div></div>
+    <section class="panel"><div class="row pc-tools"><div class="field"><label for="pc-t">Teacher</label><select id="pc-t">${teacherOptions(f.teacher, { activeOnly: false, blank: 'All teachers' })}</select></div>
+      <span class="spacer"></span><span id="pc-count" class="small muted" aria-live="polite"></span></div>
+      <div id="pc-list">${stateBox('loading')}</div>
+      <div class="row pc-foot"><span class="small muted" id="pc-sum"></span><span class="spacer"></span><button class="btn primary" type="button" id="pc-save" disabled>Save</button></div></section>`;
+  const list = page.querySelector('#pc-list'); const save = page.querySelector('#pc-save');
+  let rows = []; const pick = new Map(); const notice = new Map(); const on = new Set();
+  const summary = () => {
+    const n = {}; for (const id of on) { const v = pick.get(id); n[v] = (n[v] || 0) + 1; }
+    page.querySelector('#pc-sum').textContent = on.size ? BULK.filter(([v]) => n[v]).map(([v, l]) => `${n[v]} ${l}`).join(' · ') + ' · each counts against its package once' : 'Nothing selected';
+    save.disabled = !on.size; save.textContent = `Save ${on.size} class${on.size === 1 ? '' : 'es'}`;
+  };
+  async function load() {
+    list.innerHTML = stateBox('loading');
+    try { rows = await get('/api/past-classes?' + new URLSearchParams(f.teacher ? { teacher: f.teacher } : {})); } catch (e) { list.innerHTML = stateBox('error', 'Could not load', e.message); return; }
+    pick.clear(); notice.clear(); on.clear();
+    for (const r of rows) { pick.set(r.id, 'Completed'); on.add(r.id); }
+    page.querySelector('#pc-count').innerHTML = rows.length ? pill(`${rows.length} not updated`, 'amber').__raw : '';
+    if (!rows.length) { list.innerHTML = stateBox('empty', 'All caught up', 'Every past class has been updated.'); summary(); return; }
+    list.innerHTML = `<label class="check"><input type="checkbox" id="pc-all" checked> Select all</label>` + table([
+      { label: '', cell: r => `<input type="checkbox" data-on="${r.id}" checked aria-label="Include ${esc(r.student_name)}, ${esc(fmtDT(r.scheduled_at))}">` },
+      { label: 'Class', cell: r => `<a href="#/class/${r.id}">${esc(fmtDT(r.scheduled_at))}</a><span class="sub">${esc(r.class_code)}</span>` },
+      { label: 'Student', cell: r => `<b>${esc(r.student_name)}</b><span class="sub">${esc(r.course)} · ${esc(r.format)}</span>` },
+      { label: 'Teacher', cell: r => esc(r.teacher_name) },
+      { label: 'What happened', cell: r => `<div class="seg pc-seg" role="radiogroup" aria-label="What happened">${BULK.map(([v, l]) => `<label><input type="radio" name="pc-${r.id}" value="${v}" ${v === 'Completed' ? 'checked' : ''} data-pick="${r.id}"><span>${l}</span></label>`).join('')}</div>
+          <div class="pc-notice small" data-notice="${r.id}" hidden>Told us before? <label><input type="radio" name="pn-${r.id}" value="Yes" data-nt="${r.id}"> Yes</label> <label><input type="radio" name="pn-${r.id}" value="No" data-nt="${r.id}"> No</label></div>` },
+    ], rows);
+    summary();
+  }
+  page.querySelector('#pc-t').addEventListener('change', e => { f.teacher = e.target.value; setQuery(f.teacher ? { teacher: f.teacher } : {}); load(); });
+  list.addEventListener('change', e => {
+    const t = e.target;
+    if (t.id === 'pc-all') { list.querySelectorAll('[data-on]').forEach(x => { x.checked = t.checked; const id = Number(x.dataset.on); if (t.checked) on.add(id); else on.delete(id); }); }
+    if (t.dataset.on) { const id = Number(t.dataset.on); if (t.checked) on.add(id); else on.delete(id); }
+    if (t.dataset.pick) { const id = Number(t.dataset.pick); pick.set(id, t.value); list.querySelector(`[data-notice="${id}"]`).hidden = !['Student Absent', 'Teacher Absent'].includes(t.value); }
+    if (t.dataset.nt) notice.set(Number(t.dataset.nt), t.value);
+    summary();
+  });
+  save.addEventListener('click', async () => {
+    const todo = rows.filter(r => on.has(r.id));
+    const missing = todo.filter(r => ['Student Absent', 'Teacher Absent'].includes(pick.get(r.id)) && !notice.get(r.id));
+    if (missing.length) { toast(`Say whether there was notice for ${missing.length} absent class${missing.length === 1 ? '' : 'es'}`, 'error'); return; }
+    save.disabled = true; let ok = 0; const failed = [];
+    for (const r of todo) {
+      const st = pick.get(r.id);
+      const body = { status: st, attendance: st === 'Completed' ? 'Present' : st === 'Student Absent' ? 'Absent' : null };
+      if (['Student Absent', 'Teacher Absent'].includes(st)) body.absence_notice = notice.get(r.id);
+      save.textContent = `Saving ${ok + failed.length + 1} of ${todo.length}…`;
+      try { await api('PATCH', `/api/classes/${r.id}`, body); ok++; } catch (e) { failed.push(`${r.student_name} ${fmtDT(r.scheduled_at)}: ${e.message}`); }
+    }
+    toast(failed.length ? `${ok} saved; ${failed.length} not saved` : `${ok} class${ok === 1 ? '' : 'es'} saved`, failed.length ? 'error' : undefined);
+    await load();
+    if (failed.length) list.insertAdjacentHTML('afterbegin', `<div class="notice error" role="alert"><b>Not saved:</b><ul>${failed.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`);
+  });
+  await load();
 }

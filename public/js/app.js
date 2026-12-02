@@ -5,6 +5,7 @@ import * as pretests from './pages/pretests.js';
 import * as admissions from './pages/admissions.js';
 import * as students from './pages/students.js';
 import * as classes from './pages/classes.js';
+import { renderClassPage } from './pages/class-page.js';
 import * as teachers from './pages/teachers.js';
 import * as reports from './pages/reports.js';
 import * as users from './pages/users.js';
@@ -42,20 +43,21 @@ const NAV = [
   { group: 'Classes', items: [
     { path: 'calendar', label: 'Calendar', area: 'classes' },
     { path: 'classes', label: 'Class Activity', area: 'classes' },
+    { path: 'past-classes', label: 'Past classes to update', area: 'classes', manager: true },
     { path: 'leave', label: 'Leave & holidays', area: 'leave' },
   ] },
   { group: 'Manage', items: [
     { path: 'teachers', label: 'Teachers', area: 'teachers' },
-    { path: 'pay', label: 'Teacher pay', area: 'teachers' },
+    // Teacher pay is hidden from the menu (Dec 2026): pay will move to NM Office. The page still opens at #/pay.
     { path: 'reports', label: 'Reports', area: 'reports' },
     { path: 'settings', label: 'Settings', admin: true },
   ] },
 ];
 // Area of each page, for view-only mode (pages a role may only view hide their change buttons).
 const PAGE_AREA = { dashboard: 'dashboard', today: 'dashboard', pretests: 'pretests', candidate: 'pretests', calls: 'calls', lead: 'calls', slots: 'slots', share: 'share', leave: 'leave', admissions: 'admissions',
-  payments: 'payments', students: 'students', student: 'students', calendar: 'classes', classes: 'classes', teachers: 'teachers', pay: 'teachers', reports: 'reports', usage: 'reports', journey: 'dashboard', 'setup-check': 'classes' };
+  payments: 'payments', students: 'students', student: 'students', calendar: 'classes', classes: 'classes', class: 'classes', 'past-classes': 'classes', teachers: 'teachers', pay: 'teachers', reports: 'reports', usage: 'reports', journey: 'dashboard', 'setup-check': 'classes' };
 const READ_ONLY_PAGES = new Set(['dashboard', 'reports']); // nothing to change there anyway
-const showItem = i => (i.admin ? isAdmin() : canView(i.area));
+const showItem = i => (i.admin ? isAdmin() : i.manager ? can('manager') && canView(i.area) : canView(i.area));
 
 const ROUTES = {
   dashboard: dashboard.render,
@@ -67,6 +69,8 @@ const ROUTES = {
   student: students.renderProfile,
   calendar: classes.renderCalendar,
   classes: classes.renderActivity,
+  'past-classes': classes.renderPastClasses,
+  class: async (view, { id }) => { const c = await get(`/api/classes/${encodeURIComponent(id)}`); return renderClassPage(view, { id: c.student_id, classId: c.id }); },
   teachers: teachers.render,
   reports: reports.render,
   users: (page) => { location.replace('#/settings?tab=users'); },
@@ -206,7 +210,7 @@ async function route() {
   const name = parts[0] || 'dashboard';
   const page = document.getElementById('page');
   document.querySelectorAll('[data-nav]').forEach(a => a.toggleAttribute('aria-current', false));
-  const navName = { candidate: 'pretests', student: 'students', journey: 'dashboard', usage: 'reports', 'setup-check': 'today' }[name] || name;
+  const navName = { class: 'classes', candidate: 'pretests', student: 'students', journey: 'dashboard', usage: 'reports', 'setup-check': 'today' }[name] || name;
   document.querySelector(`[data-nav="${navName}"]`)?.setAttribute('aria-current', 'page');
   const fn = ROUTES[name];
   const seq = ++renderSeq;

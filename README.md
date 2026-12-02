@@ -187,7 +187,7 @@ list already filtered ("Also filtered by … · Clear").
   The renewal is saved as **Upcoming** (classes can already be booked) and becomes **Active** automatically when the
   current course's last class is completed; that course is then marked Completed. "Start this course now" starts it
   early. Renewals are counted separately from new admissions everywhere (dashboard, charts, reports).
-- **Teacher pay (Manage → Teacher pay).** A monthly statement worked out from the class records; the app pays nobody.
+- **Teacher pay** (#/pay). A monthly statement worked out from the class records; the app pays nobody. **Hidden from the menu since Dec 2026** (pay will move to NM Office); the page still opens at #/pay.
   Regular: monthly salary (per teacher, or the default in Settings) + ₹10 per completed 1:1 class + ₹45 per conducted
   3:1 session; emergency absences ("Teacher Absent"): the first in the month is free with at least 10 minutes' notice,
   each further one is a ₹200 fine. Freelance: ₹100 per class, ₹150 per session. Rates are in Settings → Teacher pay rates.
@@ -485,6 +485,13 @@ times, so imported Call Later leads show as due now.
   family (ready phrases) and a folded private note. It saves as a draft while typing and shows what the family will
   see. Also the last class with a homework check, and the next classes. A start more than 2 minutes after the time is
   shown to Managers only (Teachers → **Late starts** this month); the teacher sees no remark.
+
+## One class page for every class
+
+- Tapping a class anywhere (the teacher's or Manager's Today and dashboard, the Calendar, Class Activity, Past classes to update) opens **#/class/ID**: the same page as "Update today's class", for that class on any day. A past class still Scheduled shows *Class on … · not updated yet* with the update form, ← Back and **Next class to update →**; a future class only offers Change date / time; a saved class shows *Edit this class* in the page (the old side panel is no longer used). `GET /api/students/:id/class-day?class=ID`.
+- **Past classes to update** (Classes menu, Manager and Admin): every class before now still Scheduled, oldest first, filter by teacher. Each row starts on **Held**; change the ones that went differently (Absent and Teacher couldn't ask whether there was notice), then **Save** saves each through the same rules as the class page. `GET /api/past-classes`.
+- **Classes are booked at admission and renewal** ("Book the classes when I save", now on for renewals too): from the start date on the chosen days and time. A clash opens the Schedule form, filled in. The student profile shows **Schedule classes** only when a course has no class booked; otherwise Reset schedule is the way to change the plan.
+- **Links for this family** shows only the family login and the Monitor page: the student page, rating and Pay now are in the family login.
 
 ## Graduation and post-test (per course level)
 

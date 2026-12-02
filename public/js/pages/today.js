@@ -2,7 +2,6 @@
 // Each card has its kind (coloured edge) and one button. The day can be moved with ‹ › or picked.
 import { get, esc, html, raw, fmtTime, todayLocal, addDays, go, toast, drawer, api, onSubmit, state } from '../core.js';
 import { familyAfter } from '../tz.js';
-import { activityForm } from './classes.js';
 import { mountLive } from './live.js';
 import { mountPushCard } from '../push.js';
 import { paymentForm, sendReminder } from './admissions.js';
@@ -97,7 +96,7 @@ export async function render(page, { query }) {
   }));
   const byId = id => d.items.find(i => i.action && String(i.action.id) === String(id) && i.action.type === 'fee');
   page.onclick = e => {
-    const c = e.target.closest('[data-class]'); if (c) { activityForm(c.dataset.class, reload); return; }
+    const c = e.target.closest('[data-class]'); if (c) { location.hash = `#/class/${c.dataset.class}`; return; }
     const r = e.target.closest('[data-remind]'); if (r) { sendReminder(r.dataset.remind, null, () => { toast('Reminder recorded'); reload(); }); return; }
     const k = e.target.closest('[data-called]'); if (k) { const x = d.items.find(i => i.action.type === 'risk' && String(i.action.id) === k.dataset.called); calledForm(x, reload); return; }
     const p = e.target.closest('[data-paid]'); if (p) { const x = byId(p.dataset.paid); if (x) paymentForm({ ...x.action.payment, status: 'Paid', date: todayLocal(), method: x.action.payment.method || 'UPI' }, reload); }

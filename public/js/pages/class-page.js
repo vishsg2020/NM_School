@@ -4,7 +4,7 @@
 // check) and the next classes. Managers open it from the student profile (Today's class page).
 import { api, get, esc, toast } from '../core.js';
 import { startClass } from './live.js';
-import { changeForm, activityForm, offerFeedback } from './classes.js';
+import { changeForm, offerFeedback } from './classes.js';
 import { mountGraduation } from '../graduation.js';
 
 const ist = ms => new Date(ms).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s?(am|pm)$/i, (_, x) => ' ' + x.toUpperCase());
@@ -16,8 +16,11 @@ const PHRASES = ['Great work today.', 'Lovely reading today.', 'Please revise th
 const OUTCOMES = [['Completed', '✓', 'Class held'], ['Student Absent', '✕', 'Student absent'], ['Teacher Absent', '!', "I couldn't take it"], ['Cancelled', '–', 'Cancelled']];
 const STATUS_TEXT = { Completed: 'Class held', 'Student Absent': 'Student absent', 'Teacher Absent': 'Teacher absent', Cancelled: 'Cancelled' };
 
-export async function renderClassPage(page, { id }) {
-  let d = await get(`/api/students/${id}/class-day`);
+export async function renderClassPage(page, { id, classId = null }) {
+  // classId: the page for one chosen class (opened from Today, the calendar, Class Activity or Past classes to update).
+  const url = `/api/students/${id}/class-day${classId ? `?class=${classId}` : ''}`;
+  let d = await get(url);
+  let editing = false;
   let offset = d.now - Date.now(); let lastFetch = Date.now(); let latePick = false; let wasConnected = false;
   const now = () => Date.now() + offset;
   // The form keeps what the teacher typed; refreshes only redraw the class card.
@@ -28,9 +31,12 @@ export async function renderClassPage(page, { id }) {
     rating_participation: c0.rating_participation, rating_homework: c0.rating_homework, rating_progress: c0.rating_progress,
   } : null);
   let f = formFrom(d.today);
+  const istDay = ms => new Date(ms + 330 * 60000).toISOString().slice(0, 10);
+  const otherDay = () => d.picked && d.today && d.today.scheduled_at.slice(0, 10) !== istDay(now());
   const state = () => {
     const c = d.today; if (!c) return 'none';
     if (c.status !== 'Scheduled') return 'done';
+    if (otherDay()) return now() >= c.end_ms ? 'past' : 'future';
     const t = now();
     if (t >= c.end_ms) return 'over';
     if (c.teacher_started_at) return 'run';
@@ -39,6 +45,7 @@ export async function renderClassPage(page, { id }) {
   };
   let s = d.student; let co = d.course;
   page.innerHTML = `<div class="cp">
+    ${d.picked ? `<div class="notice info cp-picked" id="cp-picked"></div>` : ''}
     <div class="crumb small"><a href="#/students">Students</a> › ${esc(s.name)}</div>
     <div class="cp-who"><h1>${esc(s.name)}</h1><a class="btn small" href="#/student/${s.id}?view=details">Student details</a></div>
     <div class="cp-facts">${co ? `<span class="chip">${esc(co.course)} · ${esc(co.class_mode)}</span><span class="chip">${co.done} of ${co.total} classes done</span>` : ''}
@@ -86,18 +93,29 @@ export async function renderClassPage(page, { id }) {
       else if (c.join_confirmed) extra = `<p class="cp-line">${c.join_confirmed === 'yes' ? '✓ Joined (you confirmed)' : 'Not in the class (you said)'} · <button class="linkish" type="button" data-confirm="${c.join_confirmed === 'yes' ? 'no' : 'yes'}">change</button></p>`;
       else if (t > c.start_ms + d.no_show_after * 60e3) extra = `<p class="cp-line">${esc(s.first)}'s family hasn't tapped Join yet.</p>`;
       btns = '<button class="btn" type="button" data-start>Open Google Meet again</button>';
+    } else if (st === 'past') {
+      title = `Class on ${esc(dayName(c.scheduled_at))} · not updated yet`;
+      extra = '<p class="cp-line">Please save this class below.</p>';
+      btns = '<button class="btn" type="button" data-change>Change date / time</button>';
+    } else if (st === 'future') {
+      title = `Class on ${esc(dayName(c.scheduled_at))} · scheduled`;
+      extra = `<p class="cp-line">It can be updated once it has happened.</p>`;
+      btns = '<button class="btn" type="button" data-change>Change date / time</button>';
     } else if (st === 'over') {
       title = 'Class time over · not saved yet';
       big = `<div class="cp-clock">${mins(t - c.end_ms)} min<small>since the end</small></div>`;
       extra = '<p class="cp-line">Please save today\'s class below.</p>';
     } else {
-      title = `Today's class · ${esc(STATUS_TEXT[c.status] || c.status)} ✓`;
+      title = `${otherDay() ? `Class on ${esc(dayName(c.scheduled_at))}` : "Today's class"} · ${esc(STATUS_TEXT[c.status] || c.status)} ✓`;
       extra = `<p class="cp-line">${c.topics ? `<b>Covered:</b> ${esc(c.topics)}` : 'Saved.'}</p>`;
-      btns = '<button class="btn" type="button" data-edit>Edit today\'s class</button>';
+      btns = `<button class="btn" type="button" data-edit>${otherDay() ? 'Edit this class' : 'Edit today\'s class'}</button>`;
     }
     hero.innerHTML = `<div class="cp-row"><h2>${title}</h2><span class="cp-when">${when}</span></div>${big}${extra}
       ${btns ? `<div class="btns">${btns}</div>` : ''}${picker}${c.late_minutes && !c.teacher_started_at && st !== 'done' ? `<p class="cp-line small">The family sees: running about ${c.late_minutes} minutes late.</p>` : ''}`;
-    const showLog = ['run', 'over'].includes(st);
+    const showLog = ['run', 'over', 'past'].includes(st) || (editing && st === 'done');
+    const pk = page.querySelector('#cp-picked');
+    if (pk) pk.innerHTML = `<b>Class on ${esc(dayName(c.scheduled_at))}, ${esc(ist(c.start_ms))} IST${st === 'past' ? ' · not updated yet' : ''}.</b>
+      <button class="linkish" type="button" data-back>← Back</button>${d.next_todo ? ` · <a href="#/class/${d.next_todo}">Next class to update →</a>` : ''}`;
     if (showLog && log.hidden) { drawLog(); log.hidden = false; }
     if (!showLog) log.hidden = true;
   }
@@ -119,7 +137,7 @@ export async function renderClassPage(page, { id }) {
     const c = d.today; const tips = d.tips;
     const dots = (key, label) => `<div class="cp-rate" data-rate="${key}"><span>${label}</span><div class="dots">${[1, 2, 3, 4, 5].map(n => `<button type="button" aria-label="${label}: ${n} of 5" aria-pressed="${f[key] >= n}" data-n="${n}">${n}</button>`).join('')}</div></div>`;
     const quick = (into, list) => (list.length ? `<div class="cp-quick" data-into="${into}"><span class="hint">Tap to add:</span>${list.map(x => `<button type="button">${esc(x)}</button>`).join('')}</div>` : '');
-    log.innerHTML = `<div class="cp-log-head"><h2>Update today's class</h2><span class="small muted" id="cp-saved"></span><button class="linkish" type="button" data-change>Change date / time</button></div>
+    log.innerHTML = `<div class="cp-log-head"><h2>${otherDay() ? 'Update this class' : "Update today's class"}</h2><span class="small muted" id="cp-saved"></span><button class="linkish" type="button" data-change>Change date / time</button></div>
       <div class="cp-log-body"><div class="cp-steps">
         <div class="cp-step"><div class="num">1</div><div><h3>How did it go?</h3>
           <div class="cp-tiles" role="radiogroup" aria-label="What happened">${OUTCOMES.map(([v, i, l]) => `<button type="button" role="radio" data-st="${v}" aria-checked="${f.status === v}"><b aria-hidden="true">${i}</b>${l}</button>`).join('')}</div>
@@ -204,9 +222,9 @@ export async function renderClassPage(page, { id }) {
 
   async function refresh(full) {
     lastFetch = Date.now();
-    try { d = await get(`/api/students/${id}/class-day`); offset = d.now - Date.now(); } catch { return; }
+    try { d = await get(url); offset = d.now - Date.now(); } catch { return; }
     s = d.student; co = d.course;
-    if (full) { f = formFrom(d.today); log.innerHTML = ''; log.hidden = true; savedAt = null; drawSide(); }
+    if (full) { editing = false; f = formFrom(d.today); log.innerHTML = ''; log.hidden = true; savedAt = null; drawSide(); }
     drawHero();
   }
   async function openChange() {
@@ -217,7 +235,8 @@ export async function renderClassPage(page, { id }) {
     const b = e.target.closest('button'); if (!b) return;
     if (b.hasAttribute('data-start')) return startClass(d.today.id, { onDone: () => refresh() });
     if (b.hasAttribute('data-change')) return openChange();
-    if (b.hasAttribute('data-edit')) return activityForm(d.today.id, () => refresh(true));
+    if (b.hasAttribute('data-edit')) { editing = true; f = formFrom(d.today); log.innerHTML = ''; log.hidden = true; drawHero(); log.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if (b.hasAttribute('data-back')) { if (history.length > 1) history.back(); else location.hash = '#/today'; return; }
     if (b.hasAttribute('data-late-menu')) { latePick = !latePick; return drawHero(); }
     if (b.dataset.late) {
       try { await api('POST', `/api/classes/${d.today.id}/late`, { minutes: Number(b.dataset.late) }); toast(`The family sees: running about ${b.dataset.late} minutes late`); latePick = false; refresh(); }
