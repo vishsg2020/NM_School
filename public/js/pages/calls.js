@@ -9,6 +9,7 @@ import { toBase64 } from '../files.js';
 import { waNumber, openShare, canShare } from '../share.js';
 import { barList } from '../charts.js';
 import { mountBestTime } from '../best-time.js';
+import { openWaRound } from '../wa-round.js';
 
 const TABS = [['later', 'Call later'], ['reconnect', 'Reconnect'], ['interested', 'Interested'], ['pretest', 'Demo / admission'], ['all', 'All leads']];
 const KEYS = ['q', 'category', 'response', 'rep', 'from', 'to', 'status', 'due', 'hot', 'created_month'];
@@ -76,7 +77,7 @@ export async function render(page, { query }) {
       <button class="btn" type="button" id="l-clear">Clear filters</button>
     </form>
     ${raw(f.created_month ? `<p class="notice info linked-note">Leads created in ${esc(fmtMonth(f.created_month))}.</p>` : '')}
-    <p class="result-count" id="l-count" aria-live="polite"></p><div id="l-list">${raw(stateBox('loading'))}</div>`;
+    <div class="row list-tools"><p class="result-count" id="l-count" aria-live="polite"></p><span class="spacer"></span><span id="l-wa"></span></div><div id="l-list">${raw(stateBox('loading'))}</div>`;
   const form = body.querySelector('#cf'); const list = body.querySelector('#l-list');
   let rows = []; let seq = 0;
   async function load() {
@@ -89,6 +90,10 @@ export async function render(page, { query }) {
       for (const [k, n] of [['later', r.counts.later_due], ['reconnect', r.counts.reconnect], ['interested', r.counts.interested]]) {
         const b = page.querySelector(`[data-count="${k}"]`); if (b) { b.textContent = n; b.classList.toggle('hidden', !n); }
       }
+      const tabName = (TABS.find(t => t[0] === tab) || [tab, 'Leads'])[1];
+      const waIds = rows.filter(l => l.phone).map(l => l.id);
+      body.querySelector('#l-wa').innerHTML = waIds.length ? `<button class="btn small primary" type="button" id="l-wa-go"><span class="waicon" aria-hidden="true"></span> WhatsApp ${waIds.length === 1 ? 'this lead' : `these ${waIds.length} leads`}</button>` : '';
+      body.querySelector('#l-wa-go')?.addEventListener('click', () => openWaRound({ type: 'leads', ids: waIds, list: tab, title: `Calls · ${tabName}` }));
       page.querySelector('#l-count').textContent = `${rows.length} lead${rows.length === 1 ? '' : 's'}${tab === 'later' ? ` · ${r.counts.later_due} due now` : ''}`;
       list.innerHTML = table([
         { label: 'Lead', cell: l => `${l.hot ? `<span class="hot-mark" title="Hot lead">${HOT}</span> ` : ''}<a href="#/lead/${l.id}">${esc(l.name || 'No name')}</a><span class="sub">${esc(l.lead_code)}${l.location ? ' · ' + esc(l.location) : ''}${l.age ? ' · age ' + l.age : ''}</span>` },

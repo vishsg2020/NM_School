@@ -7,6 +7,7 @@ import { shrinkImage, guessType, toBase64 } from '../files.js';
 import { familyLabel } from '../tz.js';
 import { calledForm } from './today.js';
 import { mountGraduation } from '../graduation.js';
+import { openWaRound } from '../wa-round.js';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const slotText = e => (e.slot_days ? `${e.slot_days.split(',').map(d => DAYS[d]).join(', ')} at ${fmtTime(e.slot_time)} IST` : '—');
@@ -30,7 +31,7 @@ export async function renderList(page, { query }) {
     ${raw(f.status === 'events' ? '<p class="notice info">Families who asked to hear about Nalla Malayalam events and workshops (on their student page after a course). <a class="btn small" href="/api/event-contacts.xlsx">Download list (Excel)</a></p>' : '')}
     ${raw(f.status === 'risk' ? '<p class="notice info">Students with 2 or more signs (missed classes, fee overdue, a low rating, not renewing, paused long), or flagged. A call usually sorts it out. Change the signs in Settings.</p>' : '')}
     ${raw(f.status === 'finishing' ? '<p class="notice info">Active courses with 3 or fewer classes left and no renewal yet. Use <b>Renew</b> to set up the next course before this one ends.</p>' : '')}
-    <p class="result-count" id="s-count" aria-live="polite"></p>
+    <div class="row list-tools"><p class="result-count" id="s-count" aria-live="polite"></p><span class="spacer"></span><span id="s-wa"></span></div>
     <div id="s-list">${raw(stateBox('loading'))}</div>`;
   // Study material to send (PT-03), from Admissions or a notification.
   if (query.material && can('manager')) {
@@ -65,6 +66,12 @@ export async function renderList(page, { query }) {
         showGrad ? get('/api/graduates?' + new URLSearchParams({ q: d.q || '' })) : []]);
       if (my !== seq) return;
       lastRows = rows;
+      // WhatsApp to these families, one by one (not for teachers: they don't see phone numbers).
+      const waLists = { events: 'Wants event news', finishing: 'Finishing soon', graduated: 'Graduated', risk: 'At risk of leaving' };
+      const waIds = [...new Set((d.status === 'graduated' ? grads.map(g => g.student_id) : rows.map(r => r.id)))];
+      page.querySelector('#s-wa').innerHTML = waLists[d.status] && state.me.access_role !== 'teacher' && waIds.length
+        ? `<button class="btn small primary" type="button" id="s-wa-go"><span class="waicon" aria-hidden="true"></span> WhatsApp ${waIds.length === 1 ? 'this family' : `these ${waIds.length} families`}</button>` : '';
+      page.querySelector('#s-wa-go')?.addEventListener('click', () => openWaRound({ type: 'students', ids: waIds, list: d.status, title: waLists[d.status] }));
       page.querySelector('#s-count').textContent = d.status === 'graduated' ? `${grads.length} graduated course${grads.length === 1 ? '' : 's'}`
         : `${rows.length} student${rows.length === 1 ? '' : 's'}${showGrad ? ` · ${grads.length} graduated` : ''}`;
       const gradTable = showGrad ? `<h2 class="list-head">Graduated</h2>` + table([

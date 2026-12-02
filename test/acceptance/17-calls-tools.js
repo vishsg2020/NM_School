@@ -52,3 +52,51 @@ test('Best time to call: answered share by weekday and hour, in IST / family tim
   assert.equal(d.view, 'country');
   assert.equal((await M.get('/api/calls/best-times?rep=999999')).data.calls, 0, 'the rep filter');
 });
+
+test('WhatsApp to many families: messages with fill-ins, families with the 30-day flag, Opened / Skipped kept; never for teachers', async () => {
+  const { db } = ctx; const { M, S, client } = h;
+  const T1 = client(); await T1.login('t1@x.in');
+  let r = await M.get('/api/wa-rounds/messages');
+  assert.equal(r.status, 200); assert.ok(r.data.texts.renewal.includes('{child}')); assert.ok(r.data.fees.length > 20, 'Fees & courses uses the fees message');
+  assert.equal((await T1.get('/api/wa-rounds/messages')).status, 403, 'teachers never get this');
+  // Wording is kept in Settings (Admin).
+  assert.equal((await S.put('/api/settings/wa-messages', { renewal: 'x' })).status, 403);
+  r = await M.put('/api/settings/wa-messages', { renewal: 'Hi {parent}, {child} has {left} left in {course} with {teacher}. {link}', event: '', after_course: '' });
+  assert.equal(r.status, 200); assert.match(r.data.event, /event/, 'empty → default text');
+
+  const st = await db.all(`SELECT s.id FROM students s JOIN candidates c ON c.id = s.candidate_id WHERE s.archived_at IS NULL AND c.phone IS NOT NULL ORDER BY s.id LIMIT 2`);
+  assert.equal(st.length, 2);
+  const ids = st.map(x => x.id);
+  r = await M.post('/api/wa-rounds/families', { type: 'students', ids, kind: 'renewal' });
+  assert.equal(r.status, 200); assert.equal(r.data.families.length, 2);
+  const f = r.data.families[0];
+  assert.ok(f.phone && f.fill.parent && f.fill.child); assert.match(f.fill.link, /\/s\/|nallamalayalam/);
+  assert.equal(f.last_sent, null);
+  assert.equal((await T1.post('/api/wa-rounds/families', { type: 'students', ids, kind: 'renewal' })).status, 403);
+
+  // Event news only for families who chose WhatsApp.
+  await db.run(`UPDATE students SET events_optin = 'yes', events_channels = 'email' WHERE id = ?`, [ids[0]]);
+  await db.run(`UPDATE students SET events_optin = 'yes', events_channels = 'whatsapp,email' WHERE id = ?`, [ids[1]]);
+  r = await M.post('/api/wa-rounds/families', { type: 'students', ids, kind: 'event' });
+  assert.match(r.data.families[0].excluded, /WhatsApp/); assert.equal(r.data.families[1].excluded, null);
+
+  // Opened and Skipped are kept; the same kind within 30 days is flagged (another kind isn't).
+  assert.equal((await M.post('/api/wa-rounds/mark', { type: 'student', id: ids[0], kind: 'renewal', outcome: 'Opened', list: 'finishing' })).status, 201);
+  assert.equal((await M.post('/api/wa-rounds/mark', { type: 'student', id: ids[1], kind: 'renewal', outcome: 'Skipped', list: 'finishing' })).status, 201);
+  r = await M.post('/api/wa-rounds/families', { type: 'students', ids, kind: 'renewal' });
+  assert.ok(r.data.families[0].last_sent, 'sent in the last 30 days'); assert.equal(r.data.families[1].last_sent, null, 'skipped is not "sent"');
+  assert.equal((await M.post('/api/wa-rounds/families', { type: 'students', ids, kind: 'after_course' })).data.families[0].last_sent, null);
+  assert.ok(await db.get(`SELECT 1 AS x FROM audit_events WHERE entity = 'student' AND entity_id = ? AND action = 'whatsapp_opened'`, [ids[0]]), 'on the student history');
+  await db.run(`UPDATE wa_sends SET at = ? WHERE student_id = ?`, [new Date(Date.now() - 31 * 864e5).toISOString(), ids[0]]);
+  assert.equal((await M.post('/api/wa-rounds/families', { type: 'students', ids, kind: 'renewal' })).data.families[0].last_sent, null, 'older than 30 days');
+  assert.equal((await M.post('/api/wa-rounds/mark', { type: 'student', id: ids[0], kind: 'renewal', outcome: 'Sent' })).status, 400);
+
+  // Leads from the Calls lists (Sales see their own and unassigned leads).
+  const lead = await db.get(`INSERT INTO leads (phone, phone_norm, name, category) VALUES ('+91 98470 11111', '919847011111', 'Round Lead', 'Online Course') RETURNING id`);
+  r = await S.post('/api/wa-rounds/families', { type: 'leads', ids: [lead.id], kind: 'fees' });
+  assert.equal(r.status, 200); assert.equal(r.data.families[0].name, 'Round Lead'); assert.equal(r.data.families[0].excluded, null);
+  assert.equal((await S.post('/api/wa-rounds/mark', { type: 'lead', id: lead.id, kind: 'fees', outcome: 'Opened', list: 'later' })).status, 201);
+  assert.ok((await S.post('/api/wa-rounds/families', { type: 'leads', ids: [lead.id], kind: 'fees' })).data.families[0].last_sent);
+  // Counted in Feature use as a timed form.
+  assert.match(await (await fetch(ctx.base + '/js/app.js')).text(), /'wa-form'/);
+});

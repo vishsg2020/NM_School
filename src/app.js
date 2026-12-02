@@ -130,6 +130,7 @@ function createApp(realDb) {
   require('./routes/followups')(app, ctx);
   require('./routes/pay')(app, ctx);
   require('./routes/leads')(app, ctx);
+  require('./routes/wa-rounds')(app, ctx);
   require('./routes/royalty')(app, ctx);
   require('./routes/settings')(app, ctx);
   require('./routes/notifications')(app, ctx);

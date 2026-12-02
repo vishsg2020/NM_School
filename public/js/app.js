@@ -22,7 +22,7 @@ import * as setupCheckPage from './pages/setup-check.js';
 import { createTracker } from './usage.js';
 
 // Feature use (Reports → Feature use): counted by role, never by person. Form ids here are the timed tasks.
-const tracker = createTracker({ url: '/api/usage', tasks: ['call-form', 'lead-form', 'cand-form', 'res-form', 'adm-form', 'pay-form', 'pl-form', 'sch-form', 'act-form', 'rk-form', 'fl-form', 't-form'] });
+const tracker = createTracker({ url: '/api/usage', tasks: ['call-form', 'lead-form', 'cand-form', 'res-form', 'adm-form', 'pay-form', 'pl-form', 'sch-form', 'act-form', 'rk-form', 'fl-form', 't-form', 'wa-form'] });
 
 const app = document.getElementById('app');
 

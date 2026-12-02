@@ -22,7 +22,7 @@ async function mountSessions(box, u) {
     const list = await get(`/api/users/${u.id}/sessions`);
     const others = self ? list.filter(d => !d.this_device) : list;
     box.innerHTML = `<h3>Signed in on ${list.length ? `${list.length} device${list.length === 1 ? '' : 's'}` : 'no devices'}</h3>
-      ${list.length ? `<ul class="dev-list">${devicesHtml(list)}</ul>` : '<p class="small muted">Not signed in anywhere right now.</p>'}
+      ${list.length ? `<ul class="dev-list">${devicesHtml(list.slice(0, 6))}</ul>${list.length > 6 ? `<p class="small muted">and ${list.length - 6} more (older sign-ins)</p>` : ''}` : '<p class="small muted">Not signed in anywhere right now.</p>'}
       ${others.length ? `<button class="btn danger" type="button" data-demo-ok id="u-signout">${self ? 'Sign out my other devices' : 'Sign out everywhere'}</button>
       <div class="hint">${self ? 'This device stays signed in.' : 'They will need to sign in again on every device.'} Sign-ins through NM Office end there too, so they can't come straight back. Recorded in the change history.</div>` : ''}`;
     box.querySelector('#u-signout')?.addEventListener('click', async () => {

@@ -19,7 +19,7 @@ const FEATURES = {
 };
 /** Timed forms: form id → label. */
 const TASKS = {
-  'call-form': 'Log a call', 'lead-form': 'Add or edit a lead', 'cand-form': 'Add or edit a candidate', 'res-form': 'Record demo result',
+  'call-form': 'Log a call', 'wa-form': 'WhatsApp to many families', 'lead-form': 'Add or edit a lead', 'cand-form': 'Add or edit a candidate', 'res-form': 'Record demo result',
   'adm-form': 'Admission', 'pay-form': 'Record payment', 'pl-form': 'Payment link', 'sch-form': 'Schedule classes', 'act-form': 'Update class',
   'rk-form': 'Called the family (at risk)', 'fl-form': 'Flag a student', 't-form': 'Add or edit a teacher', pf: 'Family registration',
 };

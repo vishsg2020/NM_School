@@ -22,6 +22,7 @@ export async function render(page, ctx) {
 async function renderGeneral(page, { query }) {
   const [dt, g, fb, terms, rem, pay, co, roy, em, ac, rk] = await Promise.all([get('/api/demo-time'), get('/api/settings/google'), get('/api/settings/feedback'), get('/api/settings/terms'), get('/api/settings/reminders'), get('/api/settings/pay-rates'), get('/api/call-options'), get('/api/settings/royalty'), get('/api/settings/email'), get('/api/settings/after-course'), get('/api/settings/at-risk')]);
   const cj = await get('/api/settings/class-join').catch(() => ({ open_minutes: 5 }));
+  const wa = await get('/api/wa-rounds/messages').catch(() => null);
   const rate = (k, label) => html`<div class="field"><label for="pr-${k}">${label} (₹)</label><input id="pr-${k}" name="${k}" type="number" min="0" value="${pay.rates[k]}"></div>`;
   const account = g.account_email || g.suggested_account;
   const status = g.connected
@@ -157,6 +158,14 @@ async function renderGeneral(page, { query }) {
       </form>
     </section>
 
+    ${raw(wa ? `<section class="panel" id="wa-messages"><h2>WhatsApp messages (to many families)</h2>
+      <p class="small muted">The text for the WhatsApp button on Students lists and Calls lists. Fill-ins: ${wa.fill_ins.map(x => `{${x}}`).join(', ')} ({link} is the student page, or the website for a lead). Fees &amp; courses uses the message under Payments &amp; receipts; an own message is typed each time.</p>
+      <form id="wa-set" novalidate>
+        ${['event', 'renewal', 'after_course'].map(k => `<div class="field"><label for="wa-${k}">${esc(wa.names[k])}</label><textarea id="wa-${k}" name="${k}" rows="3" maxlength="2000">${esc(wa.texts[k])}</textarea></div>`).join('')}
+        <div class="row"><button class="btn" type="submit">Save messages</button><button class="btn" type="button" id="wa-default">Use the default text</button></div>
+      </form>
+    </section>` : '')}
+
     <section class="panel"><h2>Terms on the student page</h2>
       <p class="small muted">Shown to parents on the student page link (one rule per line, numbered automatically).</p>
       <form id="terms-form" novalidate>
@@ -214,6 +223,10 @@ async function renderGeneral(page, { query }) {
   });
   onSubmit(page.querySelector('#cj-form'), async v => { const r = await api('PUT', '/api/settings/class-join', { open_minutes: Number(v.open_minutes) }); toast(`Join opens ${r.open_minutes} minutes before the class`); });
   onSubmit(page.querySelector('#rk-set'), async v => { await api('PUT', '/api/settings/at-risk', v); toast('At-risk settings saved'); });
+  if (page.querySelector('#wa-set')) {
+    onSubmit(page.querySelector('#wa-set'), async v => { await api('PUT', '/api/settings/wa-messages', v); toast('WhatsApp messages saved'); });
+    page.querySelector('#wa-default').addEventListener('click', () => { for (const [k, t] of Object.entries(wa.defaults)) page.querySelector(`#wa-${k}`).value = t; });
+  }
   onSubmit(page.querySelector('#terms-form'), async v => { await api('PUT', '/api/settings/terms', v); toast('Terms saved'); });
   page.querySelector('#terms-default').addEventListener('click', () => { page.querySelector('#terms-t').value = terms.default; });
   onSubmit(page.querySelector('#rem-form'), async v => { await api('PUT', '/api/settings/reminders', v); toast('Reminder settings saved'); });
