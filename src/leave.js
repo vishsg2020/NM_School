@@ -120,6 +120,8 @@ async function createCase(t, { teacherId, from, to, dayPart = 'full', split = nu
   const k = await t.get(`INSERT INTO leave_cases (teacher_id, date_from, date_to, day_part, half_split, source, leave_id, office_id, default_action, status, created_by)
     VALUES (?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, [teacherId, from, to, dayPart, split, source, leaveId, officeId, defaultAction, choices.length ? 'open' : 'done', user ? user.id : null]);
   for (const c of choices) await insertChoice(t, k.id, c);
+  // Each 1:1 family gets "please choose" on their phone (sent after the transaction).
+  await require('./push').leaveChoices(t, k.id);
   return { id: k.id, choices: choices.length };
 }
 async function insertChoice(t, caseId, c) {

@@ -12,7 +12,7 @@ const demoTime = require('./demo');
 
 // Demo time: these always use the real data — sign-in, users and Roles & access, the Demo time switch itself, and
 // everything parents, customers and other services open (public links, family login, webhooks).
-const REAL_PATHS = /^\/(login|logout|health|me|me\/password|sso\/.*|demo-time(\/.*)?|users(\/.*)?|access|public\/.*|family\/.*|hooks\/.*)$/;
+const REAL_PATHS = /^\/(login|logout|health|me|me\/password|sso\/.*|push\/.*|demo-time(\/.*)?|users(\/.*)?|access|public\/.*|family\/.*|hooks\/.*)$/;
 const LOCKED = req => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && /^\/(users(\/.*)?|access)$/.test(req.path);
 const downtime = () => new HttpError(503, 'Downtime: the app is in Demo time for training. Please try again later.', { code: 'DOWNTIME' });
 
@@ -115,6 +115,7 @@ function createApp(realDb) {
   require('./routes/royalty')(app, ctx);
   require('./routes/settings')(app, ctx);
   require('./routes/notifications')(app, ctx);
+  require('./routes/push')(app, ctx);
   require('./routes/feedback')(app, ctx);
   require('./routes/student-page')(app, ctx);
   require('./routes/student-actions')(app, ctx);

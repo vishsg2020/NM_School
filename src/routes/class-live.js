@@ -6,6 +6,7 @@ const { audit } = require('../audit');
 const { bad, notFound, conflict, idParam, str, oneOf, today } = require('../util');
 const { nowMs } = require('../onboarding');
 const { istMs, istOf } = require('../class-day');
+const PUSH = require('../push');
 
 const START_BEFORE = 10;   // Start class opens this many minutes before
 const NO_SHOW_AFTER = 5;   // after this many minutes without the family: "Call the family"
@@ -72,7 +73,9 @@ module.exports = (app, { db, access }) => {
       }
     }
     const at = istOf(now);
-    await db.run(`UPDATE classes SET teacher_started_at = COALESCE(teacher_started_at, ?) WHERE id = ANY(?::int[])`, [at, ids]);
+    const fresh = await db.all(`UPDATE classes SET teacher_started_at = ? WHERE id = ANY(?::int[]) AND teacher_started_at IS NULL RETURNING id`, [at, ids]);
+    // The families get "the teacher has started the class" on their phones (first start only).
+    if (fresh.length) await PUSH.classStarted(db, fresh.map(r => r.id)).then(() => PUSH.flush(db)).catch(() => 0);
     await audit(db, req.user, 'class', cl.id, 'class_started', null, { at, classes: ids.length });
     const e = await db.get('SELECT meet_link FROM enrollments WHERE id = ?', [cl.enrollment_id]);
     res.json({ ok: true, started_at: at, meet_link: e && e.meet_link ? e.meet_link : null });
@@ -96,6 +99,7 @@ module.exports = (app, { db, access }) => {
     if (cl.status !== 'Scheduled' || now > start + 30 * 60e3 || now < start - 60 * 60e3) throw bad('You can say you are running late from an hour before the class until 30 minutes after it starts');
     await db.run('UPDATE classes SET late_minutes = ?, late_at = ? WHERE id = ANY(?::int[])', [minutes, istOf(now), ids]);
     await audit(db, req.user, 'class', cl.id, 'teacher_running_late', null, { minutes, classes: ids.length });
+    await PUSH.runningLate(db, ids, minutes).then(() => PUSH.flush(db)).catch(() => 0);
     res.json({ ok: true, late_minutes: minutes });
   });
 

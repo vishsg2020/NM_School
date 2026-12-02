@@ -17,7 +17,9 @@ exports.handler = async () => {
     // Receipts for fees paid since the last run, and today's automatic email fee reminders (from 9 AM IST).
     const receipts = await require('../../src/billing').issueReceipts(db).catch(() => 0);
     const reminders = await require('../../src/reminders').sendScheduledEmails(db, { base: process.env.URL || '' }).catch(() => 0);
-    return { statusCode: 200, body: JSON.stringify({ sent, defaults, office, receipts, reminders }) };
+    // Pushes queued above (onboarding urgent, group demo, leave choices from NM Office) go out now.
+    const pushed = await require('../../src/push').flush(db).catch(() => 0);
+    return { statusCode: 200, body: JSON.stringify({ sent, defaults, office, receipts, reminders, pushed }) };
   } catch (e) {
     console.error('onboarding-alerts failed:', e.message);
     return { statusCode: 500, body: JSON.stringify({ error: e.message }) };

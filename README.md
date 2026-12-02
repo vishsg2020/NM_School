@@ -468,6 +468,34 @@ times, so imported Call Later leads show as due now.
 - **Manager**: Today shows "Class not started" (5 minutes after the time) and setup checks skipped or failed today;
   the Teachers page has a Setup check column.
 
+## Push notifications (phones and computers)
+
+Web Push through the browser: no app store. Each person taps **Turn on notifications** once (a card on Today for
+staff, on the family home for families). **My account → My notifications** (staff) and **🔔 Notifications** on the
+family home have a switch for each kind, the devices it is on, and **Send me a test**. Everything still goes to the 🔔
+bell as before; signing out turns notifications off on that device. Nothing is sent in Demo time.
+
+| Who | Push | When |
+|---|---|---|
+| Family | Join is open | When Join opens (Settings → General → Classes, default 5 minutes before) |
+| Family | The teacher has started the class | First Start class |
+| Family | The teacher is running late | I'm running late (5/10/15) |
+| Family | Teacher on leave: please choose | A leave case with a 1:1 choice; opens the family's choice link |
+| Teacher | Your class starts in 10 minutes | 10 minutes before |
+| Teacher | Please update the class | 15 minutes after the class ends, if still Scheduled |
+| Admin, Manager | A class hasn't started | 5 minutes after the time, no Start class |
+| Admin, Manager | Urgent: a new student's setup is late | With the bell alert |
+| Sales | Tell the family about the group demo | With the bell alert |
+
+- **Switch on:** create the keys once with `npx web-push generate-vapid-keys` and set `VAPID_PUBLIC_KEY` and
+  `VAPID_PRIVATE_KEY` in Netlify (optionally `VAPID_SUBJECT`, default the website). Never put them in the code or the
+  chat. Without them the cards don't show and nothing is sent. Changing the keys means everyone turns notifications on again.
+- **Timing:** the scheduled function `push-alerts` runs every 5 minutes (class pushes and the queue); events (Start,
+  running late, leave added) send at once. Each timed push goes once (`push_sent`).
+- **iPhone/iPad:** push only works for the family home or app added to the Home Screen (iOS 16.4 or later).
+- **Fee card (family home):** amber when a fee is due within 7 days, red when overdue, with Pay now (Razorpay, when
+  live) or WhatsApp us. It goes away once paid. No push for fees.
+
 ## Single sign-in with NM Office
 
 People sign in once, in NM Office; the Online school accepts NM Office's one-time pass and then follows the NM Office

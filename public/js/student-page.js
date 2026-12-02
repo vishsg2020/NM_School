@@ -125,15 +125,7 @@ export async function mountStudentPage(box, token, { setSub = () => {}, extraTop
     const nc = box.querySelector('#sp-nc'); if (nc) mountNextClass(nc, token);
     box.querySelector('#prev').addEventListener('click', () => { ym = addMonth(ym, -1); draw(); });
     box.querySelector('#next').addEventListener('click', () => { ym = addMonth(ym, 1); draw(); });
-    box.querySelectorAll('[data-pay]').forEach(b => b.addEventListener('click', async () => {
-      b.disabled = true; b.textContent = 'Opening Razorpay…';
-      try {
-        const r = await fetch(`/api/public/student/${encodeURIComponent(token)}/pay/${b.dataset.pay}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'nm-app' }, body: '{}' });
-        const j = await r.json();
-        if (!r.ok) throw new Error(j.error || 'Please try again');
-        location.href = j.url;
-      } catch (e) { b.disabled = false; b.textContent = 'Pay now'; b.insertAdjacentHTML('afterend', `<p class="err-text small">${esc(e.message)}</p>`); }
-    }));
+    box.querySelectorAll('[data-pay]').forEach(b => b.addEventListener('click', () => payNow(token, b.dataset.pay, b)));
   };
   draw();
   return s;
@@ -142,4 +134,15 @@ export async function mountStudentPage(box, token, { setSub = () => {}, extraTop
 if (location.pathname.startsWith('/s/')) {
   const sub = document.getElementById('sp-sub');
   mountStudentPage(document.getElementById('sp'), location.pathname.split('/').filter(Boolean).pop(), { setSub: t => { sub.textContent = t; } });
+}
+
+/** Pay now: opens Razorpay for one fee (the student page and the fee card on the family home). */
+export async function payNow(token, paymentId, b) {
+  b.disabled = true; const label = b.textContent; b.textContent = 'Opening Razorpay…';
+  try {
+    const r = await fetch(`/api/public/student/${encodeURIComponent(token)}/pay/${paymentId}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'nm-app' }, body: '{}' });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || 'Please try again');
+    location.href = j.url;
+  } catch (e) { b.disabled = false; b.textContent = label; b.insertAdjacentHTML('afterend', `<p class="err-text small">${esc(e.message)}</p>`); }
 }

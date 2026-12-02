@@ -1,4 +1,5 @@
 import { state, api, get, esc, html, raw, roleName, parseHash, can, canView, access, isAdmin, loadLookups, toast, onSubmit, stateBox, closeDrawer, confirmBox, isDemo } from './core.js';
+import { turnOff } from './push.js';
 import * as dashboard from './pages/dashboard.js';
 import * as pretests from './pages/pretests.js';
 import * as admissions from './pages/admissions.js';
@@ -163,7 +164,7 @@ function renderShell() {
         <ul class="nav">${nav}</ul>
         <div class="side-foot">
           <div class="who">${esc(me.name)}</div><div class="role">${esc(roleName(me.access_role))}</div>
-          <a href="#/account">Change password</a> · <button class="linkbtn" type="button" id="logout">Sign out</button>
+          <a href="#/account">My account</a> · <button class="linkbtn" type="button" id="logout">Sign out</button>
         </div>
       </nav>
       <main class="main" id="page" tabindex="-1"></main>
@@ -171,6 +172,7 @@ function renderShell() {
   document.querySelectorAll('[data-bell]').forEach(b => b.addEventListener('click', openNotifications));
   refreshBell();
   document.getElementById('logout').addEventListener('click', async () => {
+    await turnOff(api, '/api/push').catch(() => {}); // no pushes for this person on a shared computer after signing out
     await api('POST', '/api/logout').catch(() => {});
     state.me = null; renderLogin('You have signed out.');
   });

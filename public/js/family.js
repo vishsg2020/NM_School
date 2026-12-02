@@ -1,5 +1,6 @@
 // Family login: sign in with the WhatsApp number and the code from our link; registration form; home for each child.
-import { mountStudentPage } from './student-page.js';
+import { mountStudentPage, payNow } from './student-page.js';
+import { mountPushCard, mountPushSettings, turnOff } from './push.js';
 import { zoneOptions } from './tz.js';
 import { esc, MONTHS } from './shared.js';
 import { createTracker } from './usage.js';
@@ -163,6 +164,28 @@ function homeScreenTip() {
     <button type="button" class="hs-x" id="hs-tip-x" aria-label="Hide this tip">✕</button></section>`;
 }
 
+// Fees: one coloured card under the next class — amber when due within a week, red when overdue. Gone once paid.
+const FEE_SOON = 7;
+function feeCard(el, s, token) {
+  const open = (s.payments || []).filter(p => p.status === 'Pending' || p.status === 'Overdue');
+  const days = d => Math.round((Date.parse(d + 'T00:00:00Z') - Date.parse(s.today + 'T00:00:00Z')) / 864e5);
+  const late = open.filter(p => p.status === 'Overdue' || days(p.date) < 0);
+  const soon = open.filter(p => !late.includes(p) && days(p.date) <= FEE_SOON);
+  const p = late[0] || soon[0];
+  if (!p) { el.innerHTML = ''; return; }
+  const n = days(p.date); const red = late.includes(p);
+  const total = (red ? late : soon).reduce((a, x) => a + Number(x.amount), 0);
+  const more = (red ? late : soon).length > 1 ? ` (${(red ? late : soon).length} fees)` : '';
+  const when = red ? (n < 0 ? `overdue by ${-n} day${n === -1 ? '' : 's'}` : 'overdue') : n === 0 ? 'due today' : n === 1 ? 'due tomorrow' : `due on ${day(p.date)}`;
+  const wa = `https://wa.me/919645209001?text=${encodeURIComponent(`Hi, about ${String(s.student || 'my child').split(' ')[0]}'s fee (${when}).`)}`;
+  el.innerHTML = `<section class="fee-card ${red ? 'late' : 'soon'}" role="status"><span class="fee-ic" aria-hidden="true">💳</span>
+    <div><b>Fee ${esc(when)} · ₹${total.toLocaleString('en-IN')}${esc(more)}</b>
+      <div class="small">${esc(p.stage === 'Extra' ? 'Extra class' : p.stage)}${red ? '. Please pay to keep the classes going.' : ''}</div></div>
+    ${s.pay_online ? `<button class="btn primary small" type="button" data-fee-pay="${p.id}">Pay now</button>`
+      : `<a class="btn small" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp us</a>`}</section>`;
+  el.querySelector('[data-fee-pay]')?.addEventListener('click', ev => payNow(token, p.id, ev.currentTarget));
+}
+
 async function home(me, kidId) {
   outBtn.classList.remove('hidden');
   const kid = me.students.find(k => k.id === kidId) || me.students[0];
@@ -174,8 +197,9 @@ async function home(me, kidId) {
   sub.textContent = 'Family';
   tracker.taskClose(); tracker.page('family:home');
   box.innerHTML = `${me.students.length > 1 ? `<div class="fam-kids" role="tablist">${me.students.map(k => `<button type="button" role="tab" class="fam-kid ${k.id === kid.id ? 'on' : ''}" aria-selected="${k.id === kid.id}" data-kid="${k.id}">${esc(k.name)}</button>`).join('')}</div>` : ''}
-    <div class="row fam-top"><h2 class="fam-h">${esc(kid.name)}</h2><button class="btn small" type="button" id="fam-edit">Profile</button></div>
-    <div id="fam-nc"></div>${homeScreenTip()}${rateCard(kid)}${notesCard(kid)}<div id="fam-sp"></div>`;
+    <div class="row fam-top"><h2 class="fam-h">${esc(kid.name)}</h2><button class="btn small" type="button" id="fam-bell" aria-expanded="false" aria-controls="fam-pset">🔔 Notifications</button><button class="btn small" type="button" id="fam-edit">Profile</button></div>
+    <section class="fam-pset hidden" id="fam-pset"><h2>Notifications</h2><div id="fam-pset-in"></div></section>
+    <div id="fam-nc"></div><div id="fam-fee"></div><div id="fam-push"></div>${homeScreenTip()}${rateCard(kid)}${notesCard(kid)}<div id="fam-sp"></div>`;
   box.querySelectorAll('[data-kid]').forEach(b => b.addEventListener('click', () => home(me, Number(b.dataset.kid))));
   box.querySelector('#fam-edit').addEventListener('click', () => profileForm(kid, { registering: false, done: () => start(kid.id) }));
   const rc = box.querySelector('#fam-rate');
@@ -195,9 +219,20 @@ async function home(me, kidId) {
       } catch (e) { rc.querySelector('#rate-err').textContent = e.message; ev.target.disabled = false; }
     });
   }
+  const bell = box.querySelector('#fam-bell');
+  bell.addEventListener('click', () => {
+    const p = box.querySelector('#fam-pset'); const show = p.classList.toggle('hidden') === false;
+    bell.setAttribute('aria-expanded', show);
+    if (show) mountPushSettings(box.querySelector('#fam-pset-in'), { call, base: '/api/family/push' });
+  });
+  mountPushCard(box.querySelector('#fam-push'), { call, base: '/api/family/push',
+    text: `Get a notification when Join opens, when ${kid.course ? esc(kid.course.teacher.split(' ')[0]) : 'the teacher'} starts the class or is running late, and if a class has to move.` });
   box.querySelector('#hs-tip-x')?.addEventListener('click', () => { store.set('fam-hs-tip', '1'); box.querySelector('#hs-tip').remove(); });
   if (kid.course) mountNextClass(box.querySelector('#fam-nc'), kid.course.page);
-  if (kid.course) await mountStudentPage(box.querySelector('#fam-sp'), kid.course.page, { nextCard: false });
+  if (kid.course) {
+    const sp = await mountStudentPage(box.querySelector('#fam-sp'), kid.course.page, { nextCard: false });
+    if (sp) feeCard(box.querySelector('#fam-fee'), sp, kid.course.page);
+  }
   else box.querySelector('#fam-sp').innerHTML = '<p class="muted">The class schedule appears here once the course is set up.</p>';
   tracker.seen(box);
 }
@@ -214,6 +249,6 @@ async function start(kidId) {
   }
 }
 
-outBtn.addEventListener('click', async () => { await call('POST', '/api/family/signout').catch(() => {}); signIn('You are signed out.'); });
+outBtn.addEventListener('click', async () => { await turnOff(call, '/api/family/push').catch(() => {}); await call('POST', '/api/family/signout').catch(() => {}); signIn('You are signed out.'); });
 // A new link always signs in again (even if this phone is signed in as another family).
 if (new URLSearchParams(location.search).get('code')) signIn(); else start();

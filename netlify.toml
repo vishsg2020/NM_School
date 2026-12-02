@@ -32,6 +32,10 @@
 [functions."onboarding-alerts"]
   schedule = "*/15 * * * *"
 
+# Push notifications (class reminders and the push queue): every 5 minutes.
+[functions."push-alerts"]
+  schedule = "*/5 * * * *"
+
 # API → function. Express keeps seeing /api/... paths.
 [[redirects]]
   from = "/api/*"
@@ -150,6 +154,12 @@
   for = "/stories-teachers.css"
   [headers.values]
     Cache-Control = "public, max-age=0, must-revalidate"
+# The service worker (push notifications) must always be the latest.
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+    Service-Worker-Allowed = "/"
 [[headers]]
   for = "/styles.css"
   [headers.values]

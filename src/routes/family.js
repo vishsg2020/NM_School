@@ -172,6 +172,9 @@ module.exports.publicRoutes = (app, { db }) => {
     return k;
   }
 
+  // Push notifications on the family's phone (src/routes/push.js).
+  require('./push').familyRoutes(app, db, fam);
+
   // Feature use from the family pages (counted as the role "Family", never per family).
   app.post('/api/family/usage', fam, async (req, res) => { res.json({ ok: true, n: await require('../feature-use').ingest(db, 'family', req.body) }); });
 
@@ -319,3 +322,4 @@ module.exports.publicRoutes = (app, { db }) => {
 };
 
 module.exports.ML_HOME = ML_HOME;
+module.exports.canon = canon;

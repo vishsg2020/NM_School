@@ -87,7 +87,7 @@ module.exports.publicRoutes = (app, { db }) => {
       student: e.first_name ? `${e.first_name}${e.last_name ? ' ' + e.last_name : ''}` : e.student_name,
       course: e.course, class_mode: e.class_mode, status: e.status,
       teacher: { name: e.teacher_name, about: e.teacher_about || null, photo: !!e.teacher_has_photo },
-      slot_days: e.slot_days, slot_time: e.slot_time, start_date: e.start_date, end_date: e.end_date,
+      today: today(), slot_days: e.slot_days, slot_time: e.slot_time, start_date: e.start_date, end_date: e.end_date,
       meet_link: e.meet_link || null, platform: e.platform || null,
       // The family's own time, when they live outside India.
       slot_local: e.slot_time ? tz.familyLabel(`${today()}T${e.slot_time}`, e.family_tz) || null : null,

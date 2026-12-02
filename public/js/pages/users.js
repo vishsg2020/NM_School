@@ -1,4 +1,5 @@
 import { api, get, esc, html, raw, pill, table, drawer, onSubmit, options, toast, roleName, state, fmtStamp, ROLE_OPTIONS, isDemo } from '../core.js';
+import { mountPushSettings } from '../push.js';
 
 const LOCK_NOTE = '<div class="notice info demo-lock" role="status"><b>Locked during Demo time.</b> Users and Roles &amp; access can be changed again after the Admin stops the demo.</div>';
 /** Demo time: show the note and switch off every control on the page (the server refuses changes anyway). */
@@ -70,11 +71,13 @@ function userForm(u, teachers, users, after) {
 }
 
 export async function renderAccount(page) {
-  page.innerHTML = `<div class="page-head"><div><h1>Change password</h1><div class="sub">${esc(state.me.email)}</div></div></div>
-    <section class="panel"><form id="pw-form" novalidate>
+  page.innerHTML = `<div class="page-head"><div><h1>My account</h1><div class="sub">${esc(state.me.email)}</div></div></div>
+    <section class="panel" id="my-push"><h2>My notifications</h2><div id="push-set"></div></section>
+    <section class="panel"><h2>Change password</h2><form id="pw-form" novalidate>
       <div class="field"><label for="pw-c">Current password</label><input id="pw-c" name="current_password" type="password" autocomplete="current-password"></div>
       <div class="field"><label for="pw-n">New password</label><input id="pw-n" name="new_password" type="password" minlength="8" autocomplete="new-password"><div class="hint">At least 8 characters.</div></div>
       <button class="btn primary" type="submit">Change password</button></form></section>`;
   const form = page.querySelector('#pw-form');
   onSubmit(form, async v => { await api('POST', '/api/me/password', v); form.reset(); toast('Password changed'); });
+  mountPushSettings(page.querySelector('#push-set'), { call: api, base: '/api/push', toast });
 }

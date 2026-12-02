@@ -1,6 +1,6 @@
 'use strict';
 const { MONTHS } = require('./util');
-// In-app notifications (the bell). Written inside the caller's transaction.
+// In-app notifications (the bell). Written inside the caller's transaction. Kinds in src/push.js also go to phones.
 
 /** '2026-10-25' [+ '18:30'] -> '25 Oct 2026, 6:30 PM' */
 function fmtWhen(date, time) {
@@ -20,6 +20,9 @@ async function notify(t, userIds, { kind, title, body, link }, actorId) {
   for (const id of ids) {
     await t.run('INSERT INTO notifications (user_id, kind, title, body, link) VALUES (?, ?, ?, ?, ?)', [id, kind, title, body || null, link || null]);
   }
+  // Some kinds also go to the person's phone (src/push.js); sent after the transaction by flush().
+  const push = require('./push');
+  if (push.KINDS[kind] && ids.length) await push.queue(t, ids.map(push.userOwner), kind, { title, body, url: link ? `/${link}` : '/', tag: kind });
   return ids.length;
 }
 

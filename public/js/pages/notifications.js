@@ -25,7 +25,7 @@ export function openNotifications() {
   drawer({
     title: 'Notifications',
     body: `<div id="n-list">${stateBox('loading')}</div>`,
-    foot: '<button class="btn" type="button" id="n-all">Mark all read</button><button class="btn primary" type="button" data-close>Close</button>',
+    foot: '<a class="btn" href="#/account" data-close>Phone notifications</a><button class="btn" type="button" id="n-all">Mark all read</button><button class="btn primary" type="button" data-close>Close</button>',
     onMount: async (d, close) => {
       const list = d.querySelector('#n-list');
       const draw = data => {

@@ -58,6 +58,7 @@ module.exports = (app, { db, access }) => {
       await audit(t, req.user, 'teacher', teacherId, 'leave_added', null, { from: r.from, to: r.to, day_part: r.dayPart, classes_to_ask: k.choices });
       return { leave_id: l.id, case_id: k.id, choices: k.choices };
     });
+    await require('../push').flush(db).catch(() => 0);
     res.status(201).json(out);
   });
 
