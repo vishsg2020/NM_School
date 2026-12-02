@@ -18,3 +18,4 @@ require('./acceptance/13-graduation');
 require('./acceptance/14-safety');
 require('./acceptance/15-sessions');
 require('./acceptance/16-practice-links');
+require('./acceptance/17-calls-tools');

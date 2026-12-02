@@ -17,6 +17,19 @@ let optionsCache = null;
 const loadOptions = async () => (optionsCache = await get('/api/call-options')); // fresh each time (Settings can change them)
 const respPill = r => (r ? `<span class="pill ${RESP_TONE[r] || ''}">${esc(r)}</span>` : '<span class="muted">No calls yet</span>');
 const statusPill = s => `<span class="pill ${s === 'Closed Won' ? 'green' : s === 'Closed Lost' ? 'red' : ''}">${esc(s)}</span>`;
+// Quick date buttons next to a call-back / follow-up date: fill the date only (counted in IST); the time stays optional.
+const QUICK_DATES = `<div class="quick-dates" role="group" aria-label="Quick dates">${[[1, 'Tomorrow'], [3, 'In 3 days'], [7, 'In a week']]
+  .map(([n, l]) => `<button class="chip-btn" type="button" data-days="${n}">${l}</button>`).join('')}</div>`;
+function wireQuickDates(root) {
+  root.addEventListener('click', e => {
+    const b = e.target.closest('[data-days]'); if (!b) return;
+    const input = b.closest('.field').querySelector('input[type=date]');
+    input.value = addDays(todayLocal(), Number(b.dataset.days));
+    input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true }));
+    b.parentElement.querySelectorAll('[data-days]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  });
+}
+
 function callbackText(cb, today) {
   if (!cb) return '<span class="pill amber">No time set</span>';
   const d = cb.slice(0, 10); const t = cb.length > 10 ? ' ' + fmtTime(cb.slice(11, 16)) : '';
@@ -125,7 +138,8 @@ export async function callForm(lead, after) {
       <fieldset><legend>Response *</legend><div class="resp-chips">${raw(opts.responses.map((r, i) =>
         `<label class="chip"><input type="radio" name="response" value="${esc(r)}" id="cl-r${i}"><span>${esc(r)}</span></label>`).join(''))}</div></fieldset>
       <div class="grid2 hidden" id="cl-later">
-        <div class="field"><label for="cl-cbd" id="cl-cbd-l">Call back on *</label><input id="cl-cbd" name="callback_date" type="date" value="${addDays(todayLocal(), 1)}"></div>
+        <div class="field"><label for="cl-cbd" id="cl-cbd-l">Call back on *</label><input id="cl-cbd" name="callback_date" type="date" value="${addDays(todayLocal(), 1)}">
+          ${raw(QUICK_DATES)}</div>
         <div class="field"><label for="cl-cbt">Time (IST)</label><input id="cl-cbt" name="callback_time" type="time"></div>
       </div>
       <p class="small muted hidden" id="cl-hint"></p>
@@ -134,6 +148,7 @@ export async function callForm(lead, after) {
     </form>`,
     foot: '<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="call-form" id="cl-save">Save call</button>',
     onMount: (d, close) => {
+      wireQuickDates(d);
       const form = d.querySelector('#call-form'); const $ = s => form.querySelector(s);
       const hints = {
         'Not Available': 'Goes to Reconnect, to try again.',

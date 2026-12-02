@@ -431,6 +431,8 @@ what is already in. Reps named in the sheet without a login (e.g. Rasika) are ad
 them sign in, open Users → Edit, set their real email and a password, and tick "Can sign in". The sheet has no call-back
 times, so imported Call Later leads show as due now.
 
+- **Quick dates:** in Log a call, **Tomorrow**, **In 3 days** and **In a week** next to the call-back / follow-up date fill the date only (counted in IST); the time stays optional.
+
 ## Parent feedback
 
 - **After a class:** when a class is marked Completed, the teacher or Manager can copy a WhatsApp-ready message with a
