@@ -1,4 +1,6 @@
 // Family login: sign in with the WhatsApp number and the code from our link; registration form; home for each child.
+import { practiceBand, notePractice } from './practice-band.js';
+practiceBand(); // a link made during Demo time: yellow "Practice link" band
 import { mountStudentPage, payNow } from './student-page.js';
 import { mountPushCard, mountPushSettings, turnOff } from './push.js';
 import { zoneOptions } from './tz.js';
@@ -19,6 +21,7 @@ const store = { get: k => { try { return localStorage.getItem(k); } catch { retu
 
 async function call(method, url, body) {
   const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'nm-app' }, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
+  notePractice(r);
   const j = await r.json().catch(() => ({}));
   if (r.status === 503 && j.code === 'DOWNTIME') { downtime(); const e = new Error('Downtime'); e.status = 503; e.downtime = true; throw e; }
   if (!r.ok) { const e = new Error(j.error || 'Something went wrong. Please try again.'); e.status = r.status; e.field = j.field; throw e; }

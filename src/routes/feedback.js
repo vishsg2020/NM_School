@@ -2,6 +2,7 @@
 // Class and course feedback: links parents open without logging in, the teacher's end-of-course report,
 // and the Manager's view of the answers.
 const crypto = require('crypto');
+const { linkToken } = require('../demo-context');
 const { audit } = require('../audit');
 const { notify, fmtWhen } = require('../notify');
 const { bad, notFound, conflict, str, int, oneOf, idParam } = require('../util');
@@ -46,7 +47,7 @@ async function feedbackSummary(db, month) {
 module.exports = (app, { db , access }) => {
   const { perm, requireAdmin: admin } = access;
   const ownClass = (user, teacherId) => user.role === 'manager' || (user.role === 'teacher' && user.teacher_id === teacherId);
-  const newToken = () => crypto.randomBytes(18).toString('base64url');
+  const newToken = () => linkToken(crypto.randomBytes(18).toString('base64url'));
 
   // ---------- Links ----------
   app.post('/api/classes/:id/feedback-link', perm('classes'), async (req, res) => {
@@ -196,5 +197,5 @@ module.exports.publicRoutes = (app, { db }) => {
 module.exports.feedbackSummary = feedbackSummary;
 module.exports.submitFeedback = submitFeedback;
 module.exports.loadByToken = loadByToken;
-module.exports.newToken = () => crypto.randomBytes(18).toString('base64url');
+module.exports.newToken = () => linkToken(crypto.randomBytes(18).toString('base64url'));
 module.exports.NEXT_LEVELS = NEXT_LEVELS;

@@ -1,4 +1,6 @@
 // Parents' feedback page (no login). The link's token identifies the class or course.
+import { practiceBand } from './practice-band.js';
+practiceBand(); // a link made during Demo time: yellow "Practice link" band
 import { esc, MONTHS } from './shared.js';
 const token = location.pathname.split('/').filter(Boolean).pop();
 const box = document.getElementById('fb');

@@ -2,6 +2,7 @@
 // PT-03 student actions: red flag (Admin alerted), Remove = archive (future classes cancelled, history kept; the Admin
 // can restore), and the monitor link: a no-login page with student, course, teacher, classes and payment status.
 const crypto = require('crypto');
+const { linkToken } = require('../demo-context');
 const { audit } = require('../audit');
 const { notify } = require('../notify');
 const { sendEmail } = require('../email');
@@ -85,7 +86,7 @@ module.exports = (app, { db, access }) => {
     if (s.archived_at) throw bad('This student is removed');
     const off = bool(req.body?.off); const renew = bool(req.body?.renew);
     if (!off && s.monitor_token && !renew) return res.json({ token: s.monitor_token });
-    const token = off ? null : crypto.randomBytes(18).toString('base64url');
+    const token = off ? null : linkToken(crypto.randomBytes(18).toString('base64url'));
     await db.tx(async t => {
       await t.run('UPDATE students SET monitor_token = ? WHERE id = ?', [token, s.id]);
       await audit(t, req.user, 'student', s.id, off ? 'monitor_link_off' : renew ? 'monitor_link_renewed' : 'monitor_link_created', null, null);

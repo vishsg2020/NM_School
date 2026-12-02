@@ -7,6 +7,7 @@
 // the first affected class, the case's default is applied (substitute if one is free, otherwise move).
 // Holidays: classes on a closed holiday move to the end of each course, or are cancelled without make-up.
 const crypto = require('crypto');
+const { linkToken } = require('./demo-context');
 const { audit } = require('./audit');
 const { notify } = require('./notify');
 const { refreshEndDate, closedDates } = require('./school-rules');
@@ -127,7 +128,7 @@ async function createCase(t, { teacherId, from, to, dayPart = 'full', split = nu
 async function insertChoice(t, caseId, c) {
   await t.run(`INSERT INTO leave_choices (case_id, enrollment_id, is_group, label, class_ids, first_at, substitute_id, token)
     VALUES (?,?,?,?,?,?,?,?)`, [caseId, c.enrollment_id, c.is_group ? 1 : 0, c.label, c.classes.map(x => x.id).join(','), c.first_at,
-    c.substitute ? c.substitute.id : null, c.is_group ? null : crypto.randomBytes(9).toString('base64url')]);
+    c.substitute ? c.substitute.id : null, c.is_group ? null : linkToken(crypto.randomBytes(9).toString('base64url'))]);
 }
 
 /** Adds one class after the enrollment's last class, on its weekly days, skipping closed days and the teacher's leave. */

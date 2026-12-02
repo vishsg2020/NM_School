@@ -1,5 +1,7 @@
 // Monitor page (no login, PT-03): one student's course, teacher, weekly slot, how classes are held, attendance,
 // upcoming and recent classes, and payment status. The Manager can switch the link off or replace it.
+import { practiceBand } from './practice-band.js';
+practiceBand(); // a link made during Demo time: yellow "Practice link" band
 import { esc, MONTHS } from './shared.js';
 const token = location.pathname.split('/').filter(Boolean).pop();
 const box = document.getElementById('sp');

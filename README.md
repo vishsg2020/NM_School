@@ -344,8 +344,13 @@ with dates moved to around today). Nothing done in the demo reaches the real tab
   has every migration and a test query really lands there.
 - Demo queries run in their own transaction with `search_path` set to `demo` only (no `public` behind it), after checking
   `current_schema()` is `demo`; otherwise nothing runs.
-- Always the real data: sign-in and sessions, Users and Roles & access (locked while the demo is on), the Demo time switch,
-  public links (class page, feedback, receipts, payments, leave choice), webhooks and the scheduled alerts.
+- Always the real data: sign-in and sessions, Users and Roles & access (locked while the demo is on, except **Sign out
+  everywhere**), the Demo time switch, public links made before the demo (class page, feedback, receipts, payments,
+  leave choice), webhooks and the scheduled alerts.
+- **Practice links:** a link made during Demo time (student page, rating, monitor, leave choice, receipt, family sign-in)
+  is marked (token `p~…`; family sign-in code starting with `0`). Opening it, during or after the demo, runs on the
+  practice copy only and the page shows a yellow **Practice link** band (the API answer carries `X-NM-Practice: 1`).
+  A family signed in through a practice link stays on the practice copy.
 - Teachers and the family login see a Downtime screen. Google Meet, Razorpay links, emails and the NM Office sync are off
   in the demo. Start, stop and reset are in the audit log.
 - Make a new sample: `node scripts/seed-demo.js ./data/demo-pg && node scripts/export-demo-sample.js ./data/demo-pg`.

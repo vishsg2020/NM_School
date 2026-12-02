@@ -1,5 +1,7 @@
 // Teacher leave (round 2, no login): the family chooses a class with a substitute teacher or to move the classes to
 // after the course ends. One answer per link; the PIN is the last 4 digits of the family's phone number.
+import { practiceBand } from './practice-band.js';
+practiceBand(); // a link made during Demo time: yellow "Practice link" band
 import { esc, MONTHS } from './shared.js';
 const token = location.pathname.split('/').filter(Boolean).pop();
 const box = document.getElementById('sp');

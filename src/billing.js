@@ -4,6 +4,7 @@
 // GST (when registered) is worked out when the receipt is issued and kept on the payment, so later changes to the
 // rate never alter a receipt already issued.
 const crypto = require('crypto');
+const { linkToken } = require('./demo-context');
 const { bad, str, today } = require('./util');
 
 const KEY = 'business';
@@ -80,7 +81,7 @@ async function issueReceipts(db, { paymentId = null } = {}) {
       const c = await t.get(`INSERT INTO receipt_counters (fy, last) VALUES (?, 1) ON CONFLICT (fy) DO UPDATE SET last = receipt_counters.last + 1 RETURNING last`, [fy]);
       const g = gstFor(b, p.amount, p.date);
       await t.run(`UPDATE payments SET receipt_no = ?, receipt_token = ?, receipt_at = now_iso(), gst_percent = ?, gst_amount = ?, gst_mode = ? WHERE id = ?`,
-        [`${b.receipt_prefix}/${fy}/${String(c.last).padStart(4, '0')}`, crypto.randomBytes(12).toString('base64url'), g.percent, g.mode ? g.amount : null, g.mode, p.id]);
+        [`${b.receipt_prefix}/${fy}/${String(c.last).padStart(4, '0')}`, linkToken(crypto.randomBytes(12).toString('base64url')), g.percent, g.mode ? g.amount : null, g.mode, p.id]);
       n++;
     });
   }

@@ -1,4 +1,6 @@
 // Parents' student page (no login): teacher, weekly slot, progress, class calendar, end date and terms.
+import { practiceBand } from './practice-band.js';
+practiceBand(); // a link made during Demo time: yellow "Practice link" band
 import { esc, MONTHS_LONG as MONTHS } from './shared.js';
 import { mountNextClass } from './next-class.js';
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

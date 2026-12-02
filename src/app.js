@@ -7,7 +7,7 @@ const sso = require('./sso');
 const { createAccess } = require('./access');
 const { HttpError } = require('./util');
 const { createDemoDb, createSwitchDb } = require('./db');
-const { demoContext } = require('./demo-context');
+const { demoContext, isPracticeToken, isPracticeCode } = require('./demo-context');
 const demoTime = require('./demo');
 
 // Demo time: these always use the real data — sign-in, users and Roles & access, the Demo time switch itself, and
@@ -63,8 +63,21 @@ function createApp(realDb) {
   app.locals.onboardingEmail = require('./email').emailHooks(db).onboardingAlert;
   const ctx = { db, realDb, demoDb, auth, access };
 
+  // Practice links: a link made during Demo time (its token starts with "p~", a family sign-in code with "0", or the family
+  // sign-in it started) opens the practice copy, never the real data, during and after the demo. Pages show a
+  // "Practice link" band when the answer carries X-NM-Practice.
+  app.use('/api', (req, res, next) => {
+    const seg = req.path.split('/').some(x => { try { return isPracticeToken(decodeURIComponent(x)); } catch { return false; } });
+    const fam = req.cookies && req.cookies.nm_family;
+    const practice = seg || isPracticeToken(fam) || (req.path === '/family/signin' && isPracticeCode(req.body && req.body.code));
+    if (!practice) return next();
+    res.set('X-NM-Practice', '1');
+    demoContext.run({ demo: true, practice: true }, next);
+  });
+
   // Demo time switch: checked on every API request (in the REAL settings), so everyone moves over on their next click.
   app.use('/api', async (req, res, next) => {
+    if (demoContext.getStore() && demoContext.getStore().practice) return next(); // practice links: already on the practice copy
     try {
       const st = await demoTime.state(realDb);
       res.set('X-NM-Demo', st.on ? '1' : '0');

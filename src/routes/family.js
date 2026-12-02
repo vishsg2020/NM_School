@@ -5,6 +5,7 @@
 // later; every edit goes to the student's history. They see their children's classes, fees, teacher's notes, and can
 // rate the day's class.
 const crypto = require('crypto');
+const { linkToken, familyCode } = require('../demo-context');
 const { audit, history } = require('../audit');
 const { HttpError, bad, notFound, str, oneOf, bool, idParam, int, normPhone, isValidDate, today, baseUrl, isEmail } = require('../util');
 const tz = require('../tz');
@@ -36,7 +37,7 @@ async function findFamily(db, phoneNorm, lock = '') {
   const rows = await db.all(`SELECT * FROM families WHERE right(phone_norm, 9) = ? ${lock}`, [tail(phoneNorm)]);
   return rows.find(f => same(f.phone_norm, phoneNorm)) || null;
 }
-const newCode = () => Array.from(crypto.randomBytes(8), b => ALPHABET[b % ALPHABET.length]).join('');
+const newCode = () => familyCode(Array.from(crypto.randomBytes(8), b => ALPHABET[b % ALPHABET.length]).join(''));
 const plusDays = n => new Date(Date.now() + n * 864e5).toISOString();
 
 /** The family's children: every student whose parent number is the family's number (siblings included). */
@@ -194,7 +195,7 @@ module.exports.publicRoutes = (app, { db }) => {
     };
     if (!c || c.used_at || c.expires_at < new Date().toISOString() || c.tries >= MAX_TRIES) await fail('This sign-in link has expired or was already used. Ask us on WhatsApp for a new one: +91 96452 09001');
     if (!same(phone, c.phone_norm)) await fail('That WhatsApp number does not match this link. Type the number we message you on, with the country code.');
-    const token = crypto.randomBytes(32).toString('base64url');
+    const token = linkToken(crypto.randomBytes(32).toString('base64url')); // a practice sign-in stays on the practice copy
     await db.tx(async t => {
       const r = await t.run('UPDATE family_codes SET used_at = ? WHERE id = ? AND used_at IS NULL', [new Date().toISOString(), c.id]);
       if (!r.rowCount) throw bad('This sign-in link was already used. Ask us on WhatsApp for a new one.');

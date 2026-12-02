@@ -1,6 +1,7 @@
 'use strict';
 // AD-02: a public page for the parent (no login) — teacher, weekly slot, class calendar, end date and terms.
 const crypto = require('crypto');
+const { linkToken } = require('../demo-context');
 const { audit } = require('../audit');
 const { notFound, str, idParam, bool, today, int, baseUrl } = require('../util');
 const CD = require('../class-day');
@@ -30,7 +31,7 @@ module.exports = (app, { db , access }) => {
     const renew = bool(req.body?.renew);
     if (e.share_token && !renew) return res.json({ token: e.share_token });
     if (renew && req.user.role !== 'manager') throw notFound('Enrollment');
-    const token = crypto.randomBytes(18).toString('base64url');
+    const token = linkToken(crypto.randomBytes(18).toString('base64url'));
     await db.tx(async t => {
       await t.run('UPDATE enrollments SET share_token = ? WHERE id = ?', [token, e.id]);
       await audit(t, req.user, 'enrollment', e.id, renew ? 'student_page_link_renewed' : 'student_page_link_created', null, null);
