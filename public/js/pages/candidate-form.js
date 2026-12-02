@@ -15,6 +15,16 @@ function meetButtons(c) {
   return `<button class="btn small" type="button" data-copy-link="${esc(c.meet_link)}">Copy meeting link</button>
     <button class="btn small" type="button" data-copy-msg>Copy invite message</button>`;
 }
+/** "Not decided yet": clears the days, time and class type; picking any of them again unticks it. */
+function wireUndecided(form) {
+  const box = form.querySelector('#c-undecided'); if (!box) return;
+  const fields = () => [...form.querySelectorAll('[name^="pd"], [name="pref_time"], [name="wanted_mode"]')];
+  const clear = () => fields().forEach(x => { if (x.type === 'checkbox') x.checked = false; else x.value = ''; x.dispatchEvent(new Event('input', { bubbles: true })); });
+  if (box.checked) clear();
+  box.addEventListener('change', () => { if (box.checked) clear(); });
+  form.addEventListener('change', e => { if (e.target !== box && fields().includes(e.target) && (e.target.checked || e.target.value)) box.checked = false; });
+}
+
 export function wireMeetButtons(root, c) {
   root.querySelectorAll('[data-copy-link]').forEach(b => b.addEventListener('click', () => copyText(c.meet_link, 'Meeting link copied')));
   root.querySelectorAll('[data-copy-msg]').forEach(b => b.addEventListener('click', () => copyText(meetMessage(c), 'Invite message copied')));
@@ -134,7 +144,8 @@ export function candidateForm(c, after, { prefill = null, callLead = null } = {}
         ${raw(editing ? `<label class="check" data-proc-not-demo><input type="checkbox" name="cancelled" ${c.status === 'Cancelled' ? 'checked' : ''}> Cancelled (not joining)</label>` : '')}
         <p class="small muted" data-proc="demo">The Manager is alerted to arrange the demo with a teacher.</p>
       </fieldset>
-      <fieldset><legend>Class time wanted</legend>
+      <fieldset><legend>Class time wanted <span class="muted small">(optional)</span></legend>
+        ${raw(`<label class="check undecided"><input type="checkbox" id="c-undecided" ${src && !src.pref_time && !src.wanted_mode ? 'checked' : ''}> Not decided yet</label>`)}
         <div class="grid2">
           <div class="field"><label for="c-tz">Family time zone</label><select id="c-tz" name="family_tz">${raw(zoneOptions(src?.family_tz))}</select><div class="hint" id="c-tz-hint"></div></div>
           <div class="field"><label for="c-mode">Class type wanted</label><select id="c-mode" name="wanted_mode">${raw(options([['1:1', '1:1'], ['3:1', '3:1 group'], ['10:1', '10:1 batch']], src?.wanted_mode ?? '', 'Not sure yet'))}</select></div>
@@ -184,13 +195,14 @@ export function candidateForm(c, after, { prefill = null, callLead = null } = {}
         </div>
         <div id="clash-box"></div>
       </div>
-      <div class="field"><span class="label">Class time wanted</span>
+      <div class="field"><span class="label">Class time wanted <span class="muted small">(optional)</span></span>
+        ${raw(`<label class="check undecided"><input type="checkbox" id="c-undecided" ${src && !src.pref_time && !src.wanted_mode ? 'checked' : ''}> Not decided yet</label>`)}
         <div class="want-row"><div class="chips" role="group" aria-label="Preferred days">
           ${raw(WEEKDAYS.map((d, i) => `<label class="chip"><input type="checkbox" name="pd${i}" ${(src?.pref_days ?? '1,2,3,4,5').split(',').includes(String(i)) ? 'checked' : ''}><span>${d}</span></label>`).join(''))}</div>
           <input id="c-ptime" name="pref_time" type="time" value="${src?.pref_time}" aria-label="Time wanted (IST)">
           <select id="c-mode" name="wanted_mode" aria-label="Class type wanted">${raw(options([['1:1', '1:1'], ['3:1', 'Batch of 3'], ['10:1', 'Batch of 10']], src?.wanted_mode ?? '', 'Class type?'))}</select>
         </div><div class="hint" id="c-ftime-h"></div></div>
-      <details class="more"><summary>More details <span class="muted small">(optional: gender, relationship, student's phone, email, address, notes, time zone, sales rep)</span></summary>
+      <details class="more"><summary>More details <span class="muted small">(optional: gender, relationship, student's phone, email, address, time zone, sales rep)</span></summary>
         <div class="grid3">
           <div class="field"><label for="c-gender">Gender</label><select id="c-gender" name="gender">${raw(options(GENDERS, src?.gender, 'Select'))}</select></div>
           <div class="field"><label for="c-rel">Relationship</label><select id="c-rel" name="parent_relationship">${raw(options(RELATIONSHIPS, src?.parent_relationship, 'Select'))}</select></div>
@@ -206,14 +218,16 @@ export function candidateForm(c, after, { prefill = null, callLead = null } = {}
           <div class="field"><label for="c-rep">Sales rep *</label><select id="c-rep" name="sales_rep_id" required>${raw(options(state.reps.filter(r => r.active || r.id === repDefault).map(r => [r.id, r.name]), repDefault, 'Select'))}</select></div>
           <div class="field"><label for="c-lead">Lead ID</label><input id="c-lead" name="lead_id" maxlength="30" placeholder="Made for you"></div>
         </div>
-        <div class="field"><label for="c-notes">Notes</label><textarea id="c-notes" name="notes" maxlength="2000">${src?.notes}</textarea></div>
       </details>
+      <div class="field"><label for="c-notes">Note <span class="muted small">(optional: anything about this family)</span></label><textarea id="c-notes" name="notes" rows="2" maxlength="2000">${src?.notes}</textarea>
+        <div class="hint">Shows on the candidate and later on the student profile, for everyone working with the family.</div></div>
       <div id="dup-box"></div>
     </form>`;
 
   const fullMount = (d, close) => {
   const form = d.querySelector('#cand-form');
   const $ = sel => form.querySelector(sel);
+  wireUndecided(form);
   const show = (el, on) => { el.classList.toggle('hidden', !on); el.querySelectorAll('input, select, textarea').forEach(x => { x.disabled = !on; }); };
 
   // Age < 18 shows the parent section; its phone field becomes the main contact number.
@@ -355,6 +369,7 @@ export function candidateForm(c, after, { prefill = null, callLead = null } = {}
 function shortFormMount(d, close, { src, key, callLead, after, isMgr }) {
   const form = d.querySelector('#cand-form');
   const $ = sel => form.querySelector(sel);
+  wireUndecided(form);
   const show = (el, on) => { el.classList.toggle('hidden', !on); el.querySelectorAll('input, select, textarea').forEach(x => { x.disabled = !on; }); };
   const isMinor = () => $('#c-age').value === '' || Number($('#c-age').value) < ADULT_AGE;
   const syncAge = () => {

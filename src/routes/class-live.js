@@ -170,10 +170,17 @@ module.exports = (app, { db, access }) => {
     const zoneNow = s.family_tz && s.family_tz !== 'Asia/Kolkata' ? require('../tz').familyLabel(istOf(now), s.family_tz) : null;
     const withMs = c => c && { ...c, start_ms: istMs(c.scheduled_at), end_ms: istMs(c.scheduled_at) + c.duration_min * 60e3, open_ms: istMs(c.scheduled_at) - START_BEFORE * 60e3,
       local: s.family_tz ? require('../tz').familyLabel(c.scheduled_at, s.family_tz) : null };
+    // Graduation and post-test on the class page: this course when it is ready or graduated, and an earlier graduated
+    // course whose post-test is not done yet (the student may already be on the next level).
+    const gradOpen = await db.all(`SELECT e.id FROM enrollments e LEFT JOIN post_tests p ON p.enrollment_id = e.id
+      WHERE e.student_id = @sid AND e.graduated_at IS NOT NULL AND (p.id IS NULL OR p.status <> 'Done') ${isMgr ? '' : 'AND e.teacher_id = @tid'}
+      ORDER BY e.id DESC LIMIT 2`, { sid, tid: req.user.teacher_id || -1 });
+    const grad_ids = [...new Set([...(e && ['Active', 'Completed'].includes(e.status) ? [e.id] : []), ...gradOpen.map(r => r.id)])];
     res.set('Cache-Control', 'no-store');
     res.json({
       now, start_before: START_BEFORE, no_show_after: NO_SHOW_AFTER,
       student: { id: s.id, name: s.student_name, first: s.first_name || s.student_name.split(' ')[0], age: s.age, ml_home: s.ml_home, parent: s.parent_name, family_zone: s.family_tz || null, family_now: zoneNow },
+      grad_ids,
       course: e ? { id: e.id, course: e.course, class_mode: e.class_mode, status: e.status, total: e.total_classes, done: e.completed_classes, teacher: e.teacher_name, meet_link: !!e.meet_link } : null,
       today: withMs(today), last: last || null, next: next.map(withMs), tips,
       setup: req.user.teacher_id ? await checkToday(db, req.user.teacher_id) : null,

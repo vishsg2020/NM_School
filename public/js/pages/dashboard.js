@@ -37,9 +37,9 @@ export async function render(page) {
           metric('Follow-ups due', m.followups_due, '#/pretests?followup=due', m.followups_due ? 'attention' : ''),
         ])}
         ${group('Admissions & students', [
-          metric('Total students', m.total_students, '#/students'),
+          metric('Total students', m.total_students, '#/students?status=all'),
           metric('Active enrollments', m.active_enrollments, '#/students?status=active'),
-          metric('New admissions this month', m.new_admissions_month, `#/students?admitted=${d.month}`),
+          metric('New admissions this month', m.new_admissions_month, `#/students?status=all&admitted=${d.month}`),
           metric('Confirmed, awaiting setup', m.awaiting_setup, '#/admissions', m.awaiting_setup ? 'attention' : ''),
           metric('Finishing soon, not renewed', m.finishing_soon, '#/students?status=finishing', m.finishing_soon ? 'attention' : ''),
           metric('Renewals this month', m.renewals_month, `#/students?status=renewed&renewed=${d.month}`),

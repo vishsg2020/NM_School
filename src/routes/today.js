@@ -146,6 +146,24 @@ module.exports = (app, { db, access }) => {
         sub: 'send the coupon and community invite', action: { type: 'student', id: r.student_id, label: 'Send message', primary: true } });
     }
 
+    // ---- Ready to graduate (all classes done or past the end date), and post-tests planned.
+    if (can('students') && (mgr || teacher)) {
+      const rows = await db.all(`SELECT e.id, e.course, e.class_mode, e.end_date, s.id AS student_id, c.student_name
+        FROM enrollments e JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id
+        WHERE e.status = 'Active' AND e.graduated_at IS NULL AND e.total_classes > 0 AND s.archived_at IS NULL
+          AND (e.completed_classes >= e.total_classes OR (e.end_date IS NOT NULL AND e.end_date < @day))
+          ${teacher ? 'AND e.teacher_id = @tid' : ''}`, { day, tid: user.teacher_id || -1 });
+      for (const r of rows) add('today', { kind: 'course', label: 'Ready to graduate', title: `${r.student_name} · ${r.course} ${r.class_mode}`,
+        sub: 'mark as graduated, then the post-test', action: { type: 'student', id: r.student_id, label: 'Open', primary: true } });
+      const pts = await db.all(`SELECT p.scheduled_at, e.course, s.id AS student_id, c.student_name, t.name AS teacher_name
+        FROM post_tests p JOIN enrollments e ON e.id = p.enrollment_id JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id
+        LEFT JOIN teachers t ON t.id = p.teacher_id
+        WHERE p.status = 'Scheduled' AND p.scheduled_at IS NOT NULL AND substr(p.scheduled_at,1,10) <= @next ${teacher ? 'AND p.teacher_id = @tid' : ''}`,
+      { next, tid: user.teacher_id || -1 });
+      for (const r of pts) add(bucket(r.scheduled_at.slice(0, 10)), { kind: 'course', label: 'Post-test', at: r.scheduled_at, title: `${r.student_name} · ${r.course}`,
+        sub: r.teacher_name || '', action: { type: 'student', id: r.student_id, label: 'Add result' } });
+    }
+
     // ---- Paused for more than a week.
     if (can('students') && mgr) {
       const rows = await db.all(`SELECT e.id, e.course, e.class_mode, s.id AS student_id, c.student_name, ep.paused_from, ep.reason

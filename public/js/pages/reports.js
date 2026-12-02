@@ -38,7 +38,7 @@ export async function render(page, { query }) {
       <button class="btn" type="button" id="rep-print">Print / save as PDF</button></div></div>
     <div class="metric-groups">
       <section class="metric-group"><h2>${label}</h2>
-        <a class="metric" href="${all ? '#/students' : `#/students?admitted=${month}`}"><span class="metric-label">Admissions</span><span class="metric-value">${r.totals.admissions_in_month}</span></a>
+        <a class="metric" href="${all ? '#/students?status=all' : `#/students?status=all&admitted=${month}`}"><span class="metric-label">Admissions</span><span class="metric-value">${r.totals.admissions_in_month}</span></a>
         <a class="metric" href="${all ? '#/students?status=renewed' : `#/students?status=renewed&renewed=${month}`}"><span class="metric-label">Renewals</span><span class="metric-value">${r.totals.renewals_in_month}</span></a>
         <a class="metric" href="${all ? '#/payments?status=Paid' : `#/payments?status=Paid&date_from=${month}-01&date_to=${month}-31`}"><span class="metric-label">Fees collected</span><span class="metric-value">${inr(r.totals.collected_in_month)}</span></a></section>
       <section class="metric-group"><h2>Outstanding now</h2>

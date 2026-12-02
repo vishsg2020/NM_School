@@ -505,6 +505,10 @@ module.exports = (app, { db , access }) => {
   // ID proof: Manager only. Student photo: also the student's teaching teacher.
   const canSeeFile = async (user, c, f) => {
     if (f.kind === 'id_proof') return user.role === 'manager';
+    // A post-test paper: the Manager, or a teacher of that course.
+    if (f.kind === 'post_test') return user.role === 'manager' || (user.role === 'teacher' && !!(await db.get(`SELECT 1 AS x FROM post_tests p
+      JOIN enrollments e ON e.id = p.enrollment_id WHERE p.id = ? AND (e.teacher_id = ? OR EXISTS (SELECT 1 FROM classes x WHERE x.enrollment_id = e.id AND x.teacher_id = ?))`,
+    [f.post_test_id, user.teacher_id, user.teacher_id])));
     if (canSee(user, c)) return true;
     return f.kind === 'student_photo' && user.role === 'teacher' && !!(await db.get(`SELECT 1 AS x FROM enrollments e JOIN students s ON s.id = e.student_id
       WHERE s.candidate_id = ? AND e.teacher_id = ?`, [c.id, user.teacher_id]));

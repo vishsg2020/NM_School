@@ -1159,3 +1159,15 @@ details.more[open] > summary { margin-bottom: 10px; }
 .cp [hidden] { display: none !important; }
 .cp, .cp > *, .cp-two > *, .cp-log-body > *, .cp-step > * { min-width: 0; }
 .cp-list li span:last-child { white-space: normal; text-align: right; }
+/* Graduation and post-test */
+.list-head{font-size:1.05rem;margin:18px 0 8px}
+.grad-slot:empty{display:none}
+.grad-slot{margin-top:12px}
+.grad-done{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
+.grad-post{border:1px solid var(--line);border-radius:12px;padding:14px;display:grid;gap:10px}
+.grad-post h3{margin:0;font-size:1rem}
+.grad-post .seg{max-width:100%}
+.grad-ready .grad-btns{margin-top:8px}
+.grad-pre{margin:0}
+.pre-line{white-space:pre-line}
+.undecided{margin:2px 0 6px}

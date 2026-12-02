@@ -5,6 +5,7 @@
 import { api, get, esc, toast } from '../core.js';
 import { startClass } from './live.js';
 import { changeForm, activityForm, offerFeedback } from './classes.js';
+import { mountGraduation } from '../graduation.js';
 
 const ist = ms => new Date(ms).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s?(am|pm)$/i, (_, x) => ' ' + x.toUpperCase());
 const dayName = at => new Date(Date.parse(`${at.slice(0, 16)}:00+05:30`)).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short' });
@@ -44,11 +45,14 @@ export async function renderClassPage(page, { id }) {
       ${s.family_now ? `<span class="chip g">Family's time now: ${esc(s.family_now)}</span>` : ''}${s.age ? `<span class="chip g">Age ${s.age}</span>` : ''}${s.ml_home ? `<span class="chip g">Malayalam at home: ${esc(s.ml_home.toLowerCase())}</span>` : ''}</div>
     <section class="cp-hero" id="cp-hero" aria-live="polite"></section>
     <section class="cp-log" id="cp-log" hidden></section>
+    <div id="cp-grad">${(d.grad_ids || []).map(gid => `<section class="panel grad-slot" data-grad-slot="${gid}" hidden></section>`).join('')}</div>
     <div class="cp-two">
       <section class="panel" id="cp-last"></section>
       <section class="panel" id="cp-next"></section>
     </div></div>`;
   const hero = page.querySelector('#cp-hero'); const log = page.querySelector('#cp-log');
+  // Course end: mark Graduated, then the post-test (hidden until the course is ready).
+  page.querySelectorAll('[data-grad-slot]').forEach(el => mountGraduation(el, Number(el.dataset.gradSlot), { onChange: () => refresh() }));
 
   // ---- Today's class card ----
   let shown = null;

@@ -6,19 +6,21 @@ import { historyList } from '../history.js';
 import { shrinkImage, guessType, toBase64 } from '../files.js';
 import { familyLabel } from '../tz.js';
 import { calledForm } from './today.js';
+import { mountGraduation } from '../graduation.js';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const slotText = e => (e.slot_days ? `${e.slot_days.split(',').map(d => DAYS[d]).join(', ')} at ${fmtTime(e.slot_time)} IST` : '—');
 
 export async function renderList(page, { query }) {
   let savedSort = null; try { savedSort = localStorage.getItem('nm.students.sort'); } catch { /* private mode */ }
-  const f = { q: query.q || '', status: query.status || '', admitted: query.admitted || '', sort: query.sort || savedSort || 'newest' };
+  const f = { q: query.q || '', status: query.status || 'active', admitted: query.admitted || '', sort: query.sort || savedSort || 'newest' };
   const linked = linkedFilters(query, can('manager') ? ['admitted_from', 'admitted_to', 'teacher', 'sales_rep', 'format'] : []);
   page.innerHTML = html`<div class="page-head"><div><h1>Students</h1>
     <div class="sub">${can('teacher') ? 'Students you teach.' : 'Every child with a Confirmed pre-test.'}</div></div></div>
     <form class="filters" id="sf" role="search" aria-label="Filter students">
       <div class="field grow"><label for="s-q">Search</label><input id="s-q" name="q" type="search" value="${f.q}" placeholder="Student, parent, Lead ID, Student ID"></div>
-      ${raw(can('manager') ? `<div class="field"><label for="s-st">Enrollment</label><select id="s-st" name="status">${options([['active', 'Active enrollment'], ['finishing', 'Finishing soon (3 or fewer classes left)'], ['renewed', 'Renewed'], ['enrolled', 'Admitted (any enrollment)'], ['awaiting', 'Awaiting admission setup'], ['flagged', '⚑ Flagged'], ['risk', 'At risk of leaving'], ['events', 'Wants event news'], ['archived', 'Removed (archived)']], f.status, 'All')}</select></div>` : '')}
+      ${raw(can('manager') ? `<div class="field"><label for="s-st">Enrollment</label><select id="s-st" name="status">${options([['active', 'Active enrollment'], ['graduated', 'Graduated'], ['all', 'All'], ['finishing', 'Finishing soon (3 or fewer classes left)'], ['renewed', 'Renewed'], ['enrolled', 'Admitted (any enrollment)'], ['awaiting', 'Awaiting admission setup'], ['flagged', '⚑ Flagged'], ['risk', 'At risk of leaving'], ['events', 'Wants event news'], ['archived', 'Removed (archived)']], f.status)}</select></div>`
+    : `<div class="field"><label for="s-st">Show</label><select id="s-st" name="status">${options([['active', 'Active'], ['graduated', 'Graduated'], ['all', 'All']], f.status)}</select></div>`)}
       <div class="field"><label for="s-sort">Sort by</label><select id="s-sort" name="sort">${raw(options([['newest', 'Newest admission first'], ['oldest', 'Oldest first'], ['name', 'Name A–Z'], ['remaining', 'Fewest classes remaining'], ['end_date', 'End date (soonest)'], ['teacher', 'Teacher']], f.sort))}</select></div>
       <input type="hidden" name="admitted" value="${f.admitted}"><input type="hidden" name="material" value="${query.material || ''}">${raw(linked.hidden)}
       <button class="btn" type="button" id="s-clear">Clear filters</button>
@@ -57,15 +59,29 @@ export async function renderList(page, { query }) {
     try { localStorage.setItem('nm.students.sort', d.sort); } catch { /* private mode */ }
     const my = ++seq;
     try {
-      const rows = await get('/api/students?' + new URLSearchParams(Object.entries(d).filter(([, v]) => v)));
+      const showGrad = d.status === 'graduated' || d.status === 'all';
+      const [rows, grads] = await Promise.all([
+        d.status === 'graduated' ? [] : get('/api/students?' + new URLSearchParams(Object.entries(d).filter(([k, v]) => v && !(k === 'status' && v === 'all')))),
+        showGrad ? get('/api/graduates?' + new URLSearchParams({ q: d.q || '' })) : []]);
       if (my !== seq) return;
       lastRows = rows;
-      page.querySelector('#s-count').textContent = `${rows.length} student${rows.length === 1 ? '' : 's'}`;
-      list.innerHTML = table([
+      page.querySelector('#s-count').textContent = d.status === 'graduated' ? `${grads.length} graduated course${grads.length === 1 ? '' : 's'}`
+        : `${rows.length} student${rows.length === 1 ? '' : 's'}${showGrad ? ` · ${grads.length} graduated` : ''}`;
+      const gradTable = showGrad ? `<h2 class="list-head">Graduated</h2>` + table([
+        { label: 'Student', cell: r => `<a href="#/student/${r.student_id}">${esc(r.student_name)}</a><span class="sub">${esc(r.student_code)}</span>` },
+        { label: 'Graduated from', cell: r => `${esc(r.course)}<span class="sub">${esc(r.class_mode)} · ${esc(r.teacher_name)}</span>` },
+        { label: 'On', cell: r => `<span class="nowrap">${esc(fmtDate(r.graduated_at))}</span>` },
+        { label: 'Post-test', cell: r => (!r.pt_status ? pill('Not planned', 'amber').__raw
+          : r.pt_status === 'Done' ? pill(r.pt_score != null ? `Done · ${r.pt_score}` : 'Done', 'green').__raw + (r.pt_level ? `<span class="sub">${esc(r.pt_level)}</span>` : '')
+            : pill(`Scheduled · ${fmtDT(r.pt_at)}`, 'amber').__raw) },
+        { label: 'Next', cell: r => (r.renewed_to ? `Renewed to ${esc(r.renewed_to)}` : '<span class="muted">—</span>') },
+      ], grads, { empty: 'No graduates yet', emptyHint: ' A course shows here once its student is marked Graduated.' }) : '';
+      if (d.status === 'graduated') { list.innerHTML = gradTable; return; }
+      list.innerHTML = (showGrad ? `<h2 class="list-head">${d.status === 'all' ? 'All students' : 'Students'}</h2>` : '') + table([
         { label: 'Student', cell: r => `<a href="#/student/${r.id}">${esc(r.student_name)}</a>${r.flagged_at ? ` <span class="pill red" title="${esc(r.flag_note)}">⚑</span>` : ''}${r.archived_at ? ' <span class="pill red">Removed</span>' : ''}<span class="sub">${esc(r.student_code)} · ${esc(r.lead_id)}${r.age ? ' · age ' + r.age : ''}</span>` },
         { label: 'Parent', cell: r => esc(r.parent_name || '—') + (r.phone ? `<span class="sub">${esc(r.phone)}</span>` : '') },
         { label: 'Course', cell: r => (r.course ? `${esc(r.course)}<span class="sub">${esc(r.class_mode)} · ${esc(r.teacher_name)}</span>` : pill('Awaiting setup', 'amber').__raw) },
-        { label: 'Progress', cls: 'progress-cell', cell: r => (r.course ? `<progress max="${r.total_classes}" value="${r.completed_classes}" aria-label="Classes completed"></progress><span class="sub">${r.completed_classes} of ${r.total_classes} done · ${r.remaining_classes} left</span>` : '—') },
+        { label: 'Progress', cls: 'progress-cell', cell: r => (r.course ? `<progress max="${r.total_classes}" value="${r.completed_classes}" aria-label="Classes completed"></progress><span class="sub">${r.completed_classes} of ${r.total_classes} done · ${r.remaining_classes} left</span>${r.ready_to_graduate ? ' <span class="pill amber">Ready to graduate</span>' : ''}${r.graduated_at ? ' <span class="pill green">Graduated</span>' : ''}` : '—') },
         ...(d.status === 'risk' ? [] : [{ label: 'Admitted', cell: r => (r.admission_date ? `<span class="nowrap">${esc(fmtDate(r.admission_date))}</span>` : '—') },
           { label: 'End date', cell: r => (r.end_date ? `<span class="nowrap">${esc(fmtDate(r.end_date))}</span>` : '—') }]),
         { label: 'Status', cell: r => (r.enrollment_status ? pill(r.enrollment_status).__raw : '—') + (r.renewal_id ? '<span class="sub">Renewal saved</span>' : '') },
@@ -74,7 +90,7 @@ export async function renderList(page, { query }) {
           { label: '', cls: 'cell-actions', cell: r => `<button class="btn small primary" type="button" data-called="${r.id}">Called the family</button>` }] : []),
         ...(d.status === 'finishing' && can('manager') ? [{ label: 'Next', cell: r => `${r.next_level ? `Teacher says: <b>${esc(r.next_level)}</b>` : '<span class="muted">No end-of-course report yet</span>'}` },
           { label: '', cls: 'cell-actions', cell: r => `<button class="btn small primary" type="button" data-renew="${r.enrollment_id}" data-sid="${r.id}">Renew</button>` }] : []),
-      ], rows, { empty: 'No students found', emptyHint: can('teacher') ? ' Students appear when the Manager assigns them to you.' : '' });
+      ], rows, { empty: 'No students found', emptyHint: can('teacher') ? ' Students appear when the Manager assigns them to you.' : '' }) + gradTable;
     } catch (e) { if (my === seq) list.innerHTML = stateBox('error', 'Could not load students', e.message); }
   }
   let t;
@@ -88,7 +104,7 @@ export async function renderList(page, { query }) {
     openAdmission(st, load, { renew: e });
   });
   wireLinked(page, load);
-  page.querySelector('#s-clear').addEventListener('click', () => { clearLinked(page); form.querySelectorAll('input,select:not(#s-sort)').forEach(x => { x.value = ''; }); page.querySelector('.notice.info')?.remove(); load(); });
+  page.querySelector('#s-clear').addEventListener('click', () => { clearLinked(page); form.querySelectorAll('input,select:not(#s-sort)').forEach(x => { x.value = x.id === 's-st' ? 'active' : ''; }); page.querySelector('.notice.info')?.remove(); load(); });
   await load();
 }
 
@@ -103,6 +119,7 @@ export async function renderProfile(page, { id, query = {} }) {
     <div class="page-head"><div class="head-with-photo">
       ${raw(s.photo_file_id ? `<img class="head-photo" src="/api/files/${s.photo_file_id}" alt="">` : '')}
       <div><h1>${s.student_name} ${raw(s.flagged_at ? pill('⚑ Flagged', 'red').__raw : '')} ${raw(s.archived_at ? pill('Removed', 'red').__raw : '')}</h1>
+      ${raw(s.enrollments.filter(e => e.graduated_at).map(e => pill(`Graduated · ${e.course} · ${fmtDate(e.graduated_at)}`, 'green').__raw).join(' '))}
       <div class="sub">${s.student_code} · ${s.lead_id} · Sales rep ${s.sales_rep_name}</div></div></div>
       <div class="actions"><a class="btn primary" href="#/student/${s.id}?view=class">Today's class page</a><a class="btn" href="#/classes?student=${s.id}">Class activity</a><a class="btn" href="#/candidate/${s.candidate_id}">Onboarding record</a>
         ${raw(isMgr && !s.archived_at ? `<button class="btn" type="button" id="st-flag">${s.flagged_at ? 'Clear flag' : '⚑ Flag'}</button>` : '')}
@@ -121,11 +138,15 @@ export async function renderProfile(page, { id, query = {} }) {
           <dt>Parent</dt><dd>${s.parent_name || '—'}</dd>
           ${raw(s.phone ? `<dt>Phone</dt><dd><a href="tel:${esc(s.phone)}">${esc(s.phone)}</a></dd>` : '')}
           <dt>Age</dt><dd>${s.age ?? '—'}</dd><dt>Location</dt><dd>${s.location || '—'}</dd>
+          ${raw(s.notes ? `<dt>Note</dt><dd class="pre-line">${esc(s.notes)}</dd>` : '')}
           <div id="fam-facts" class="facts-more"></div>
         </dl></section>
         ${raw(s.result ? html`<section class="panel"><h2>Pre-test</h2><dl class="facts">
           <dt>Recommended</dt><dd>${s.result.recommended_course}</dd><dt>Teacher</dt><dd>${s.result.teacher_name}</dd>
-          <dt>Assessment</dt><dd>${s.result.assessment}</dd></dl></section>` : '')}
+          <dt>Assessment</dt><dd>${s.result.assessment}</dd></dl></section>`
+    : isMgr ? `<section class="panel demo-optional"><div class="row"><h2>Demo / pre-test</h2><span class="pill">Optional</span></div>
+          <p class="small muted">${s.pretest_teacher_id ? 'A demo teacher is assigned; the result is not recorded yet.' : 'This student joined without a demo.'} Add one if you want a starting level to compare with the post-test.</p>
+          <div class="row"><a class="btn small" href="#/candidate/${s.candidate_id}">${s.pretest_teacher_id ? 'Change demo teacher' : 'Assign demo teacher'}</a><a class="btn small" href="#/candidate/${s.candidate_id}">Add demo result</a></div></section>` : '')}
       </div>
     </div>`;
   page.querySelector('#edit-ident')?.addEventListener('click', () => identityForm(s, reload));
@@ -137,7 +158,7 @@ export async function renderProfile(page, { id, query = {} }) {
     return;
   }
   wrap.innerHTML = s.enrollments.map(e => html`<section class="panel" data-enr="${e.id}">
-      <div class="row"><h2>${e.course} · ${e.class_mode}</h2>${raw(pill(e.status).__raw)}<span class="spacer"></span>
+      <div class="row"><h2>${e.course} · ${e.class_mode}</h2>${raw(e.graduated_at ? pill('Graduated', 'green').__raw : pill(e.status).__raw)}${raw(!e.graduated_at && e.status === 'Active' && e.total_classes > 0 && (e.completed_classes >= e.total_classes || (e.end_date && e.end_date < today)) ? ' ' + pill('Ready to graduate', 'amber').__raw : '')}<span class="spacer"></span>
         ${raw(['Active', 'Upcoming'].includes(e.status) ? '<button class="btn small primary" type="button" data-act="schedule">Schedule classes</button>' : '')}
         ${raw(isMgr && e.status === 'Upcoming' ? '<button class="btn small" type="button" data-act="start">Start this course now</button>' : '')}
         ${raw(isMgr && ['Active', 'Completed'].includes(e.status) && !s.enrollments.some(x => x.renewal_of === e.id) ? `<button class="btn small ${e.remaining_classes <= 3 ? 'primary' : ''}" type="button" data-act="renew">Renew</button>` : '')}
@@ -163,7 +184,9 @@ export async function renderProfile(page, { id, query = {} }) {
         <dt>Admitted</dt><dd>${fmtDate(e.admission_date)}</dd>
         <dt>Classes</dt><dd><progress max="${e.total_classes}" value="${e.completed_classes}" aria-label="Classes completed"></progress>
           <div class="small">${e.completed_classes} completed · <strong>${e.remaining_classes} remaining</strong> of ${e.total_classes}</div></dd>
+        ${raw(e.graduated_at ? `<dt>Graduated</dt><dd>${esc(fmtDate(e.graduated_at))}</dd>` : '')}
       </dl>
+      ${raw(['Active', 'Completed'].includes(e.status) ? `<div class="grad-slot" data-grad-slot="${e.id}" hidden></div>` : '')}
       ${raw(e.money ? html`<h3>Fees</h3>
         ${raw(e.price_type && e.price_type !== 'standard' ? `<p class="small muted">${e.price_type === 'discount' ? `Discount ${e.discount_kind === 'percent' ? e.discount_value + '%' : esc(inr(e.discount_value))}` : 'Special price'}${e.rate_card_fee ? ` (rate card ${esc(inr(e.rate_card_fee))})` : ''} · ${esc(e.price_reason || '')}</p>` : '')}
         <p>Total ${inr(e.money.total_fee)}${raw(e.money.extra_charges ? ` + extra classes ${esc(inr(e.money.extra_charges))}` : '')} · Paid ${inr(e.money.total_paid)} · Outstanding <strong>${inr(e.money.outstanding)}</strong>
@@ -207,6 +230,7 @@ export async function renderProfile(page, { id, query = {} }) {
       }).catch(() => {});
     }
   }
+  wrap.querySelectorAll('[data-grad-slot]').forEach(el => mountGraduation(el, Number(el.dataset.gradSlot), { onChange: reload }));
   wrap.addEventListener('click', ev => {
     const panel = ev.target.closest('[data-enr]'); if (!panel) return;
     const e = s.enrollments.find(x => String(x.id) === panel.dataset.enr);

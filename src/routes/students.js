@@ -47,12 +47,15 @@ module.exports = (app, { db, access }) => {
              ${req.user.role === 'manager' ? 'c.phone,' : ''} r.name AS sales_rep_name,
              e.id AS enrollment_id, e.course, e.class_mode, e.status AS enrollment_status, t.name AS teacher_name,
              e.total_classes, e.completed_classes, (e.total_classes - e.completed_classes) AS remaining_classes,
-             e.admission_date, e.end_date, e.next_level, e.id AS enrollment_id_current,
+             e.admission_date, e.end_date, e.next_level, e.id AS enrollment_id_current, e.graduated_at,
              (SELECT y.id FROM enrollments y WHERE y.renewal_of = e.id) AS renewal_id
       FROM students s JOIN candidates c ON c.id = s.candidate_id JOIN users r ON r.id = c.sales_rep_id
       LEFT JOIN enrollments e ON e.id = (SELECT x.id FROM enrollments x WHERE x.student_id = s.id ORDER BY (x.status='Active') DESC, x.id DESC LIMIT 1)
       LEFT JOIN teachers t ON t.id = e.teacher_id
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY ${STUDENT_SORTS[q.sort] || STUDENT_SORTS.newest}`, p);
+    // Ready to graduate: an active course with every class done, or past its end date.
+    const { isReady } = require('./graduation');
+    for (const r of rows) r.ready_to_graduate = r.enrollment_status === 'Active' && !r.graduated_at && isReady(r);
     if (risk) for (const r of rows) { const x = risk.get(r.id); Object.assign(r, { risk_signs: x.signs, risk_checked_at: x.checked_at, risk_check_note: x.check_note, risk_checked_by: x.checked_by }); }
     res.json(rows);
   });

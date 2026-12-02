@@ -104,6 +104,7 @@ function createApp(realDb) {
   require('./routes/admissions')(app, ctx);
   require('./routes/payments')(app, ctx);
   require('./routes/students')(app, ctx);
+  require('./routes/graduation')(app, ctx);
   require('./routes/classes')(app, ctx);
   require('./routes/reports')(app, ctx);
   require('./routes/usage')(app, ctx);

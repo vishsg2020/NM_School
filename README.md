@@ -476,6 +476,16 @@ times, so imported Call Later leads show as due now.
   see. Also the last class with a homework check, and the next classes. A start more than 2 minutes after the time is
   shown to Managers only (Teachers → **Late starts** this month); the teacher sees no remark.
 
+## Graduation and post-test (per course level)
+
+- **Ready to graduate**: a course whose classes are all done, or whose end date has passed. It shows as a pill on the Students list and the profile, and as a card on Today (for the Manager, and the course's teacher).
+- **Mark as graduated**: the course's teacher (on the class page or the profile) or the Manager. Classes still Scheduled must be recorded or cancelled first. The course becomes *Completed*; the profile shows *Graduated · course · date*. The Manager can undo it (with a reason).
+- **Post-test**: after graduating, either *Schedule it* (date, time IST, teacher; it shows on Today for that teacher on the day) or *Already done: add the result* (date, score out of 100, level reached, notes, up to 5 files of the paper or photos). The pre-test recommendation shows beside it. The post-test is not on the family calendar.
+- **Students list**: opens on *Active*. *Graduated* lists every graduated course with its post-test; *All* shows everyone plus the Graduated table.
+- **Profile**: a student who joined without a demo gets an optional *Demo / pre-test* card (Manager) that leads to the onboarding record to assign a demo teacher or add a result. The family note from the candidate shows under Details.
+- **Add candidate**: *Class time wanted* is optional (*Not decided yet* clears it); the Note sits outside More details.
+- Data: `enrollments.graduated_at / graduated_by`, table `post_tests` (one per course), files in `pretest_files` with kind `post_test` (migration 0029).
+
 ## Push notifications (phones and computers)
 
 Web Push through the browser: no app store. Each person taps **Turn on notifications** once (a card on Today for
