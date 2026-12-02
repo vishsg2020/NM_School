@@ -297,7 +297,7 @@ test('Deactivating a teacher requires confirmation when work is assigned and blo
   let r = await M.patch(`/api/teachers/${teacherB}`, { active: false });
   assert.equal(r.status, 200); // teacherB has no active work
   const t = client();
-  const res = await fetch(base + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'nm-app' }, body: JSON.stringify({ email: 't2@x.in', password: pw }) });
+  const res = await fetch(base + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'nm-app', Origin: base }, body: JSON.stringify({ email: 't2@x.in', password: pw }) });
   assert.equal(res.status, 401);
   assert.equal((await T2.get('/api/dashboard')).status, 401);
   r = await M.patch(`/api/teachers/${teacherA}`, { active: false });

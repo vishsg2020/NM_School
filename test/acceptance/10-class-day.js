@@ -32,7 +32,7 @@ test('Next class: Join opens N minutes before (setting), Meet link only once ope
     n = await next(); assert.equal(n.next.open, false, 'with 3 minutes, 19:06 is too early'); assert.equal(n.next.open_ms, Date.parse('2027-03-10T19:07:00+05:30'));
     at('19:20'); n = await next();
     assert.equal(n.next.running, true); assert.equal(n.next.open, true);
-    const j = await fetch(`${base}/api/public/student/${token}/join`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'nm-app' }, body: '{}' });
+    const j = await fetch(`${base}/api/public/student/${token}/join`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'nm-app', Origin: base }, body: '{}' });
     assert.equal((await j.json()).class, cl.id);
     n = await next(); assert.equal(n.next.joined_at.slice(0, 16), '2027-03-10T19:20');
     at('19:55'); n = await next();
@@ -114,7 +114,7 @@ test('Class day 2: Start class (setup check once a day, or skip with a reason), 
 
     // The family taps Join; the teacher answers; Update class is filled in from it.
     at('19:12');
-    await fetch(`${base}/api/public/student/${token}/join`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'nm-app' }, body: '{}' });
+    await fetch(`${base}/api/public/student/${token}/join`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'nm-app', Origin: base }, body: '{}' });
     live = (await T1.get('/api/live')).data;
     const sa = live.classes.flatMap(x => x.students).find(s => s.class_id === a.id);
     assert.equal(sa.family_joined_at.slice(0, 16), '2028-03-10T19:12'); assert.equal(sa.join_confirmed, null); assert.equal(sa.phone, null);

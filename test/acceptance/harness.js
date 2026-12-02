@@ -19,7 +19,7 @@ function client() {
   async function call(method, url, body) {
     const res = await fetch(base + url, {
       method,
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'nm-app', ...(cookie ? { Cookie: cookie } : {}) },
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'nm-app', Origin: base, ...(cookie ? { Cookie: cookie } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const sc = res.headers.get('set-cookie');

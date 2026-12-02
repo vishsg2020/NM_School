@@ -39,7 +39,7 @@ const server = createApp(db).listen(0);
 const base = `http://127.0.0.1:${server.address().port}`;
 const jar = {};
 async function call(who, method, url, body) {
-  const r = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'nm-app', Cookie: jar[who] || '' }, body: body && JSON.stringify(body) });
+  const r = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'nm-app', Origin: base, Cookie: jar[who] || '' }, body: body && JSON.stringify(body) });
   const sc = r.headers.get('set-cookie'); if (sc) jar[who] = sc.split(';')[0];
   const d = await r.json();
   if (!r.ok) throw new Error(`${method} ${url} -> ${r.status} ${JSON.stringify(d)}`);

@@ -46,12 +46,15 @@ function createApp(realDb) {
   const auth = createAuth(realDb);
   app.use(auth.loadUser);
 
-  // CSRF defence: state-changing API calls must be JSON and carry a custom header,
-  // which browsers will not send cross-site without a CORS preflight (none is allowed).
+  // CSRF defence, two layers. State-changing API calls (POST, PUT, PATCH, DELETE) must
+  // 1. carry a custom header, which browsers will not send cross-site without a CORS preflight (none is allowed), and
+  // 2. come from this app's own pages: the Origin header (or, without one, the Referer) must be this site.
+  // Razorpay and NM Office call from their servers and sign their notices instead (routes/billing.js, routes/leave.js).
+  const SIGNED_HOOKS = new Set(['/hooks/razorpay', '/hooks/nm-office']);
   app.use('/api', (req, _res, next) => {
-    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && req.path !== '/hooks/razorpay') { // Razorpay signs its webhook instead
-      if (req.get('X-Requested-With') !== 'nm-app') return next(new HttpError(403, 'Missing request header'));
-    }
+    if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) || SIGNED_HOOKS.has(req.path)) return next();
+    if (req.get('X-Requested-With') !== 'nm-app') return next(new HttpError(403, 'Missing request header'));
+    if (!sameSite(req)) return next(new HttpError(403, 'This request did not come from the app', { code: 'CROSS_SITE' }));
     next();
   });
 
@@ -157,6 +160,18 @@ function createApp(realDb) {
     res.status(500).json({ error: 'Something went wrong on the server' });
   });
   return app;
+}
+
+/** True when a changing request comes from this site's own pages: Origin, or (without one) Referer, names this host
+ *  (or the site's address in URL, which Netlify sets). Requests with neither header are refused. */
+function sameSite(req) {
+  const from = req.get('Origin') || req.get('Referer');
+  if (!from || from === 'null') return false;
+  let host;
+  try { host = new URL(from).host.toLowerCase(); } catch { return false; }
+  const own = new Set([String(req.get('host') || '').toLowerCase()]);
+  for (const u of [process.env.URL, process.env.DEPLOY_PRIME_URL, process.env.DEPLOY_URL]) { try { if (u) own.add(new URL(u).host.toLowerCase()); } catch { /* not a URL */ } }
+  return own.has(host);
 }
 
 module.exports = { createApp };
