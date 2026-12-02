@@ -8,6 +8,7 @@ import { candidateForm } from './candidate-form.js';
 import { toBase64 } from '../files.js';
 import { waNumber, openShare, canShare } from '../share.js';
 import { barList } from '../charts.js';
+import { mountBestTime } from '../best-time.js';
 
 const TABS = [['later', 'Call later'], ['reconnect', 'Reconnect'], ['interested', 'Interested'], ['pretest', 'Demo / admission'], ['all', 'All leads']];
 const KEYS = ['q', 'category', 'response', 'rep', 'from', 'to', 'status', 'due', 'hot', 'created_month'];
@@ -301,7 +302,9 @@ async function summary(body, query) {
       <section class="panel"><h2>New leads by category</h2>${raw(barList(s.byCategory.map(c => ({ label: c.label, value: c.n })), { money: false, title: 'New leads by category', narrow }))}</section>
       <section class="panel"><h2>Calls by response</h2>${raw(barList(s.byResponse.map(c => ({ label: c.label || '—', value: c.n })), { money: false, title: 'Calls by response', narrow }))}</section>
     </div>
+    ${raw(['manager', 'admin'].includes(state.me.access_role) ? '<section class="panel" id="cs-best"></section>' : '')}
     <div id="cs-import"></div>`;
+  if (body.querySelector('#cs-best')) mountBestTime(body.querySelector('#cs-best'));
   importPanel(body.querySelector('#cs-import'));
   body.querySelector('#cs-m').addEventListener('change', ev => { if (/^\d{4}-\d{2}$/.test(ev.target.value)) { setQuery({ tab: 'summary', month: ev.target.value }); summary(body, { month: ev.target.value }); } });
   body.querySelector('#cs-copy').addEventListener('click', async () => {

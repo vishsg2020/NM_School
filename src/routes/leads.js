@@ -317,6 +317,24 @@ module.exports = (app, { db , access }) => {
     res.json({ month, totals, byCategory, byResponse, reps });
   });
 
+  // ---------- Best time to call (Manager and Admin): share answered by weekday and hour ----------
+  app.get('/api/calls/best-times', perm('calls'), async (req, res) => {
+    if (!['manager', 'admin'].includes(req.user.access_role)) throw forbidden('Only the Manager and Admin see this');
+    const { bestTimes, MIN_CALLS } = require('../best-time');
+    const total = (await db.get(`SELECT COUNT(*)::int AS n FROM lead_calls WHERE action = 'Called' AND response IS NOT NULL`)).n;
+    const PERIODS = { '1m': 30, '3m': 91, '6m': 182, '12m': 365, all: null };
+    const period = Object.prototype.hasOwnProperty.call(PERIODS, req.query.period) ? req.query.period : '3m';
+    const view = ['ist', 'family', 'country'].includes(req.query.view) ? req.query.view : 'ist';
+    const country = view === 'country' ? String(req.query.country || '').replace(/\D/g, '').slice(0, 4) || null : null;
+    const rep = Number(req.query.rep) || null;
+    if (total < MIN_CALLS) return res.json({ enough: false, total, need: MIN_CALLS, period, view, country, rep });
+    const since = PERIODS[period] ? new Date(Date.now() - PERIODS[period] * 864e5).toISOString() : '0000';
+    const rows = await db.all(`SELECT c.called_at, c.response, l.phone, ca.family_tz FROM lead_calls c JOIN leads l ON l.id = c.lead_id
+      LEFT JOIN candidates ca ON ca.id = l.candidate_id
+      WHERE c.action = 'Called' AND c.response IS NOT NULL AND c.called_at >= @since ${rep ? 'AND c.rep_id = @rep' : ''}`, { since, rep });
+    res.json({ enough: true, total, need: MIN_CALLS, period, rep, ...bestTimes(rows, { view, country }) });
+  });
+
   // ---------- One-time import of the old Sales Management sheet (Manager) ----------
   app.get('/api/calls/import', perm('calls', { level: 'edit', manager: true }), async (_req, res) => {
     const r = await db.get(`SELECT value FROM app_settings WHERE key = 'calls_import_last'`);

@@ -431,6 +431,7 @@ what is already in. Reps named in the sheet without a login (e.g. Rasika) are ad
 them sign in, open Users → Edit, set their real email and a password, and tick "Can sign in". The sheet has no call-back
 times, so imported Call Later leads show as due now.
 
+- **Best time to call** (Summary & targets, Manager and Admin): once 200 calls are logged, a grid of the share of calls answered (any response but Not Available) by weekday and hour: in IST, in each family's own time (the candidate's time zone, else the phone's country code; +1 and +61 numbers without a zone are left out), or for one country. Filters: period and sales rep. An advice card names each main group's best two hours (for example Gulf families) and the weakest IST slot. Worked out from the call records each time (`src/best-time.js`); nothing is stored.
 - **Quick dates:** in Log a call, **Tomorrow**, **In 3 days** and **In a week** next to the call-back / follow-up date fill the date only (counted in IST); the time stays optional.
 
 ## Parent feedback

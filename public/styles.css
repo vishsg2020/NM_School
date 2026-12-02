@@ -1185,3 +1185,18 @@ details.more[open] > summary { margin-bottom: 10px; }
 .chip-btn{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:4px 11px;min-height:32px;cursor:pointer}
 .chip-btn:hover{border-color:var(--green)}
 .chip-btn[aria-pressed=true]{background:var(--green-soft);border-color:var(--green);color:var(--green)}
+/* Best time to call */
+.bt-filters{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin:8px 0}
+.bt-filters .field{margin:0}
+.bt-scroll{overflow-x:auto;margin:8px 0}
+.bt-grid{border-collapse:separate;border-spacing:2px;font-size:12px;min-width:100%}
+.bt-grid th{font-weight:600;color:var(--muted);padding:2px 4px;text-align:center;white-space:nowrap}
+.bt-grid tbody th{text-align:left}
+.bt-grid td{min-width:30px;height:28px;text-align:center;border-radius:4px;font-variant-numeric:tabular-nums;color:var(--ink)}
+.bt-grid td.bnone,.bt-key .bnone{background:var(--grey-soft)}
+.b0{background:#EEF4EA}.b1{background:#D3E7C8}.b2{background:#AFD39B}.b3{background:#7FB765;color:#fff}
+.bt-grid td.b3,.bt-grid td.b4,.bt-grid td.b5{color:#fff}
+.b4{background:#4E8E35}.b5{background:#2E6A1C}
+.bt-key{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.bt-key span{display:inline-block;width:14px;height:14px;border-radius:3px}
+.bt-advice ul{margin:6px 0 0;padding-left:18px}
