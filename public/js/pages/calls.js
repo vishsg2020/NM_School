@@ -10,6 +10,7 @@ import { waNumber, openShare, canShare } from '../share.js';
 import { barList } from '../charts.js';
 import { mountBestTime } from '../best-time.js';
 import { openWaRound } from '../wa-round.js';
+import { renderTarget } from './my-target.js';
 
 const TABS = [['later', 'Call later'], ['reconnect', 'Reconnect'], ['interested', 'Interested'], ['pretest', 'Demo / admission'], ['all', 'All leads']];
 const KEYS = ['q', 'category', 'response', 'rep', 'from', 'to', 'status', 'due', 'hot', 'created_month'];
@@ -50,18 +51,19 @@ const waLink = l => `https://wa.me/${waNumber(l.phone)}?text=${encodeURIComponen
 // ---------- Calls page ----------
 export async function render(page, { query }) {
   const isMgr = can('manager');
-  const tab = isMgr && query.tab === 'summary' ? 'summary' : (TABS.some(t => t[0] === query.tab) ? query.tab : 'later');
+  const tab = isMgr && query.tab === 'summary' ? 'summary' : query.tab === 'target' ? 'target' : (TABS.some(t => t[0] === query.tab) ? query.tab : 'later');
   const opts = await loadOptions();
   const f = Object.fromEntries(KEYS.map(k => [k, query[k] || '']));
   page.innerHTML = html`<div class="page-head"><div><h1>Calls</h1>
       <div class="sub">${isMgr ? 'Every enquiry and every call. Sales see their own leads and unassigned ones.' : 'Your leads and unassigned ones. Log every call so nothing is forgotten.'}</div></div>
     <div class="actions"><button class="btn primary" type="button" id="log-call">Log a call</button></div></div>
-    <div class="tabs" role="tablist" id="tabs">${raw([...TABS, ...(isMgr ? [['summary', 'Summary & targets']] : [])].map(([k, l]) =>
+    <div class="tabs" role="tablist" id="tabs">${raw([...TABS, ['target', isMgr ? 'Targets & incentive' : 'My target'], ...(isMgr ? [['summary', 'Summary & targets']] : [])].map(([k, l]) =>
       `<a role="tab" class="tab ${k === tab ? 'on' : ''}" aria-selected="${k === tab}" href="#/calls?tab=${k}">${esc(l)}<b class="hidden" data-count="${k}"></b></a>`).join(''))}</div>
     <div id="calls-body"></div>`;
   page.querySelector('#log-call').addEventListener('click', () => callForm(null, () => render(page, { query })));
   const body = page.querySelector('#calls-body');
   if (tab === 'summary') { await summary(body, query); return; }
+  if (tab === 'target') { await renderTarget(body, query); return; }
 
   body.innerHTML = html`<form class="filters" id="cf" role="search" aria-label="Filter leads">
       <div class="field grow"><label for="l-q">Search</label><input id="l-q" name="q" type="search" value="${f.q}" placeholder="Name, phone, Lead ID"></div>
@@ -275,7 +277,8 @@ async function leadForm(l, after) {
 // ---------- Summary & rep targets (Manager) ----------
 async function summary(body, query) {
   const month = /^\d{4}-\d{2}$/.test(query.month || '') ? query.month : todayLocal().slice(0, 7);
-  const s = await get('/api/calls/summary?month=' + month);
+  const [s, inc] = await Promise.all([get('/api/calls/summary?month=' + month), get('/api/targets/incentives?month=' + month).catch(() => ({ reps: [] }))]);
+  const incOf = id => inc.reps.find(x => x.user_id === id);
   const [yy, mm] = month.split('-').map(Number); const end = new Date(Date.UTC(yy, mm, 0)).toISOString().slice(0, 10);
   const t = s.totals; const pct = v => (v == null ? 'n.a.' : `${v}%`);
   const narrow = window.matchMedia('(max-width: 700px)').matches;
@@ -297,11 +300,12 @@ async function summary(body, query) {
         { label: 'Fees collected', cls: 'num', cell: r => `<a href="#/payments?status=Paid&date_from=${month}-01&date_to=${end}&sales_rep=${r.id}">${esc(inr(r.fees_collected))}</a>`
           + (r.fee_target ? `<span class="sub">of ${esc(inr(r.fee_target))} · ${esc(r.fee_pct)}%</span>` : '') },
         { label: 'Target', cell: r => (r.target_count != null ? `${r.target_count} admissions${r.min_conversion != null ? ` · min ${r.min_conversion}%` : ''}${r.target_notes ? `<span class="sub">${esc(r.target_notes)}</span>` : ''}` : '<span class="muted">Not set</span>') },
+        { label: 'Incentive', cls: 'num', cell: r => { const x = incOf(r.id); return x ? `<a href="#/calls?tab=target&month=${month}&user=${r.id}">${esc(inr(x.total))}</a><span class="sub">${esc(String(x.rate))}%${x.bonus ? ' + bonus' : ''}</span>` : '—'; } },
         { label: 'Status', cell: r => (r.target_status ? `<span class="pill ${r.target_status === 'On track' ? 'green' : r.target_status === 'Needs attention' ? 'red' : 'amber'}">${esc(r.target_status)}</span>` : '—') },
         { label: 'To call', cell: r => `<a href="#/calls?tab=later&due=1&rep=${r.id}">${r.call_later_due} due</a><span class="sub">${r.reconnect} reconnect</span>` },
         { label: '', cls: 'cell-actions', cell: r => `<button class="btn small" type="button" data-target="${r.id}">Set target</button>` },
       ], s.reps, { empty: 'No sales reps yet' }))}
-      <p class="small muted">Admitted = new admissions credited to the rep (renewals not included), the same figure as Reports. Conversion = admitted ÷ new leads assigned to the rep in the month (n.a. when there are none). Fees collected = Paid fees received in the month for the rep's students.</p>
+      <p class="small muted">Admitted = new admissions credited to the rep (renewals not included), the same figure as Reports. Conversion = admitted ÷ new leads assigned to the rep in the month (n.a. when there are none). Fees collected = Paid fees received in the month for the rep's students. Incentive = the slab rate of each admission month on fees received this month, plus the bonus at the students target (Targets &amp; incentive tab).</p>
     </section>
     <div class="chart-grid">
       <section class="panel"><h2>New leads by category</h2>${raw(barList(s.byCategory.map(c => ({ label: c.label, value: c.n })), { money: false, title: 'New leads by category', narrow }))}</section>

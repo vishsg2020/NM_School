@@ -416,6 +416,14 @@ ones; the Manager sees all and can reassign.
   monthly targets (admissions count and minimum conversion) with On track / Behind on count / Low conversion / Needs
   attention. Admitted = new admissions credited to the rep (same as Reports); conversion = admitted ÷ new leads assigned
   to the rep that month. Reps see their own progress on their dashboard.
+- **My target** (each salesperson; **Targets & incentive** for the Manager and Admin, with a person picker): this month's
+  new students against the target (50 a month, or the target set for that person in Summary & targets), a bar with the
+  slab markers, the current slab and rate, fees received, the incentive so far, the next step, the pace, the students
+  this month and the last 6 months. **How it is worked out**: each admission month's number of students sets that month's
+  rate (1–10 covered by base pay, 11–25 3%, 26–40 4%, 41+ 5%); the rate is paid on fees received this month from those
+  students, so later instalments are added automatically at the rate of the month the student joined; plus the bonus
+  (₹2,000) when the target is reached that month. Renewals are not counted. The same card is on the sales Dashboard, and
+  Summary & targets has an **Incentive** column. Slabs, target and bonus: Settings → Targets & awards (`src/incentive.js`).
 
 **Importing the old sheet.** In the app (Manager): Calls → Summary & targets → *Import the old Sales Management sheet*.
 In Google Sheets use File → Download → Microsoft Excel (.xlsx), choose the file, press **Check the file** (saves nothing)

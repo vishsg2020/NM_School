@@ -1273,3 +1273,22 @@ body.fam-has-bar{padding-bottom:calc(104px + env(safe-area-inset-bottom,0px))}
 .aw-trophy{font-size:30px;line-height:1}.aw-list{flex:1;min-width:0;display:grid;gap:8px}
 .aw-card .btn{flex:none}
 @media (max-width:600px){.aw-card{flex-wrap:wrap}.aw-card .btn{margin-left:44px}}
+/* Sales target and incentive (Calls → My target, Dashboard card, Settings) */
+.tg-tools{align-items:flex-end}.tg-tools .field{margin:0;min-width:180px}
+.tg-head{display:flex;flex-wrap:wrap;gap:14px 24px;justify-content:space-between;align-items:flex-start}
+.tg-big{margin:4px 0 2px}.tg-big b{font-size:40px;line-height:1;letter-spacing:-.02em}.tg-big span{font-size:16px;color:var(--muted)}
+.tg-earn{display:grid;text-align:right}.tg-earn b{font-size:28px;color:var(--green);line-height:1.15}
+.tg-bar{position:relative;height:14px;border-radius:99px;background:#E7ECE9;margin:30px 0 26px}
+.tg-fill{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:linear-gradient(90deg,#5FA83D,#2E6A1C);min-width:4px}
+.tg-mark,.tg-goal{position:absolute;top:-6px;bottom:-6px;width:2px;background:#9AA7A0}
+.tg-mark i,.tg-goal i{position:absolute;top:100%;left:50%;transform:translateX(-50%);font-style:normal;font-size:11px;color:var(--muted);white-space:nowrap;margin-top:3px}
+.tg-goal{background:#C58A12}.tg-goal i{top:auto;bottom:100%;margin:0 0 3px;color:#9A6B0E;font-weight:700}
+.tg-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}.tg-facts>div{display:grid;gap:2px;background:#F4F7F5;border-radius:10px;padding:10px 12px}
+.tg-calc .tg-total td{border-top:2px solid var(--line)}
+.tg-hist{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;align-items:end}
+.tg-h{display:grid;justify-items:center;gap:4px;text-align:center}
+.tg-hb{display:flex;align-items:flex-end;width:100%;max-width:44px;height:110px;background:#F1F4F2;border-radius:8px;overflow:hidden}
+.tg-hb i{display:block;width:100%;background:#5FA83D;border-radius:8px 8px 0 0;min-height:2px}
+.tg-card{display:grid;grid-template-columns:1fr auto;gap:4px 16px;text-decoration:none;color:inherit}.tg-card .tg-bar{grid-column:1/-1;margin:22px 0 20px}
+.si-slab{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end;padding:8px 0;border-bottom:1px solid var(--line)}.si-slab>span{min-width:70px;padding-bottom:10px}
+.si-slab .field{margin:0;width:140px}

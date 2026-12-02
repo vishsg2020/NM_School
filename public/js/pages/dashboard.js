@@ -3,6 +3,7 @@ import { columnChart, barList } from '../charts.js';
 import { callForm } from './calls.js';
 import { MONTHS } from '../shared.js';
 import { mountMyAwards } from './awards.js';
+import { mountTargetCard } from './my-target.js';
 
 const metric = (label, value, href, tone = '') =>
   `<a class="metric ${tone}" href="${href}"><span class="metric-label">${esc(label)}</span><span class="metric-value">${esc(value)}</span></a>`;
@@ -97,7 +98,9 @@ async function renderRole(page) {
           metric('Follow-up', m.follow_up, '#/pretests?status=Follow-up'),
         ])}
       </div>
+      <div id="dash-target"></div>
       <section class="panel"><h2>Upcoming pre-tests</h2>${pretestTable(d.upcoming_pretests)}</section>`;
+    mountTargetCard(page.querySelector('#dash-target'));
     page.querySelector('#dash-call')?.addEventListener('click', () => callForm(null, () => render(page)));
     return;
   }
