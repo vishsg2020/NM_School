@@ -15,3 +15,4 @@ require('./acceptance/10-class-day');
 require('./acceptance/11-push');
 require('./acceptance/12-class-page');
 require('./acceptance/13-graduation');
+require('./acceptance/14-safety');

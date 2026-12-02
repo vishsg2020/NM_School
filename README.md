@@ -98,7 +98,7 @@ Browser ──► Netlify CDN: public/ (index.html, js/, styles.css, fonts/)
 - State-changing calls need JSON plus the `X-Requested-With` header (CSRF defence).
 - Strict Content-Security-Policy and HSTS; search engines are told not to index the site.
 - The database is reached only through TLS.
-- Supabase's automatic Data API is blocked by row-level security on every table.
+- Supabase's automatic Data API is blocked by row-level security on every table, real and practice copy (Demo time), with no policies; a test (`test/acceptance/14-safety.js`) fails if any table, including a future one, is left without it.
 
 ---
 
