@@ -7,7 +7,7 @@ const { ROLES, ROLE_NAMES, AREAS, EDITABLE, DEFAULTS, normalize } = require('../
 
 const PUBLIC = 'u.id, u.name, u.email, u.role, u.teacher_id, u.active, u.created_at';
 
-module.exports = (app, { db , access }) => {
+module.exports = (app, { db, access, auth }) => {
   const { perm, requireAdmin: admin } = access;
   // Who is signed in, plus what their role may see and change (the menu and buttons follow this; the server checks it again).
   app.get('/api/me', async (req, res) => res.json({ user: { ...req.user, perms: await access.permsFor(req.user.access_role) } }));
@@ -21,6 +21,34 @@ module.exports = (app, { db , access }) => {
       await audit(t, req.user, 'user', u.id, 'password_changed');
     });
     res.json({ ok: true });
+  });
+
+  // The devices a login is signed in on: device name and when each was last used (never the session itself).
+  const devices = async (userId, current) => (await db.all(`SELECT token_hash, device, nm_session_id, created_at, COALESCE(last_used_at, created_at) AS last_used_at
+      FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY COALESCE(last_used_at, created_at) DESC`, [userId, new Date().toISOString()]))
+    .map(r => ({ device: r.device || 'Device not recorded', last_used_at: r.last_used_at, signed_in_at: r.created_at, via_nm_office: !!r.nm_session_id, this_device: r.token_hash === current }));
+
+  // My account: my other devices, and signing them out (this one stays signed in; the password doesn't change).
+  app.get('/api/me/sessions', async (req, res) => res.json(await devices(req.user.id, req.sessionHash)));
+  app.post('/api/me/sessions/sign-out-others', async (req, res) => {
+    const n = await auth.endSessions(req.user.id, { keepHash: req.sessionHash || '' });
+    await audit(db, req.user, 'user', req.user.id, 'signed_out_other_devices', null, { devices: n });
+    res.json({ signed_out: n });
+  });
+
+  // Settings → Users (Admin): where a login is signed in, and Sign out everywhere (also during Demo time).
+  app.get('/api/users/:id/sessions', admin, async (req, res) => {
+    const u = await db.get('SELECT id FROM users WHERE id = ?', [Number(req.params.id) || 0]);
+    if (!u) throw notFound('User');
+    res.json(await devices(u.id, req.sessionHash));
+  });
+  app.post('/api/users/:id/sign-out', admin, async (req, res) => {
+    const u = await db.get('SELECT id, name FROM users WHERE id = ?', [Number(req.params.id) || 0]);
+    if (!u) throw notFound('User');
+    const self = u.id === req.user.id;
+    const n = await auth.endSessions(u.id, { keepHash: self ? req.sessionHash || '' : null }); // your own: all but this device
+    await audit(db, req.user, 'user', u.id, 'signed_out_everywhere', null, { devices: n });
+    res.json({ signed_out: n });
   });
 
   // Names of people who can own a lead (for dropdowns). Manager + Sales only.

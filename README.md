@@ -95,6 +95,7 @@ Browser ──► Netlify CDN: public/ (index.html, js/, styles.css, fonts/)
 - Role checks run in the function on every API call.
 - Sessions use an httpOnly, Secure, SameSite cookie, and only a hash of the token is stored.
 - Sign-in throttling is stored in the database.
+- Each sign-in keeps a short device name ("iPhone · Safari", from the User-Agent; migration 0030). **Settings → Users → Edit** shows where a login is signed in and has **Sign out everywhere** (Admin; works during Demo time). **My account** has **Sign out my other devices** (keeps this one; the password doesn't change). Sign-ins through NM Office are also ended there with the contract's sign-out call. Both are in the change history.
 - State-changing calls (POST, PUT, PATCH, DELETE) need JSON plus the `X-Requested-With` header, **and** must come from the app's own pages: the `Origin` header (or, without one, the `Referer`) must be this site, or the call is refused with 403 (CSRF defence). Razorpay's and NM Office's server notices are exempt and checked by their own signatures.
 - Strict Content-Security-Policy and HSTS; search engines are told not to index the site.
 - The database is reached only through TLS.

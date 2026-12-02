@@ -1,4 +1,4 @@
-import { api, get, esc, html, raw, pill, table, drawer, onSubmit, options, toast, roleName, state, fmtStamp, ROLE_OPTIONS, isDemo } from '../core.js';
+import { api, get, esc, html, raw, pill, table, drawer, onSubmit, options, toast, roleName, state, fmtStamp, ROLE_OPTIONS, isDemo, confirmBox } from '../core.js';
 import { mountPushSettings } from '../push.js';
 
 const LOCK_NOTE = '<div class="notice info demo-lock" role="status"><b>Locked during Demo time.</b> Users and Roles &amp; access can be changed again after the Admin stops the demo.</div>';
@@ -6,7 +6,32 @@ const LOCK_NOTE = '<div class="notice info demo-lock" role="status"><b>Locked du
 export function lockForDemo(page) {
   if (!isDemo()) return;
   page.querySelector('.page-head')?.insertAdjacentHTML('afterend', LOCK_NOTE);
-  page.querySelectorAll('button, input, select, textarea').forEach(x => { x.disabled = true; });
+  page.querySelectorAll('button, input, select, textarea').forEach(x => { if (!x.matches('[data-demo-ok]')) x.disabled = true; });
+}
+
+/** "iPhone · Safari — used today, 2:05 PM" rows for a list of signed-in devices. */
+function devicesHtml(list) {
+  return list.map(d => `<li><span>${esc(d.device)}${d.this_device ? ' <span class="pill green">this device</span>' : ''}${d.via_nm_office ? ' <span class="muted small">via NM Office</span>' : ''}</span>
+    <span class="muted small">used ${esc(fmtStamp(d.last_used_at))}</span></li>`).join('');
+}
+
+/** Settings → Users → Edit: where the person is signed in, and Sign out everywhere (works during Demo time too). */
+async function mountSessions(box, u) {
+  const self = u.id === state.me.id;
+  const draw = async () => {
+    const list = await get(`/api/users/${u.id}/sessions`);
+    const others = self ? list.filter(d => !d.this_device) : list;
+    box.innerHTML = `<h3>Signed in on ${list.length ? `${list.length} device${list.length === 1 ? '' : 's'}` : 'no devices'}</h3>
+      ${list.length ? `<ul class="dev-list">${devicesHtml(list)}</ul>` : '<p class="small muted">Not signed in anywhere right now.</p>'}
+      ${others.length ? `<button class="btn danger" type="button" data-demo-ok id="u-signout">${self ? 'Sign out my other devices' : 'Sign out everywhere'}</button>
+      <div class="hint">${self ? 'This device stays signed in.' : 'They will need to sign in again on every device.'} Sign-ins through NM Office end there too, so they can't come straight back. Recorded in the change history.</div>` : ''}`;
+    box.querySelector('#u-signout')?.addEventListener('click', async () => {
+      if (!(await confirmBox({ title: self ? 'Sign out your other devices?' : `Sign ${u.name} out everywhere?`, message: self ? 'This device stays signed in.' : `${u.name} will need to sign in again on every phone and computer.`, confirmLabel: 'Sign out', danger: true }))) return;
+      try { const r = await api('POST', `/api/users/${u.id}/sign-out`, {}); toast(`Signed out on ${r.signed_out} device${r.signed_out === 1 ? '' : 's'}`); draw(); }
+      catch (x) { toast(x.message, 'error'); }
+    });
+  };
+  try { await draw(); } catch (x) { box.innerHTML = `<p class="err-text small">${esc(x.message)}</p>`; }
 }
 
 
@@ -19,7 +44,7 @@ export async function render(page) {
     { label: 'Role', cell: u => pill(roleName(u.role), { admin: 'green', manager: 'green', viewer: 'amber' }[u.role] || '').__raw + (u.teacher_name ? `<span class="sub">${esc(u.teacher_name)}</span>` : '') },
     { label: 'Created', cell: u => esc(fmtStamp(u.created_at)) },
     { label: 'Status', cell: u => pill(u.active ? 'Active' : 'Inactive').__raw },
-    { label: 'Actions', cls: 'cell-actions', cell: u => `<button class="btn small" type="button" data-edit="${u.id}">Edit</button>` },
+    { label: 'Actions', cls: 'cell-actions', cell: u => `<button class="btn small" type="button" data-edit="${u.id}" data-demo-ok>${isDemo() ? 'Open' : 'Edit'}</button>` },
   ], users);
   const reload = () => { window.dispatchEvent(new Event('nm:changed')); window.dispatchEvent(new Event('nm:rerender')); };
   page.querySelector('#add-u').addEventListener('click', () => userForm(null, teachers, users, reload));
@@ -47,10 +72,12 @@ function userForm(u, teachers, users, after) {
       <div class="field"><label for="u-pw">${editing ? 'New password' : 'Password *'}</label><input id="u-pw" name="password" type="password" minlength="8" autocomplete="new-password">
         <div class="hint">${editing ? 'Leave blank to keep the current password. ' : ''}At least 8 characters. Share it privately.</div></div>
       ${raw(editing && u.id !== state.me.id ? `<label class="check"><input type="checkbox" name="active" ${u.active ? 'checked' : ''}> Can sign in</label>` : '')}
-    </form>`,
+    </form>${raw(editing ? '<section class="u-sessions" id="u-sessions"><p class="small muted">Loading where they are signed in…</p></section>' : '')}`,
     foot: `<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="u-form">${editing ? 'Save user' : 'Add user'}</button>`,
     onMount: (d, close) => {
       const form = d.querySelector('#u-form');
+      if (editing) mountSessions(d.querySelector('#u-sessions'), u);
+      if (isDemo()) { form.querySelectorAll('input, select').forEach(x => { x.disabled = true; }); d.querySelector('[type=submit][form=u-form]')?.setAttribute('disabled', ''); }
       const role = form.querySelector('#u-role');
       role?.addEventListener('change', () => d.querySelector('#u-teacher-f').classList.toggle('hidden', role.value !== 'teacher'));
       onSubmit(form, async v => {
@@ -76,8 +103,26 @@ export async function renderAccount(page) {
     <section class="panel"><h2>Change password</h2><form id="pw-form" novalidate>
       <div class="field"><label for="pw-c">Current password</label><input id="pw-c" name="current_password" type="password" autocomplete="current-password"></div>
       <div class="field"><label for="pw-n">New password</label><input id="pw-n" name="new_password" type="password" minlength="8" autocomplete="new-password"><div class="hint">At least 8 characters.</div></div>
-      <button class="btn primary" type="submit">Change password</button></form></section>`;
+      <button class="btn primary" type="submit">Change password</button></form></section>
+    <section class="panel" id="my-devices"><h2>Your devices</h2><div id="my-dev"><p class="small muted">Loading…</p></div></section>`;
   const form = page.querySelector('#pw-form');
-  onSubmit(form, async v => { await api('POST', '/api/me/password', v); form.reset(); toast('Password changed'); });
+  onSubmit(form, async v => { await api('POST', '/api/me/password', v); form.reset(); toast('Password changed'); drawDevices(); });
+  // Sign out my other devices: this one stays signed in, the password stays the same.
+  const box = page.querySelector('#my-dev');
+  async function drawDevices() {
+    try {
+      const list = await get('/api/me/sessions');
+      const others = list.filter(d => !d.this_device).length;
+      box.innerHTML = `<p class="small">You are signed in on <b>${list.length} device${list.length === 1 ? '' : 's'}</b>${others ? `: this one and ${others} other${others === 1 ? '' : 's'}` : ': only this one'}.</p>
+        <ul class="dev-list">${devicesHtml(list)}</ul>
+        ${others ? '<button class="btn" type="button" id="me-out">Sign out my other devices</button><div class="hint">This device stays signed in. Your password doesn\'t change.</div>' : ''}`;
+      box.querySelector('#me-out')?.addEventListener('click', async ev => {
+        ev.target.disabled = true;
+        try { const r = await api('POST', '/api/me/sessions/sign-out-others', {}); toast(`Signed out on ${r.signed_out} other device${r.signed_out === 1 ? '' : 's'}`); drawDevices(); }
+        catch (x) { toast(x.message, 'error'); ev.target.disabled = false; }
+      });
+    } catch (x) { box.innerHTML = `<p class="err-text small">${esc(x.message)}</p>`; }
+  }
+  drawDevices();
   mountPushSettings(page.querySelector('#push-set'), { call: api, base: '/api/push', toast });
 }

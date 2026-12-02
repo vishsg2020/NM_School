@@ -12,8 +12,9 @@ const demoTime = require('./demo');
 
 // Demo time: these always use the real data — sign-in, users and Roles & access, the Demo time switch itself, and
 // everything parents, customers and other services open (public links, family login, webhooks).
-const REAL_PATHS = /^\/(login|logout|health|me|me\/password|sso\/.*|push\/.*|demo-time(\/.*)?|users(\/.*)?|access|public\/.*|family\/.*|hooks\/.*)$/;
-const LOCKED = req => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && /^\/(users(\/.*)?|access)$/.test(req.path);
+const REAL_PATHS = /^\/(login|logout|health|me(\/.*)?|sso\/.*|push\/.*|demo-time(\/.*)?|users(\/.*)?|access|public\/.*|family\/.*|hooks\/.*)$/;
+// Sign out everywhere stays open during Demo time (a lost phone can't wait for the demo to end).
+const LOCKED = req => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && /^\/(users(\/.*)?|access)$/.test(req.path) && !/^\/users\/\d+\/sign-out$/.test(req.path);
 const downtime = () => new HttpError(503, 'Downtime: the app is in Demo time for training. Please try again later.', { code: 'DOWNTIME' });
 
 function createApp(realDb) {
@@ -85,7 +86,7 @@ function createApp(realDb) {
   app.get('/api/sso/config', (_req, res) => { const c = sso.config(); res.json({ on: c.on, office_url: c.on ? c.url : null }); });
   // The /sso page sends the one-time pass here. Never logged.
   app.post('/api/sso/exchange', async (req, res) => {
-    const user = await auth.ssoLogin(res, req.body && req.body.ticket, { refuse });
+    const user = await auth.ssoLogin(res, req.body && req.body.ticket, { refuse, req });
     res.json({ user, back: sso.safeBack(req.body && req.body.back) });
   });
   app.post('/api/logout', async (req, res) => { await auth.logout(req, res); res.json({ ok: true }); });

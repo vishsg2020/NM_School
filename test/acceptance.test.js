@@ -16,3 +16,4 @@ require('./acceptance/11-push');
 require('./acceptance/12-class-page');
 require('./acceptance/13-graduation');
 require('./acceptance/14-safety');
+require('./acceptance/15-sessions');

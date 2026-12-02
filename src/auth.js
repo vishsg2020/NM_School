@@ -29,6 +29,17 @@ function hashPassword(pw) {
   return bcrypt.hashSync(pw, 10);
 }
 
+/** A short name for the device a sign-in is on, from its User-Agent: "iPhone · Safari", "Windows · Chrome". */
+function deviceName(ua) {
+  ua = String(ua || '');
+  if (!ua) return null;
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows'
+    : /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /CrOS/.test(ua) ? 'Chromebook' : /Linux/.test(ua) ? 'Linux' : null;
+  const br = /Edg\//.test(ua) ? 'Edge' : /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox'
+    : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : null;
+  return [os, br].filter(Boolean).join(' · ').slice(0, 60) || 'Other device';
+}
+
 function createAuth(db) {
   // Throttle failed sign-ins per email + IP. Stored in the database so it holds across serverless instances.
   async function isThrottled(key) {
@@ -43,13 +54,13 @@ function createAuth(db) {
   }
 
   /** Starts the app's own sign-in. nm: the NM Office session it follows (from the single sign-in), or none. */
-  async function startSession(res, user, nm = null) {
+  async function startSession(res, user, nm = null, req = null) {
     const token = crypto.randomBytes(32).toString('base64url');
     const now = new Date().toISOString();
     const expires = nm ? nm.expires_at : new Date(Date.now() + SESSION_MS).toISOString();
-    await db.run(`INSERT INTO sessions (token_hash, user_id, expires_at, last_used_at, nm_session_id, nm_expires_at, nm_checked_at, nm_check_after)
-      VALUES (?,?,?,?,?,?,?,?)`, [hashToken(token), user.id, expires, now, nm ? nm.session_id : null, nm ? nm.expires_at : null, nm ? now : null,
-      nm ? Math.max(30, Number(nm.check_after_seconds) || 300) : null]);
+    await db.run(`INSERT INTO sessions (token_hash, user_id, expires_at, last_used_at, nm_session_id, nm_expires_at, nm_checked_at, nm_check_after, device)
+      VALUES (?,?,?,?,?,?,?,?,?)`, [hashToken(token), user.id, expires, now, nm ? nm.session_id : null, nm ? nm.expires_at : null, nm ? now : null,
+      nm ? Math.max(30, Number(nm.check_after_seconds) || 300) : null, deviceName(req && req.get('User-Agent'))]);
     await db.run('DELETE FROM sessions WHERE expires_at < ?', [now]);
     setCookie(res, token, expires);
     return publicUser(user);
@@ -65,11 +76,11 @@ function createAuth(db) {
     if (!ok) { await noteFailure(key); throw new HttpError(401, 'Incorrect email or password'); }
     await db.run('DELETE FROM login_failures WHERE key = ? OR first_at < now() - interval \'1 day\'', [key]);
     if (refuse) await refuse(u);
-    return startSession(res, u);
+    return startSession(res, u, null, req);
   }
 
   /** Single sign-in: the one-time pass from NM Office → the app's own sign-in for the login with that email. */
-  async function ssoLogin(res, ticket, { refuse } = {}) {
+  async function ssoLogin(res, ticket, { refuse, req } = {}) {
     if (!sso.config().on) throw new HttpError(404, 'Single sign-in is not switched on');
     if (typeof ticket !== 'string' || !ticket || ticket.length > 500) throw new HttpError(401, 'This sign-in link has expired or was already used.', { code: 'SSO_PASS' });
     let nm;
@@ -78,7 +89,22 @@ function createAuth(db) {
     const u = await db.get(LOGIN_SQL, [String(nm.email).trim()]);
     if (!u || !u.can_login) throw new HttpError(403, 'You have no access to this app. Ask the Owner.', { code: 'NO_ACCESS', email: String(nm.email) });
     if (refuse) await refuse(u);
-    return startSession(res, u, nm);
+    return startSession(res, u, nm, req);
+  }
+
+  /**
+   * Ends sign-ins of one login: all of them, or all but the one in use (keepHash). Sign-ins that came through NM Office
+   * also end there (the contract's sign-out call), so the person cannot come straight back in; an NM Office session
+   * shared with the kept sign-in is left alone. Returns how many were ended.
+   */
+  async function endSessions(userId, { keepHash = null } = {}) {
+    const rows = await db.all('SELECT token_hash, nm_session_id FROM sessions WHERE user_id = ?', [userId]);
+    const kept = rows.find(r => r.token_hash === keepHash);
+    const gone = rows.filter(r => r.token_hash !== keepHash);
+    const nmIds = [...new Set(gone.map(r => r.nm_session_id).filter(x => x && x !== (kept && kept.nm_session_id)))];
+    if (gone.length) await db.run('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?', [userId, keepHash || '']);
+    if (nmIds.length && sso.config().on) await Promise.all(nmIds.map(id => sso.signout(id)));
+    return gone.length;
   }
 
   async function logout(req, res) {
@@ -131,7 +157,7 @@ function createAuth(db) {
     } catch (e) { next(e); }
   }
 
-  return { login, ssoLogin, logout, loadUser };
+  return { login, ssoLogin, logout, loadUser, endSessions };
 }
 
 function requireAuth(req, _res, next) {
