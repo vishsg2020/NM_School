@@ -146,6 +146,7 @@ function createApp(realDb) {
   require('./routes/after-course')(app, ctx);
   require('./routes/at-risk')(app, ctx);
   require('./routes/family')(app, ctx);
+  require('./routes/offers')(app, ctx);
   require('./routes/demo-time')(app, ctx);
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));

@@ -218,6 +218,8 @@ module.exports.publicRoutes = (app, { db }) => {
 
   // Push notifications on the family's phone (src/routes/push.js).
   require('./push').familyRoutes(app, db, fam);
+  // Offers & events (src/routes/offers.js).
+  require('./offers').familyRoutes(app, db, fam, kidsOf);
 
   // Feature use from the family pages (counted as the role "Family", never per family).
   app.post('/api/family/usage', fam, async (req, res) => { res.json({ ok: true, n: await require('../feature-use').ingest(db, 'family', req.body) }); });

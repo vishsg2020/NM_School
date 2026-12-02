@@ -2,14 +2,15 @@ import { api, get, esc, html, raw, pill, onSubmit, toast, fmtStamp, confirmBox, 
 import * as users from './users.js';
 import * as accessPage from './access.js';
 import * as paySettings from './payments-settings.js';
+import * as offerSettings from './offers-settings.js';
 
-const TABS = [['general', 'General'], ['payments', 'Payments & receipts'], ['users', 'Users'], ['access', 'Roles & access']];
+const TABS = [['general', 'General'], ['payments', 'Payments & receipts'], ['offers', 'Offers & events'], ['users', 'Users'], ['access', 'Roles & access']];
 
 /** Settings (Admin only): General settings, Users (logins and roles) and Roles & access (what each role can do). */
 export async function render(page, ctx) {
   const tab = TABS.some(([k]) => k === ctx.query.tab) ? ctx.query.tab : 'general';
   const sub = document.createElement('div');
-  await ({ general: renderGeneral, payments: paySettings.render, users: users.render, access: accessPage.render })[tab](sub, ctx);
+  await ({ general: renderGeneral, payments: paySettings.render, offers: offerSettings.render, users: users.render, access: accessPage.render })[tab](sub, ctx);
   // The tab's own heading is replaced by the Settings heading; its action buttons move up with it.
   const head = sub.querySelector('.page-head'); const actions = head?.querySelector('.actions'); const subline = head?.querySelector('.sub')?.textContent || '';
   head?.remove();

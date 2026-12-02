@@ -76,6 +76,8 @@ export async function mountPushSettings(el, { call, base, toast = () => {} }) {
   let st;
   const draw = () => {
     const can = supported() && !!st.key;
+    // Not switched on yet (no keys on the server): one plain line, no choices that do nothing.
+    if (!st.key) { el.innerHTML = '<div class="push-set"><p class="small muted">Phone notifications are not switched on yet. Until then, everything stays here in the app.</p></div>'; return; }
     el.innerHTML = `<div class="push-set">
       <div class="push-dev"><div><b>This device</b> · <span class="${st.on ? 'ok-text' : 'muted'}">${st.on ? 'On ✓' : 'Off'}</span>
         <div class="small muted">${!st.key ? 'Push notifications are not set up on the server yet.'

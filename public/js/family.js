@@ -224,18 +224,71 @@ function historyCard(kid) {
 function feedbackCards(kid, fb) {
   const stars = n => '★'.repeat(n) + '☆'.repeat(5 - n);
   const parts = [];
-  if (fb.course && fb.course.token) parts.push(`<section class="fam-card"><b>Course feedback · ${esc(fb.course.course)}</b><div class="small muted">${esc(kid.name)} finished ${esc(fb.course.course)} with ${esc(fb.course.teacher)}. Two minutes; it helps the teacher.</div>
+  if (fb.course && fb.course.token) parts.push(`<section class="fam-item"><b>Course feedback · ${esc(fb.course.course)}</b><div class="small muted">${esc(kid.name)} finished ${esc(fb.course.course)} with ${esc(fb.course.teacher)}. Two minutes; it helps the teacher.</div>
     <a class="btn primary fam-wide" href="/f/${encodeURIComponent(fb.course.token)}">Give feedback</a></section>`);
-  else if (fb.course && fb.course.done) parts.push(`<section class="fam-card"><b>Course feedback · ${esc(fb.course.course)}</b><div class="small">Thank you, your feedback was sent ✓</div></section>`);
-  for (const c of fb.leave || []) parts.push(`<section class="fam-card"><b>Teacher on leave · ${esc(day(c.first_at.slice(0, 10)))}</b><div class="small muted">${esc(c.label)}: choose a substitute teacher or moving the class.</div>
+  else if (fb.course && fb.course.done) parts.push(`<section class="fam-item"><b>Course feedback · ${esc(fb.course.course)}</b><div class="small">Thank you, your feedback was sent ✓</div></section>`);
+  for (const c of fb.leave || []) parts.push(`<section class="fam-item"><b>Teacher on leave · ${esc(day(c.first_at.slice(0, 10)))}</b><div class="small muted">${esc(c.label)}: choose a substitute teacher or moving the class.</div>
     <a class="btn primary fam-wide" href="/c/${encodeURIComponent(c.token)}">Choose</a></section>`);
   const pt = fb.post_test;
-  if (pt) parts.push(`<section class="fam-card"><b>Post-test · ${esc(pt.course)}</b><div class="small">${pt.status === 'Done'
+  if (pt) parts.push(`<section class="fam-item"><b>Post-test · ${esc(pt.course)}</b><div class="small">${pt.status === 'Done'
     ? `${pt.score != null ? `Score <b>${pt.score}</b> · ` : ''}${esc(pt.level || '')}${pt.done_on ? ` · ${esc(day(pt.done_on))}` : ''}`
     : pt.scheduled_at ? `Scheduled for ${esc(day(pt.scheduled_at.slice(0, 10)))}, ${esc(time12(pt.scheduled_at.slice(11, 16)))} IST` : 'To be scheduled'}</div></section>`);
-  if ((fb.ratings || []).length) parts.push(`<section class="fam-card"><b>Your earlier ratings</b><ul class="fam-rates">${fb.ratings.map(r => `<li><span>${esc(day(r.at.slice(0, 10)))}</span><span aria-label="${r.rating} of 5">${stars(r.rating)}</span></li>`).join('')}</ul></section>`);
+  if ((fb.ratings || []).length) parts.push(`<section class="fam-item"><b>Your earlier ratings</b><ul class="fam-rates">${fb.ratings.map(r => `<li><span>${esc(day(r.at.slice(0, 10)))}</span><span aria-label="${r.rating} of 5">${stars(r.rating)}</span></li>`).join('')}</ul></section>`);
   if (!parts.length && !kid.rate) parts.push('<p class="muted">Nothing waiting. After each class you can rate it here.</p>');
   return parts.join('');
+}
+
+// Bottom menu icons (line drawings, 24×24).
+const ICONS = {
+  home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
+  classes: '<rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9h18M8 2.5v4M16 2.5v4"/><circle cx="12" cy="14.5" r="1.6"/>',
+  offers: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+  feedback: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+  me: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+};
+const icon = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k]}</svg>`;
+
+// Me → Fees row: a red "Due" tag when a fee is overdue or due within a week (known once the home tab has loaded it).
+function dueTag(sp) {
+  if (!sp) return '';
+  const lim = new Date(Date.parse(sp.today + 'T00:00:00Z') + FEE_SOON * 864e5).toISOString().slice(0, 10);
+  const due = (sp.payments || []).some(p => p.status === 'Overdue' || (p.status === 'Pending' && p.date <= lim));
+  return due ? '<span class="fam-me-tag">Due</span>' : '';
+}
+
+// Offers tab: refer a friend, events ("I'm interested"), the family's own gift coupon, other offers and the books.
+const whenEvent = at => `${new Date(at.slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })}, ${time12(at.slice(11, 16))} IST`;
+function offersCards(o) {
+  if (!o) return '<p class="muted">Offers could not be loaded. Please try again a little later.</p>';
+  const parts = [];
+  if (o.referral) parts.push(`<section class="fam-oc hero"><span class="fam-k">Refer a friend</span>
+    <h3>Give ${o.referral.friend_pct}% off${o.referral.reward ? `, get a ₹${Number(o.referral.reward).toLocaleString('en-IN')} book coupon` : ''}</h3>
+    <div class="small">When a family you refer joins, they get ${o.referral.friend_pct}% off their first course${o.referral.reward ? ` and you get a ₹${Number(o.referral.reward).toLocaleString('en-IN')} Nalla Malayalam book coupon` : ''}.</div>
+    <a class="btn" href="https://wa.me/?text=${encodeURIComponent(o.referral.message)}" target="_blank" rel="noopener">Share on WhatsApp</a></section>`);
+  for (const x of o.offers.filter(v => v.kind === 'event')) parts.push(`<section class="fam-oc"><span class="fam-k">Event · ${esc(whenEvent(x.event_at))}</span><h3>${esc(x.title)}</h3>
+    ${x.body ? `<div class="small muted">${esc(x.body)}</div>` : ''}
+    <button class="btn ${x.interested ? 'on' : 'primary'}" type="button" data-int="${x.id}" aria-pressed="${x.interested}">${x.interested ? "✓ You're interested" : "I'm interested"}</button>
+    ${x.link_url ? `<a class="small" href="${esc(x.link_url)}" target="_blank" rel="noopener">${esc(x.link_label || 'More')} ↗</a>` : ''}</section>`);
+  for (const g of o.gifts) parts.push(`<section class="fam-oc"><span class="fam-k">Your gift · ${esc(g.child)}</span><h3>${esc(g.offer)}</h3>
+    <div class="fam-code">${esc(g.code)}</div><div class="small muted">${g.valid_until ? `Use by ${esc(day(g.valid_until))} ${esc(g.valid_until.slice(0, 4))} at ` : 'Use it at '}<a href="${esc(g.shop_url)}" target="_blank" rel="noopener">${esc(g.shop_url.replace(/^https?:\/\//, ''))}</a></div></section>`);
+  for (const x of o.offers.filter(v => v.kind !== 'event')) parts.push(`<section class="fam-oc"><span class="fam-k">${x.kind === 'offer' ? 'Offer' : 'News'}</span><h3>${esc(x.title)}</h3>
+    ${x.body ? `<div class="small muted">${esc(x.body)}</div>` : ''}${x.link_url ? `<a class="btn primary" href="${esc(x.link_url)}" target="_blank" rel="noopener">${esc(x.link_label || 'See more')} ↗</a>` : ''}</section>`);
+  if (o.shop_url) parts.push(`<section class="fam-oc"><span class="fam-k">Books</span><h3>Nalla Malayalam books</h3><div class="small muted">The books our classes use, delivered in India and abroad.</div>
+    <a class="btn primary" href="${esc(o.shop_url)}" target="_blank" rel="noopener">See the books ↗</a></section>`);
+  return parts.join('');
+}
+function wireOffers(root, o) {
+  root.querySelectorAll('[data-int]').forEach(b => b.addEventListener('click', async () => {
+    const x = o.offers.find(v => v.id === Number(b.dataset.int)); const want = !x.interested;
+    b.disabled = true;
+    try {
+      await call('POST', `/api/family/offers/${x.id}/interest`, { interested: want });
+      x.interested = want; b.setAttribute('aria-pressed', String(want));
+      b.classList.toggle('on', want); b.classList.toggle('primary', !want);
+      b.textContent = want ? "✓ You're interested" : "I'm interested";
+    } catch (e) { b.insertAdjacentHTML('afterend', `<p class="fb-err">${esc(e.message)}</p>`); }
+    b.disabled = false;
+  }));
 }
 
 async function home(me, kidId) {
@@ -248,21 +301,32 @@ async function home(me, kidId) {
   }
   sub.textContent = 'Family';
   tracker.taskClose();
-  // Bottom menu: Home · Classes · Fees · Feedback · Me (remembered on this phone; the hash links to a tab).
-  const TABS = [['home', '🏠', 'Home'], ['classes', '📅', 'Classes'], ['fees', '💳', 'Fees'], ['feedback', '⭐', 'Feedback'], ['me', '👤', 'Me']];
+  // Floating bottom menu: Home · Classes · Offers · Feedback · Me (the hash links to a tab; #fees opens Fees, under Me).
+  const TABS = [['home', 'Home'], ['classes', 'Classes'], ['offers', 'Offers'], ['feedback', 'Feedback'], ['me', 'Me']];
+  const VIEWS = [...TABS.map(t => t[0]), 'fees'];
   const fromHash = location.hash.replace('#', '');
-  let tab = TABS.some(t => t[0] === fromHash) ? fromHash : 'home';
+  let tab = VIEWS.includes(fromHash) ? fromHash : 'home';
   const fb = kid.feedback || { leave: [], ratings: [] };
+  const offers = await call('GET', '/api/family/offers').catch(() => null);
+  const seenOffers = () => Number(store.get('fam-offers-seen') || 0);
+  const newOffers = () => (offers ? offers.offers.filter(o => o.id > seenOffers()).length : 0);
+  const badge = k => {
+    const n = k === 'feedback' ? kid.waiting : k === 'offers' ? newOffers() : 0;
+    return n ? `<b aria-label="${n} new">${n}</b>` : '';
+  };
   const kids = me.students.length > 1 ? `<div class="fam-kids" role="tablist" aria-label="Child">${me.students.map(k => `<button type="button" role="tab" class="fam-kid ${k.id === kid.id ? 'on' : ''}" aria-selected="${k.id === kid.id}" data-kid="${k.id}">${esc(k.name)}${k.waiting ? ' <span class="fam-dot" aria-label="needs you">•</span>' : ''}</button>`).join('')}</div>` : '';
   box.innerHTML = `${kids}<div id="fam-tab"></div>
-    <nav class="fam-bar" aria-label="Family menu">${TABS.map(([k, ic, l]) => `<a href="#${k}" data-tab="${k}" ${k === tab ? 'aria-current="page"' : ''}><i aria-hidden="true">${ic}</i>${l}${k === 'feedback' && kid.waiting ? `<b aria-label="${kid.waiting} waiting">${kid.waiting}</b>` : ''}</a>`).join('')}</nav>`;
+    <nav class="fam-bar" aria-label="Family menu">${TABS.map(([k, l]) => `<a href="#${k}" data-tab="${k}">${icon(k)}${l}<span class="fam-badge">${badge(k)}</span></a>`).join('')}</nav>`;
   document.body.classList.add('fam-has-bar');
   box.querySelectorAll('[data-kid]').forEach(b => b.addEventListener('click', () => home(me, Number(b.dataset.kid))));
   const el = box.querySelector('#fam-tab');
   const page = kid.course ? kid.course.page : null;
+  let spData = null; // the student page data, once loaded (for the Due tag on Me)
+  const go = t => { history.replaceState(null, '', `#${t}`); show(t); window.scrollTo(0, 0); };
   const show = async t => {
     tab = t; tracker.page(`family:${t}`);
-    box.querySelectorAll('[data-tab]').forEach(a => a.toggleAttribute('aria-current', a.dataset.tab === t));
+    const on = t === 'fees' ? 'me' : t; // Fees lives under Me
+    box.querySelectorAll('[data-tab]').forEach(a => a.toggleAttribute('aria-current', a.dataset.tab === on));
     if (t === 'home') {
       el.innerHTML = `<div class="row fam-top"><h2 class="fam-h">${esc(kid.name)}</h2></div>
         <div id="fam-nc"></div><div id="fam-fee"></div><div id="fam-push"></div>${homeScreenTip()}${rateCard(kid)}${notesCard(kid)}<div id="fam-done"></div>`;
@@ -273,20 +337,27 @@ async function home(me, kidId) {
       if (page) {
         mountNextClass(el.querySelector('#fam-nc'), page);
         const sp = await mountStudentPage(el.querySelector('#fam-done'), page, { nextCard: false, parts: ['done'] });
-        if (sp) feeCard(el.querySelector('#fam-fee'), sp, page);
+        if (sp) { spData = sp; feeCard(el.querySelector('#fam-fee'), sp, page); }
       } else el.querySelector('#fam-nc').innerHTML = '<p class="muted">The class schedule appears here once the course is set up.</p>';
     } else if (t === 'classes') {
       el.innerHTML = `<h2 class="fam-h">Classes</h2><div id="fam-sp"></div>${historyCard(kid)}`;
       if (page) await mountStudentPage(el.querySelector('#fam-sp'), page, { nextCard: false, parts: ['teacher', 'stats', 'calendar', 'terms'] });
       else el.querySelector('#fam-sp').innerHTML = '<p class="muted">The class schedule appears here once the course is set up.</p>';
     } else if (t === 'fees') {
-      el.innerHTML = '<div class="fam-feetab"><h2 class="fam-h">Fees</h2><div id="fam-fee"></div><div id="fam-sp"></div></div>';
+      el.innerHTML = '<button type="button" class="fam-back" id="fam-back">‹ Me</button><div class="fam-feetab"><h2 class="fam-h">Fees</h2><div id="fam-fee"></div><div id="fam-sp"></div></div>';
+      el.querySelector('#fam-back').addEventListener('click', () => go('me'));
       if (page) {
         const sp = await mountStudentPage(el.querySelector('#fam-sp'), page, { nextCard: false, parts: ['fees'] });
+        if (sp) spData = sp;
         if (sp) feeCard(el.querySelector('#fam-fee'), sp, page);
         if (sp && !(sp.payments || []).length) el.querySelector('#fam-sp').insertAdjacentHTML('afterbegin', '<p class="muted">No fees on record yet.</p>');
         if (sp && !sp.pay_online && (sp.payments || []).some(x => x.status !== 'Paid')) el.insertAdjacentHTML('beforeend', '<p class="small muted">To pay, please WhatsApp us on <a href="https://wa.me/919645209001">+91 96452 09001</a>.</p>');
       } else el.querySelector('#fam-sp').innerHTML = '<p class="muted">No fees on record yet.</p>';
+    } else if (t === 'offers') {
+      el.innerHTML = `<h2 class="fam-h">Offers &amp; events</h2>${offersCards(offers)}`;
+      wireOffers(el, offers);
+      if (offers && offers.offers.length) store.set('fam-offers-seen', String(Math.max(seenOffers(), ...offers.offers.map(o => o.id))));
+      box.querySelector('[data-tab=offers] .fam-badge').innerHTML = '';
     } else if (t === 'feedback') {
       el.innerHTML = `<h2 class="fam-h">Feedback</h2>${rateCard(kid)}${feedbackCards(kid, fb)}`;
       wireRate(el, kid);
@@ -295,6 +366,7 @@ async function home(me, kidId) {
         <section class="fam-me"><b>${esc(me.phone)}</b><div class="small muted">Your sign-in (WhatsApp number)</div></section>
         <div class="fam-me-list">
           <button class="fam-me-row" type="button" id="fam-edit"><span>👤</span><span><b>${esc(kid.name)}'s profile and your details</b><span class="small muted">Name, contact, address, event news</span></span></button>
+          <button class="fam-me-row" type="button" id="fam-fees"><span>💳</span><span><b>Fees</b><span class="small muted">What is due, Pay now and receipts</span></span>${dueTag(spData)}</button>
           <button class="fam-me-row" type="button" id="fam-bell"><span>🔔</span><span><b>Notifications</b><span class="small muted">What this phone is told about</span></span></button>
           <section class="fam-pset hidden" id="fam-pset"><div id="fam-pset-in"></div></section>
           <a class="fam-me-row" href="https://wa.me/919645209001" target="_blank" rel="noopener"><span>💬</span><span><b>WhatsApp us</b><span class="small muted">+91 96452 09001</span></span></a>
@@ -303,6 +375,7 @@ async function home(me, kidId) {
         </div>`;
       el.querySelector('#fam-edit').addEventListener('click', () => profileForm(kid, { registering: false, done: () => start(kid.id) }));
       el.querySelector('#fam-signout').addEventListener('click', () => outBtn.click());
+      el.querySelector('#fam-fees').addEventListener('click', () => go('fees'));
       el.querySelector('#fam-bell').addEventListener('click', () => {
         const p = el.querySelector('#fam-pset'); const open = p.classList.toggle('hidden') === false;
         if (open) mountPushSettings(el.querySelector('#fam-pset-in'), { call, base: '/api/family/push' });
@@ -312,7 +385,7 @@ async function home(me, kidId) {
   };
   box.querySelector('.fam-bar').addEventListener('click', e => {
     const a = e.target.closest('[data-tab]'); if (!a) return;
-    e.preventDefault(); history.replaceState(null, '', `#${a.dataset.tab}`); store.set('fam-tab', a.dataset.tab); show(a.dataset.tab); window.scrollTo(0, 0);
+    e.preventDefault(); go(a.dataset.tab);
   });
   await show(tab);
 }
