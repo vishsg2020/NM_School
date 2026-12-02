@@ -39,6 +39,7 @@ function downtime() {
 
 // ---------- Sign in ----------
 function signIn(msg) {
+  document.body.classList.remove('fam-has-bar');
   tracker.page(null);
   const code = new URLSearchParams(location.search).get('code') || '';
   outBtn.classList.add('hidden'); sub.textContent = 'Family sign-in';
@@ -67,6 +68,7 @@ function signIn(msg) {
 
 // ---------- Registration / profile form ----------
 async function profileForm(kid, { registering, done }) {
+  document.body.classList.remove('fam-has-bar');
   const p = await call('GET', `/api/family/students/${kid.id}/profile`);
   const chips = (name, list, sel, type = 'radio') => list.map(([v, l]) => `<label class="fam-chip"><input type="${type}" name="${name}" value="${esc(v)}" ${[].concat(sel || []).includes(v) ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('');
   const sel = (name, list, v) => `<select name="${name}" id="pf-${name}"><option value="">—</option>${list.map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
@@ -189,6 +191,53 @@ function feeCard(el, s, token) {
   el.querySelector('[data-fee-pay]')?.addEventListener('click', ev => payNow(token, p.id, ev.currentTarget));
 }
 
+// Rate today's (or yesterday's) class right here; a low rating alerts the team.
+function wireRate(root, kid) {
+  const rc = root.querySelector('#fam-rate'); if (!rc) return;
+  const labels = rc.querySelectorAll('.stars-row label');
+  rc.querySelectorAll('[name=rate]').forEach(inp => inp.addEventListener('change', () => {
+    const n = Number(inp.value); labels.forEach((l, i) => l.classList.toggle('on', i < n));
+    rc.querySelector('.stars-say').textContent = LABELS[n];
+    rc.querySelector('textarea').classList.remove('hidden'); rc.querySelector('#rate-send').classList.remove('hidden');
+  }));
+  rc.querySelector('#rate-send').addEventListener('click', async ev => {
+    const n = rc.querySelector('[name=rate]:checked'); if (!n) return;
+    ev.target.disabled = true;
+    try {
+      await call('POST', `/api/family/classes/${kid.rate.class_id}/feedback`, { rating: Number(n.value), comment: rc.querySelector('textarea').value });
+      rc.innerHTML = '<b>Thank you!</b> <span class="small">Your rating was sent to our team.</span>';
+      kid.rate = null; kid.waiting = Math.max(0, (kid.waiting || 1) - 1);
+    } catch (e) { rc.querySelector('#rate-err').textContent = e.message; ev.target.disabled = false; }
+  });
+}
+
+// Classes tab: what was covered and the homework, class by class.
+function historyCard(kid) {
+  const h = kid.history || [];
+  if (!h.length) return '';
+  return `<section class="fam-notes"><h2>Class by class</h2>${h.map(n => `<div class="fam-note"><div class="small muted">${esc(day(n.at.slice(0, 10)))} · ${esc(n.teacher)}</div>
+    ${n.parent_note ? `<div>“${esc(n.parent_note)}”</div>` : ''}<div class="small"><b>Covered:</b> ${esc(n.topics || '—')}</div><div class="small"><b>Homework:</b> ${esc(n.homework || 'none')}</div></div>`).join('')}</section>`;
+}
+
+// Feedback tab: course feedback, leave choices, the post-test result and earlier ratings (everything we used to send as
+// separate links). Course feedback and leave choices open their own short page.
+function feedbackCards(kid, fb) {
+  const stars = n => '★'.repeat(n) + '☆'.repeat(5 - n);
+  const parts = [];
+  if (fb.course && fb.course.token) parts.push(`<section class="fam-card"><b>Course feedback · ${esc(fb.course.course)}</b><div class="small muted">${esc(kid.name)} finished ${esc(fb.course.course)} with ${esc(fb.course.teacher)}. Two minutes; it helps the teacher.</div>
+    <a class="btn primary fam-wide" href="/f/${encodeURIComponent(fb.course.token)}">Give feedback</a></section>`);
+  else if (fb.course && fb.course.done) parts.push(`<section class="fam-card"><b>Course feedback · ${esc(fb.course.course)}</b><div class="small">Thank you, your feedback was sent ✓</div></section>`);
+  for (const c of fb.leave || []) parts.push(`<section class="fam-card"><b>Teacher on leave · ${esc(day(c.first_at.slice(0, 10)))}</b><div class="small muted">${esc(c.label)}: choose a substitute teacher or moving the class.</div>
+    <a class="btn primary fam-wide" href="/c/${encodeURIComponent(c.token)}">Choose</a></section>`);
+  const pt = fb.post_test;
+  if (pt) parts.push(`<section class="fam-card"><b>Post-test · ${esc(pt.course)}</b><div class="small">${pt.status === 'Done'
+    ? `${pt.score != null ? `Score <b>${pt.score}</b> · ` : ''}${esc(pt.level || '')}${pt.done_on ? ` · ${esc(day(pt.done_on))}` : ''}`
+    : pt.scheduled_at ? `Scheduled for ${esc(day(pt.scheduled_at.slice(0, 10)))}, ${esc(time12(pt.scheduled_at.slice(11, 16)))} IST` : 'To be scheduled'}</div></section>`);
+  if ((fb.ratings || []).length) parts.push(`<section class="fam-card"><b>Your earlier ratings</b><ul class="fam-rates">${fb.ratings.map(r => `<li><span>${esc(day(r.at.slice(0, 10)))}</span><span aria-label="${r.rating} of 5">${stars(r.rating)}</span></li>`).join('')}</ul></section>`);
+  if (!parts.length && !kid.rate) parts.push('<p class="muted">Nothing waiting. After each class you can rate it here.</p>');
+  return parts.join('');
+}
+
 async function home(me, kidId) {
   outBtn.classList.remove('hidden');
   const kid = me.students.find(k => k.id === kidId) || me.students[0];
@@ -198,46 +247,74 @@ async function home(me, kidId) {
     return profileForm(kid, { registering: true, done: () => start(kid.id) });
   }
   sub.textContent = 'Family';
-  tracker.taskClose(); tracker.page('family:home');
-  box.innerHTML = `${me.students.length > 1 ? `<div class="fam-kids" role="tablist">${me.students.map(k => `<button type="button" role="tab" class="fam-kid ${k.id === kid.id ? 'on' : ''}" aria-selected="${k.id === kid.id}" data-kid="${k.id}">${esc(k.name)}</button>`).join('')}</div>` : ''}
-    <div class="row fam-top"><h2 class="fam-h">${esc(kid.name)}</h2><button class="btn small" type="button" id="fam-bell" aria-expanded="false" aria-controls="fam-pset">🔔 Notifications</button><button class="btn small" type="button" id="fam-edit">Profile</button></div>
-    <section class="fam-pset hidden" id="fam-pset"><h2>Notifications</h2><div id="fam-pset-in"></div></section>
-    <div id="fam-nc"></div><div id="fam-fee"></div><div id="fam-push"></div>${homeScreenTip()}${rateCard(kid)}${notesCard(kid)}<div id="fam-sp"></div>`;
+  tracker.taskClose();
+  // Bottom menu: Home · Classes · Fees · Feedback · Me (remembered on this phone; the hash links to a tab).
+  const TABS = [['home', '🏠', 'Home'], ['classes', '📅', 'Classes'], ['fees', '💳', 'Fees'], ['feedback', '⭐', 'Feedback'], ['me', '👤', 'Me']];
+  const fromHash = location.hash.replace('#', '');
+  let tab = TABS.some(t => t[0] === fromHash) ? fromHash : 'home';
+  const fb = kid.feedback || { leave: [], ratings: [] };
+  const kids = me.students.length > 1 ? `<div class="fam-kids" role="tablist" aria-label="Child">${me.students.map(k => `<button type="button" role="tab" class="fam-kid ${k.id === kid.id ? 'on' : ''}" aria-selected="${k.id === kid.id}" data-kid="${k.id}">${esc(k.name)}${k.waiting ? ' <span class="fam-dot" aria-label="needs you">•</span>' : ''}</button>`).join('')}</div>` : '';
+  box.innerHTML = `${kids}<div id="fam-tab"></div>
+    <nav class="fam-bar" aria-label="Family menu">${TABS.map(([k, ic, l]) => `<a href="#${k}" data-tab="${k}" ${k === tab ? 'aria-current="page"' : ''}><i aria-hidden="true">${ic}</i>${l}${k === 'feedback' && kid.waiting ? `<b aria-label="${kid.waiting} waiting">${kid.waiting}</b>` : ''}</a>`).join('')}</nav>`;
+  document.body.classList.add('fam-has-bar');
   box.querySelectorAll('[data-kid]').forEach(b => b.addEventListener('click', () => home(me, Number(b.dataset.kid))));
-  box.querySelector('#fam-edit').addEventListener('click', () => profileForm(kid, { registering: false, done: () => start(kid.id) }));
-  const rc = box.querySelector('#fam-rate');
-  if (rc) {
-    const labels = rc.querySelectorAll('.stars-row label');
-    rc.querySelectorAll('[name=rate]').forEach(inp => inp.addEventListener('change', () => {
-      const n = Number(inp.value); labels.forEach((l, i) => l.classList.toggle('on', i < n));
-      rc.querySelector('.stars-say').textContent = LABELS[n];
-      rc.querySelector('textarea').classList.remove('hidden'); rc.querySelector('#rate-send').classList.remove('hidden');
-    }));
-    rc.querySelector('#rate-send').addEventListener('click', async ev => {
-      const n = rc.querySelector('[name=rate]:checked'); if (!n) return;
-      ev.target.disabled = true;
-      try {
-        await call('POST', `/api/family/classes/${kid.rate.class_id}/feedback`, { rating: Number(n.value), comment: rc.querySelector('textarea').value });
-        rc.innerHTML = '<b>Thank you!</b> <span class="small">Your rating was sent to our team.</span>';
-      } catch (e) { rc.querySelector('#rate-err').textContent = e.message; ev.target.disabled = false; }
-    });
-  }
-  const bell = box.querySelector('#fam-bell');
-  bell.addEventListener('click', () => {
-    const p = box.querySelector('#fam-pset'); const show = p.classList.toggle('hidden') === false;
-    bell.setAttribute('aria-expanded', show);
-    if (show) mountPushSettings(box.querySelector('#fam-pset-in'), { call, base: '/api/family/push' });
+  const el = box.querySelector('#fam-tab');
+  const page = kid.course ? kid.course.page : null;
+  const show = async t => {
+    tab = t; tracker.page(`family:${t}`);
+    box.querySelectorAll('[data-tab]').forEach(a => a.toggleAttribute('aria-current', a.dataset.tab === t));
+    if (t === 'home') {
+      el.innerHTML = `<div class="row fam-top"><h2 class="fam-h">${esc(kid.name)}</h2></div>
+        <div id="fam-nc"></div><div id="fam-fee"></div><div id="fam-push"></div>${homeScreenTip()}${rateCard(kid)}${notesCard(kid)}<div id="fam-done"></div>`;
+      wireRate(el, kid);
+      mountPushCard(el.querySelector('#fam-push'), { call, base: '/api/family/push',
+        text: `Get a notification when Join opens, when ${kid.course ? esc(kid.course.teacher.split(' ')[0]) : 'the teacher'} starts the class or is running late, and if a class has to move.` });
+      el.querySelector('#hs-tip-x')?.addEventListener('click', () => { store.set('fam-hs-tip', '1'); el.querySelector('#hs-tip').remove(); });
+      if (page) {
+        mountNextClass(el.querySelector('#fam-nc'), page);
+        const sp = await mountStudentPage(el.querySelector('#fam-done'), page, { nextCard: false, parts: ['done'] });
+        if (sp) feeCard(el.querySelector('#fam-fee'), sp, page);
+      } else el.querySelector('#fam-nc').innerHTML = '<p class="muted">The class schedule appears here once the course is set up.</p>';
+    } else if (t === 'classes') {
+      el.innerHTML = `<h2 class="fam-h">Classes</h2><div id="fam-sp"></div>${historyCard(kid)}`;
+      if (page) await mountStudentPage(el.querySelector('#fam-sp'), page, { nextCard: false, parts: ['teacher', 'stats', 'calendar', 'terms'] });
+      else el.querySelector('#fam-sp').innerHTML = '<p class="muted">The class schedule appears here once the course is set up.</p>';
+    } else if (t === 'fees') {
+      el.innerHTML = '<div class="fam-feetab"><h2 class="fam-h">Fees</h2><div id="fam-fee"></div><div id="fam-sp"></div></div>';
+      if (page) {
+        const sp = await mountStudentPage(el.querySelector('#fam-sp'), page, { nextCard: false, parts: ['fees'] });
+        if (sp) feeCard(el.querySelector('#fam-fee'), sp, page);
+        if (sp && !(sp.payments || []).length) el.querySelector('#fam-sp').insertAdjacentHTML('afterbegin', '<p class="muted">No fees on record yet.</p>');
+        if (sp && !sp.pay_online && (sp.payments || []).some(x => x.status !== 'Paid')) el.insertAdjacentHTML('beforeend', '<p class="small muted">To pay, please WhatsApp us on <a href="https://wa.me/919645209001">+91 96452 09001</a>.</p>');
+      } else el.querySelector('#fam-sp').innerHTML = '<p class="muted">No fees on record yet.</p>';
+    } else if (t === 'feedback') {
+      el.innerHTML = `<h2 class="fam-h">Feedback</h2>${rateCard(kid)}${feedbackCards(kid, fb)}`;
+      wireRate(el, kid);
+    } else {
+      el.innerHTML = `<h2 class="fam-h">Me</h2>
+        <section class="fam-me"><b>${esc(me.phone)}</b><div class="small muted">Your sign-in (WhatsApp number)</div></section>
+        <div class="fam-me-list">
+          <button class="fam-me-row" type="button" id="fam-edit"><span>👤</span><span><b>${esc(kid.name)}'s profile and your details</b><span class="small muted">Name, contact, address, event news</span></span></button>
+          <button class="fam-me-row" type="button" id="fam-bell"><span>🔔</span><span><b>Notifications</b><span class="small muted">What this phone is told about</span></span></button>
+          <section class="fam-pset hidden" id="fam-pset"><div id="fam-pset-in"></div></section>
+          <a class="fam-me-row" href="https://wa.me/919645209001" target="_blank" rel="noopener"><span>💬</span><span><b>WhatsApp us</b><span class="small muted">+91 96452 09001</span></span></a>
+          <a class="fam-me-row" href="https://www.nallamalayalam.in/" target="_blank" rel="noopener"><span>🌐</span><span><b>nallamalayalam.in</b><span class="small muted">Books and news</span></span></a>
+          <button class="fam-me-row" type="button" id="fam-signout"><span>↩</span><span><b>Sign out</b><span class="small muted">On this phone</span></span></button>
+        </div>`;
+      el.querySelector('#fam-edit').addEventListener('click', () => profileForm(kid, { registering: false, done: () => start(kid.id) }));
+      el.querySelector('#fam-signout').addEventListener('click', () => outBtn.click());
+      el.querySelector('#fam-bell').addEventListener('click', () => {
+        const p = el.querySelector('#fam-pset'); const open = p.classList.toggle('hidden') === false;
+        if (open) mountPushSettings(el.querySelector('#fam-pset-in'), { call, base: '/api/family/push' });
+      });
+    }
+    tracker.seen(box);
+  };
+  box.querySelector('.fam-bar').addEventListener('click', e => {
+    const a = e.target.closest('[data-tab]'); if (!a) return;
+    e.preventDefault(); history.replaceState(null, '', `#${a.dataset.tab}`); store.set('fam-tab', a.dataset.tab); show(a.dataset.tab); window.scrollTo(0, 0);
   });
-  mountPushCard(box.querySelector('#fam-push'), { call, base: '/api/family/push',
-    text: `Get a notification when Join opens, when ${kid.course ? esc(kid.course.teacher.split(' ')[0]) : 'the teacher'} starts the class or is running late, and if a class has to move.` });
-  box.querySelector('#hs-tip-x')?.addEventListener('click', () => { store.set('fam-hs-tip', '1'); box.querySelector('#hs-tip').remove(); });
-  if (kid.course) mountNextClass(box.querySelector('#fam-nc'), kid.course.page);
-  if (kid.course) {
-    const sp = await mountStudentPage(box.querySelector('#fam-sp'), kid.course.page, { nextCard: false });
-    if (sp) feeCard(box.querySelector('#fam-fee'), sp, kid.course.page);
-  }
-  else box.querySelector('#fam-sp').innerHTML = '<p class="muted">The class schedule appears here once the course is set up.</p>';
-  tracker.seen(box);
+  await show(tab);
 }
 
 async function start(kidId) {

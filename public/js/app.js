@@ -6,6 +6,7 @@ import * as admissions from './pages/admissions.js';
 import * as students from './pages/students.js';
 import * as classes from './pages/classes.js';
 import { renderClassPage } from './pages/class-page.js';
+import { renderParents } from './pages/parents.js';
 import * as teachers from './pages/teachers.js';
 import * as reports from './pages/reports.js';
 import * as users from './pages/users.js';
@@ -39,6 +40,7 @@ const NAV = [
     { path: 'admissions', label: 'Admissions', area: 'admissions', badge: 'awaiting_setup' },
     { path: 'students', label: 'Students', area: 'students' },
     { path: 'payments', label: 'Payments', area: 'payments', badge: 'reminders_today' },
+    { path: 'parents', label: 'Parents', area: 'students', manager: true },
   ] },
   { group: 'Classes', items: [
     { path: 'calendar', label: 'Calendar', area: 'classes' },
@@ -55,7 +57,7 @@ const NAV = [
 ];
 // Area of each page, for view-only mode (pages a role may only view hide their change buttons).
 const PAGE_AREA = { dashboard: 'dashboard', today: 'dashboard', pretests: 'pretests', candidate: 'pretests', calls: 'calls', lead: 'calls', slots: 'slots', share: 'share', leave: 'leave', admissions: 'admissions',
-  payments: 'payments', students: 'students', student: 'students', calendar: 'classes', classes: 'classes', class: 'classes', 'past-classes': 'classes', teachers: 'teachers', pay: 'teachers', reports: 'reports', usage: 'reports', journey: 'dashboard', 'setup-check': 'classes' };
+  payments: 'payments', parents: 'students', students: 'students', student: 'students', calendar: 'classes', classes: 'classes', class: 'classes', 'past-classes': 'classes', teachers: 'teachers', pay: 'teachers', reports: 'reports', usage: 'reports', journey: 'dashboard', 'setup-check': 'classes' };
 const READ_ONLY_PAGES = new Set(['dashboard', 'reports']); // nothing to change there anyway
 const showItem = i => (i.admin ? isAdmin() : i.manager ? can('manager') && canView(i.area) : canView(i.area));
 
@@ -66,6 +68,7 @@ const ROUTES = {
   admissions: admissions.renderPending,
   payments: admissions.renderPayments,
   students: students.renderList,
+  parents: renderParents,
   student: students.renderProfile,
   calendar: classes.renderCalendar,
   classes: classes.renderActivity,

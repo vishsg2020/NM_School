@@ -20,3 +20,4 @@ require('./acceptance/15-sessions');
 require('./acceptance/16-practice-links');
 require('./acceptance/17-calls-tools');
 require('./acceptance/18-class-any');
+require('./acceptance/19-family-app');

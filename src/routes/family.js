@@ -82,8 +82,51 @@ function readProfile(b, registering) {
   return v;
 }
 
+/**
+ * Parent accounts: one families row per parent number, for every family with a student on record (signed in or not),
+ * filled from the latest admission or registration details of their children. Run before the Parents list is read and
+ * after a family saves their details, so the record is always current. Returns nothing.
+ */
+async function syncFamilies(db) {
+  const rows = await db.all(`SELECT c.phone, c.phone_norm, c.parent_name, c.parent_relationship, c.email, c.location, c.family_tz, c.address,
+      s.events_optin, s.events_channels, GREATEST(c.updated_at, COALESCE(s.registered_at, '')) AS at
+    FROM students s JOIN candidates c ON c.id = s.candidate_id WHERE s.archived_at IS NULL AND c.phone_norm IS NOT NULL
+    ORDER BY at`);
+  const byKey = new Map();
+  for (const r of rows) { const k = canon(r.phone_norm); if (k.length >= 7) byKey.set(k, { ...(byKey.get(k) || {}), ...Object.fromEntries(Object.entries(r).filter(([, v]) => v !== null && v !== '')) }); }
+  await db.tx(async t => {
+    const have = new Map((await t.all('SELECT * FROM families')).map(f => [canon(f.phone_norm), f]));
+    for (const [k, r] of byKey) {
+      const v = { parent_name: r.parent_name || null, relationship: r.parent_relationship || null, email: r.email || null, location: r.location || null,
+        family_tz: r.family_tz || null, address: r.address || null, events_optin: r.events_optin || null, events_channels: r.events_channels || null };
+      const f = have.get(k);
+      if (!f) await t.run(`INSERT INTO families (phone, phone_norm, parent_name, relationship, email, location, family_tz, address, events_optin, events_channels, updated_at)
+        VALUES (@phone, @k, @parent_name, @relationship, @email, @location, @family_tz, @address, @events_optin, @events_channels, now_iso())`, { ...v, phone: r.phone, k });
+      else if (Object.keys(v).some(x => (f[x] ?? null) !== v[x])) await t.run(`UPDATE families SET parent_name=@parent_name, relationship=@relationship, email=@email,
+        location=@location, family_tz=@family_tz, address=@address, events_optin=@events_optin, events_channels=@events_channels, updated_at=now_iso() WHERE id=@id`, { ...v, id: f.id });
+    }
+  });
+}
+
 module.exports = (app, { db, access }) => {
   const { perm } = access;
+
+  // Parents (Manager and Admin): the parent accounts, with their children, for the Parents list and its CSV.
+  app.get('/api/parents', perm('students', { manager: true }), async (req, res) => {
+    await syncFamilies(db);
+    const q = String(req.query.q || '').trim().toLowerCase().slice(0, 80);
+    const fams = await db.all('SELECT id, phone, phone_norm, parent_name, relationship, email, location, family_tz, address, events_optin, events_channels, created_at, last_login_at, updated_at FROM families ORDER BY lower(COALESCE(parent_name, phone))');
+    const kids = await db.all(`SELECT s.id, c.student_name, c.phone_norm, s.registered_at,
+        (SELECT e.course FROM enrollments e WHERE e.student_id = s.id ORDER BY (e.status = 'Active') DESC, e.id DESC LIMIT 1) AS course,
+        (SELECT e.status FROM enrollments e WHERE e.student_id = s.id ORDER BY (e.status = 'Active') DESC, e.id DESC LIMIT 1) AS status
+      FROM students s JOIN candidates c ON c.id = s.candidate_id WHERE s.archived_at IS NULL`);
+    const byFam = new Map();
+    for (const k of kids) { const key = canon(k.phone_norm || ''); (byFam.get(key) || byFam.set(key, []).get(key)).push({ id: k.id, name: k.student_name, course: k.course, status: k.status, registered: !!k.registered_at }); }
+    let out = fams.map(f => ({ ...f, children: byFam.get(canon(f.phone_norm)) || [] })).filter(f => f.children.length || f.last_login_at);
+    if (q) out = out.filter(f => [f.parent_name, f.phone, f.email, f.location, ...f.children.map(c => c.name)].some(x => String(x || '').toLowerCase().includes(q)));
+    res.json(out.map(({ phone_norm, ...f }) => f));
+  });
+
   const staff = perm('students', { manager: true }); // holds the family's phone and contact choices
 
   // Student profile → Family login box.
@@ -234,7 +277,31 @@ module.exports.publicRoutes = (app, { db }) => {
           WHERE cl.enrollment_id = ? AND cl.status = 'Completed' AND (cl.topics IS NOT NULL OR cl.homework IS NOT NULL OR cl.parent_note IS NOT NULL)
           ORDER BY cl.scheduled_at DESC LIMIT 3`, [e.id]);
       }
+      // The Feedback tab: course feedback when a course is done, leave choices, the post-test, and earlier ratings.
+      const fb = { course: null, leave: [], post_test: null, ratings: [] };
+      const doneE = await db.get(`SELECT e.id, e.course, e.teacher_id, t.name AS teacher FROM enrollments e JOIN teachers t ON t.id = e.teacher_id
+        WHERE e.student_id = ? AND (e.status = 'Completed' OR e.completed_classes >= e.total_classes) AND e.total_classes > 0 ORDER BY e.id DESC LIMIT 1`, [k.id]);
+      if (doneE) {
+        let cf = await db.get(`SELECT token, submitted_at, expires_at FROM feedback WHERE enrollment_id = ? AND kind = 'course'`, [doneE.id]);
+        if (!cf) cf = await db.get(`INSERT INTO feedback (token, kind, enrollment_id, teacher_id, created_by, expires_at) VALUES (?, 'course', ?, ?, NULL, ?)
+          ON CONFLICT DO NOTHING RETURNING token, submitted_at, expires_at`, [FB.newToken(), doneE.id, doneE.teacher_id, plusDays(14)])
+          || await db.get(`SELECT token, submitted_at, expires_at FROM feedback WHERE enrollment_id = ? AND kind = 'course'`, [doneE.id]);
+        else if (!cf.submitted_at && cf.expires_at < new Date().toISOString())
+          cf = await db.get(`UPDATE feedback SET expires_at = ? WHERE enrollment_id = ? AND kind = 'course' RETURNING token, submitted_at, expires_at`, [plusDays(14), doneE.id]);
+        fb.course = { course: doneE.course, teacher: doneE.teacher, token: cf.submitted_at ? null : cf.token, done: !!cf.submitted_at };
+      }
+      fb.leave = await db.all(`SELECT lc.token, lc.label, lc.first_at FROM leave_choices lc JOIN enrollments x ON x.id = lc.enrollment_id
+        WHERE x.student_id = ? AND lc.answer IS NULL AND lc.token IS NOT NULL AND lc.first_at > ? ORDER BY lc.first_at`, [k.id, `${today()}T00:00`]);
+      fb.post_test = await db.get(`SELECT e.course, p.status, p.scheduled_at, p.done_on, p.score, p.level FROM post_tests p JOIN enrollments e ON e.id = p.enrollment_id
+        WHERE e.student_id = ? ORDER BY p.id DESC LIMIT 1`, [k.id]) || null;
+      fb.ratings = await db.all(`SELECT cl.scheduled_at AS at, f.rating FROM feedback f JOIN classes cl ON cl.id = f.class_id JOIN enrollments x ON x.id = cl.enrollment_id
+        WHERE x.student_id = ? AND f.kind = 'class' AND f.submitted_at IS NOT NULL ORDER BY cl.scheduled_at DESC LIMIT 5`, [k.id]);
+      // Classes tab: homework and notes from the last ten classes.
+      const history = e ? await db.all(`SELECT cl.scheduled_at AS at, cl.topics, cl.homework, cl.parent_note, t.name AS teacher FROM classes cl JOIN teachers t ON t.id = cl.teacher_id
+        WHERE cl.enrollment_id = ? AND cl.status = 'Completed' ORDER BY cl.scheduled_at DESC LIMIT 10`, [e.id]) : [];
       out.push({
+        feedback: fb, history,
+        waiting: (rate ? 1 : 0) + (fb.course && fb.course.token ? 1 : 0) + fb.leave.length,
         id: k.id, name: k.first_name || k.student_name.split(' ')[0], full_name: k.student_name, registered: !!k.registered_at,
         course: e ? { course: e.course, class_mode: e.class_mode, status: e.status, teacher: e.teacher_name, page: await ensureShareToken(db, e.id) } : null,
         rate, notes,
@@ -277,6 +344,7 @@ module.exports.publicRoutes = (app, { db }) => {
           Object.fromEntries(keys.map(f => [f, before[f] ?? null])), Object.fromEntries(keys.map(f => [f, after[f] ?? null])));
       }
     });
+    await syncFamilies(db).catch(() => {}); // the parent account follows the family's own details
     res.json({ ok: true, registered: true });
   });
 
@@ -324,3 +392,4 @@ module.exports.publicRoutes = (app, { db }) => {
 
 module.exports.ML_HOME = ML_HOME;
 module.exports.canon = canon;
+module.exports.syncFamilies = syncFamilies;

@@ -486,6 +486,12 @@ times, so imported Call Later leads show as due now.
   see. Also the last class with a homework check, and the next classes. A start more than 2 minutes after the time is
   shown to Managers only (Teachers → **Late starts** this month); the teacher sees no remark.
 
+## Family login as an app, and parent accounts
+
+- **Bottom menu** in the family login (`/family`): **Home** (next class and Join, fee card, notifications, rating, teacher's notes, course-finished card), **Classes** (teacher, days and time, calendar, class-by-class topics and homework, terms), **Fees** (each instalment, **Pay now** through Razorpay when it is set up, receipts), **Feedback** (rate the class, course feedback when a course is done, leave choices when a teacher is away, the post-test result, earlier ratings; a red count shows what is waiting) and **Me** (profile and details, notifications, WhatsApp us, sign out). Each tab has its own link (`/family#fees`).
+- Everything the team used to send as separate links (student page, rating, Pay now, course feedback, leave choice) is in the login, so **Links for this family** on the student profile gives out only the family login and the Monitor page.
+- **Parent accounts** (migration 0032): one `families` record per parent number for every family with a student (signed in or not), with name, relationship, email, place, time zone, address and event-news choice, kept up to date from the admission and the family's own registration. **Parents** (Students menu, Manager and Admin) lists them with their children and family-login status, with search and **Download CSV**. NM Office and Books can read it later.
+
 ## One class page for every class
 
 - Tapping a class anywhere (the teacher's or Manager's Today and dashboard, the Calendar, Class Activity, Past classes to update) opens **#/class/ID**: the same page as "Update today's class", for that class on any day. A past class still Scheduled shows *Class on … · not updated yet* with the update form, ← Back and **Next class to update →**; a future class only offers Change date / time; a saved class shows *Edit this class* in the page (the old side panel is no longer used). `GET /api/students/:id/class-day?class=ID`.

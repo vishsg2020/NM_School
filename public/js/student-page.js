@@ -27,7 +27,10 @@ function calendar(ym, classes) {
 }
 
 /** The student page for one course (by its share token). Used at /s/<token> and inside the family login. */
-export async function mountStudentPage(box, token, { setSub = () => {}, extraTop = '', nextCard = true } = {}) {
+// parts: which sections to show (the family login's tabs show a few each); all by default.
+const ALL_PARTS = ['done', 'teacher', 'stats', 'fees', 'calendar', 'terms'];
+export async function mountStudentPage(box, token, { setSub = () => {}, extraTop = '', nextCard = true, parts = ALL_PARTS } = {}) {
+  const has = x => parts.includes(x);
   let s;
   try {
     const r = await fetch(`/api/public/student/${encodeURIComponent(token)}`);
@@ -97,10 +100,10 @@ export async function mountStudentPage(box, token, { setSub = () => {}, extraTop
   };
 
   const draw = () => {
-    box.innerHTML = `${extraTop}${doneHtml()}
-      <div class="sp-teacher">${s.teacher.photo ? `<img src="/api/public/student/${encodeURIComponent(token)}/teacher-photo" alt="">` : '<span class="sp-av" aria-hidden="true"></span>'}
-        <div><b>Teacher: ${esc(s.teacher.name)}</b>${s.teacher.about ? `<div class="small">${esc(s.teacher.about)}</div>` : ''}</div></div>
-      <div class="sp-stats">
+    box.innerHTML = `${extraTop}${has('done') ? doneHtml() : ''}
+      ${has('teacher') ? `<div class="sp-teacher">${s.teacher.photo ? `<img src="/api/public/student/${encodeURIComponent(token)}/teacher-photo" alt="">` : '<span class="sp-av" aria-hidden="true"></span>'}
+        <div><b>Teacher: ${esc(s.teacher.name)}</b>${s.teacher.about ? `<div class="small">${esc(s.teacher.about)}</div>` : ''}</div></div>` : ''}
+      ${has('stats') ? `<div class="sp-stats">
         <div><b>${esc(slot)}</b><span>${s.slot_time ? esc(time12(s.slot_time)) + ' IST' + (s.slot_local ? ` (${esc(s.slot_local)})` : '') : 'time to be fixed'}</span></div>
         <div><b>${s.completed_classes} / ${s.total_classes}</b><span>classes done</span></div>
         <div><b>${s.end_date ? esc(dateText(s.end_date).slice(4)) : s.paused_from ? 'Paused' : '—'}</b><span>${s.terminated_on ? 'ended' : 'end date'}</span></div>
@@ -110,23 +113,23 @@ export async function mountStudentPage(box, token, { setSub = () => {}, extraTop
       ${nextCard ? '<div id="sp-nc"></div>' : ''}
       ${!nextCard && s.meet_link && !s.terminated_on ? '<p class="small muted">The Join button is on the next class card above. Same Google Meet link every class.</p>' : ''}
       ${(() => { const m = s.classes.filter(c => c.moved && c.at.slice(0, 10) >= todayIST()); return m.length ? `<p class="small">${m.map(c => `${esc(dateText(c.at.slice(0, 10)))}: ${c.moved === 'holiday' ? 'holiday, class moved to the end of the course' : c.moved === 'leave' ? 'teacher on leave, class moved to the end of the course' : 'holiday, no class'}`).join('<br>')}</p>` : ''; })()}
-      ${s.missed ? `<p class="sp-missed">Missed classes so far: <b>${s.missed}</b></p>` : ''}
-      ${(s.payments || []).length ? `<section class="sp-fees"><h2>Fees</h2>${s.payments.map(p => `<div class="sp-fee"><span><b>${esc(p.stage === 'Extra' ? 'Extra class' : p.stage)} ₹${Number(p.amount).toLocaleString('en-IN')}</b>
+      ${s.missed ? `<p class="sp-missed">Missed classes so far: <b>${s.missed}</b></p>` : ''}` : ''}
+      ${has('fees') && (s.payments || []).length ? `<section class="sp-fees"><h2>Fees</h2>${s.payments.map(p => `<div class="sp-fee"><span><b>${esc(p.stage === 'Extra' ? 'Extra class' : p.stage)} ₹${Number(p.amount).toLocaleString('en-IN')}</b>
           ${p.status === 'Paid' ? ` · paid ${esc(dateText(p.date))}` : ` · due ${esc(dateText(p.date))}`}</span>
           ${p.status === 'Paid' ? (p.receipt ? `<a href="${esc(p.receipt)}" target="_blank" rel="noopener">Receipt</a>` : '<span class="small">Paid ✓</span>')
             : s.pay_online ? `<button class="sp-pay" type="button" data-pay="${p.id}">Pay now</button>` : '<span class="small">Pending</span>'}</div>`).join('')}
         ${s.pay_online && s.payments.some(p => p.status === 'Pending') ? '<p class="small muted">UPI, cards and net banking through Razorpay. International cards accepted.</p>' : ''}</section>` : ''}
-      <div class="sp-mhead"><button type="button" id="prev" aria-label="Previous month">‹</button><b>${MONTHS[Number(ym.slice(5)) - 1]} ${ym.slice(0, 4)}</b><button type="button" id="next" aria-label="Next month">›</button></div>
+      ${has('calendar') ? `<div class="sp-mhead"><button type="button" id="prev" aria-label="Previous month">‹</button><b>${MONTHS[Number(ym.slice(5)) - 1]} ${ym.slice(0, 4)}</b><button type="button" id="next" aria-label="Next month">›</button></div>
       ${calendar(ym, s.classes)}
-      <div class="sp-legend"><span><i class="done"></i>Done</span><span><i class="upcoming"></i>Upcoming</span><span><i class="missed"></i>Missed</span><span><i class="cancelled"></i>Cancelled</span></div>
-      <h2 class="sp-terms-h">Terms</h2>
-      <ol class="sp-terms">${s.terms.map(t => `<li>${esc(t)}</li>`).join('')}</ol>
+      <div class="sp-legend"><span><i class="done"></i>Done</span><span><i class="upcoming"></i>Upcoming</span><span><i class="missed"></i>Missed</span><span><i class="cancelled"></i>Cancelled</span></div>` : ''}
+      ${has('terms') ? `<h2 class="sp-terms-h">Terms</h2>
+      <ol class="sp-terms">${s.terms.map(t => `<li>${esc(t)}</li>`).join('')}</ol>` : ''}
       <p class="fb-foot">Times are India time (IST)${s.slot_local ? ', with your local time in brackets' : ''}. Questions? Reply on WhatsApp.</p>`;
     wireDone();
     // Countdown and Join (opens a few minutes before the class; the teacher sees the tap).
     const nc = box.querySelector('#sp-nc'); if (nc) mountNextClass(nc, token);
-    box.querySelector('#prev').addEventListener('click', () => { ym = addMonth(ym, -1); draw(); });
-    box.querySelector('#next').addEventListener('click', () => { ym = addMonth(ym, 1); draw(); });
+    box.querySelector('#prev')?.addEventListener('click', () => { ym = addMonth(ym, -1); draw(); });
+    box.querySelector('#next')?.addEventListener('click', () => { ym = addMonth(ym, 1); draw(); });
     box.querySelectorAll('[data-pay]').forEach(b => b.addEventListener('click', () => payNow(token, b.dataset.pay, b)));
   };
   draw();

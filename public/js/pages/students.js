@@ -338,8 +338,7 @@ function endOfCourse(e) {
     ${e.final_report ? `<div class="fb-box"><div class="q">Teacher's report${e.final_report_at ? ' · ' + esc(fmtStamp(e.final_report_at)) : ''}</div>${esc(e.final_report)}<div><b>Recommended next step:</b> ${esc(e.next_level)}</div></div>`
       : '<p class="muted small">The teacher has not written the end-of-course report yet.</p>'}
     <div class="fb-box hidden" data-course-fb="${e.id}"></div>
-    <div class="row"><button class="btn small" type="button" data-act="report">${e.final_report ? 'Edit report' : 'Write end-of-course report'}</button>
-      <button class="btn small" type="button" data-act="course-fb">Copy course feedback link</button></div></div>`;
+    <div class="row"><button class="btn small" type="button" data-act="report">${e.final_report ? 'Edit report' : 'Write end-of-course report'}</button></div></div>`; // course feedback is asked in the family login (Feedback tab)
 }
 
 function reportForm(e, after) {
@@ -651,21 +650,15 @@ async function familyBox(box, s) {
   facts(document.getElementById('fam-facts'));
   const row = (icon, title, badge, sub, acts, main = false) => `<div class="lk${main ? ' main' : ''}"><span class="lk-ic" aria-hidden="true">${icon}</span>
     <div><b>${title}</b> ${badge}<div class="small muted">${sub}</div></div><div class="lk-act">${acts}</div></div>`;
-  // Dec 2026: the family login holds the student page, rating and Pay now, so only the login (and the Monitor page, for a
-  // grandparent or sponsor) are given out here.
+  // Dec 2026: the family login holds the student page, rating, Pay now, course feedback and leave choices, so only the
+  // login (and the Monitor page, for a grandparent or sponsor) are given out here.
   box.innerHTML = `<div class="row"><h2>Links for this family</h2></div>
     ${row('★', 'Family login', f.registered_at ? pill('Registered', 'green').__raw : pill('Not registered', 'amber').__raw,
     `Everything about ${esc(first)} in one place: next class and Join, homework, fees, rating. ${f.last_login_at ? `Last sign-in ${esc(fmtStamp(f.last_login_at))}${f.signed_in_phones ? ` · ${f.signed_in_phones} phone${f.signed_in_phones === 1 ? '' : 's'}` : ''}` : 'Not signed in yet'}${f.last_link ? ` · last link ${esc(fmtStamp(f.last_link.created_at))}, ${linkState}` : ''}`,
     `<button class="btn small primary" type="button" id="fam-link">${f.registered_at ? 'Send sign-in link' : 'Send registration link'}</button>${f.signed_in_phones ? '<button class="btn small" type="button" id="fam-out">Sign out on all phones</button>' : ''}<button class="btn small" type="button" id="fam-hist">Student history</button>`, true)}
     ${row('◉', 'Monitor page', monitorUrl ? pill('On', 'green').__raw : pill('Off', 'grey').__raw, 'Read-only progress, for a grandparent or sponsor.',
     monitorUrl ? '<button class="btn small" type="button" id="st-monitor">Copy</button><button class="btn small" type="button" id="st-monitor-new">New link</button><button class="btn small" type="button" id="st-monitor-off">Switch off</button>'
-      : '<button class="btn small" type="button" id="st-monitor">Make and copy</button>')}
-    ${(L.leave || []).map((c, i) => row('✈', 'Leave choice', pill(`from ${fmtDate(c.first_at.slice(0, 10))}`, 'amber').__raw, `${esc(c.label)}: the family chooses a substitute or moving the class.`,
-      `<button class="btn small" type="button" data-lk-leave="${i}">Copy message</button>`)).join('')}`;
-  box.querySelectorAll('[data-lk-leave]').forEach(b => b.addEventListener('click', () => {
-    const c = L.leave[Number(b.dataset.lkLeave)];
-    copyText(`Hi! ${first}'s teacher is on leave for ${c.label}. Please choose a substitute teacher or moving the class to after the course ends: ${location.origin}/c/${c.token}`, 'Leave choice message copied — paste it in WhatsApp');
-  }));
+      : '<button class="btn small" type="button" id="st-monitor">Make and copy</button>')}`;
   box.querySelector('#fam-link').addEventListener('click', () => familyLinkDrawer(s.id, !!f.registered_at, () => familyBox(box, s)));
   box.querySelector('#fam-hist').addEventListener('click', () => get(`/api/students/${s.id}/history`).then(h => drawer({ title: `Student history · ${s.student_name}`, body: historyList(h) })));
   box.querySelector('#fam-out')?.addEventListener('click', async () => {
