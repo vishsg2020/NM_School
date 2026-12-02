@@ -34,7 +34,7 @@ module.exports = (app, { db, access }) => {
   app.get('/api/live', P, teacherOnly, async (req, res) => {
     const now = nowMs();
     const rows = await db.all(`SELECT cl.id, cl.scheduled_at, cl.duration_min, cl.format, cl.status, cl.family_joined_at, cl.join_confirmed,
-        cl.teacher_started_at, cl.late_minutes, e.course, e.meet_link, c.student_name, c.phone
+        cl.teacher_started_at, cl.late_minutes, e.course, e.meet_link, c.student_name, c.phone, s.id AS student_id
       FROM classes cl JOIN enrollments e ON e.id = cl.enrollment_id JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id
       WHERE cl.teacher_id = ? AND cl.status IN ('Scheduled', 'Completed') AND cl.scheduled_at >= ? AND substr(cl.scheduled_at,1,10) <= ?
       ORDER BY cl.scheduled_at, c.student_name`, [req.user.teacher_id, istOf(now - 4 * 3600e3), istOf(now + 12 * 3600e3).slice(0, 10)]);
@@ -48,7 +48,7 @@ module.exports = (app, { db, access }) => {
       const g = groups.get(k);
       g.started_at = g.started_at || r.teacher_started_at || null;
       const noShow = now > start + NO_SHOW_AFTER * 60e3 && now < end && !r.family_joined_at && r.join_confirmed !== 'yes' && r.status === 'Scheduled';
-      g.students.push({ class_id: r.id, name: r.student_name, status: r.status, family_joined_at: r.family_joined_at, join_confirmed: r.join_confirmed,
+      g.students.push({ class_id: r.id, student_id: r.student_id, name: r.student_name, status: r.status, family_joined_at: r.family_joined_at, join_confirmed: r.join_confirmed,
         // The family's number only when they haven't joined 5 minutes after the start, for "Call the family".
         phone: noShow ? r.phone : null });
     }
@@ -121,6 +121,65 @@ module.exports = (app, { db, access }) => {
     await audit(db, req.user, 'teacher', req.user.teacher_id, 'setup_check', null, { result });
     res.status(201).json({ ok: true, result });
   });
+  // The class page (teachers open a student): today's class with Start, running late and the update, the last class,
+  // the next classes, and suggestions for topics and homework from the teacher's own recent classes in this course.
+  app.get('/api/students/:id/class-day', P, async (req, res) => {
+    const sid = idParam(req.params.id);
+    const isMgr = req.user.role === 'manager';
+    const s = await db.get(`SELECT s.id, s.ml_home, c.student_name, c.first_name, c.age, c.family_tz, c.parent_name FROM students s JOIN candidates c ON c.id = s.candidate_id WHERE s.id = ?`, [sid]);
+    if (!s) throw notFound('Student');
+    const e = await db.get(`SELECT e.id, e.course, e.class_mode, e.status, e.total_classes, e.completed_classes, e.meet_link, e.teacher_id, t.name AS teacher_name
+      FROM enrollments e JOIN teachers t ON t.id = e.teacher_id WHERE e.student_id = ?
+      ORDER BY CASE e.status WHEN 'Active' THEN 0 WHEN 'Paused' THEN 1 WHEN 'Upcoming' THEN 2 ELSE 3 END, e.id DESC LIMIT 1`, [sid]);
+    const mine = clause => (isMgr ? '' : clause);
+    if (!isMgr) {
+      const ok = e && (e.teacher_id === req.user.teacher_id || await db.get('SELECT 1 AS ok FROM classes WHERE enrollment_id = ? AND teacher_id = ? LIMIT 1', [e.id, req.user.teacher_id]));
+      if (!ok) throw notFound('Student');
+    }
+    const now = nowMs(); const day = istOf(now).slice(0, 10);
+    const cols = `cl.id, cl.class_code, cl.scheduled_at, cl.duration_min, cl.format, cl.status, cl.attendance, cl.absence_notice, cl.topics, cl.homework, cl.notes, cl.progress,
+      cl.rating_participation, cl.rating_homework, cl.rating_progress, cl.parent_note, cl.family_joined_at, cl.join_confirmed, cl.teacher_started_at, cl.late_minutes,
+      cl.teacher_id, t.name AS teacher_name`;
+    let today = null; let last = null; let next = []; let tips = { topics: [], homework: [] };
+    if (e) {
+      const own = mine(' AND cl.teacher_id = @tid');
+      const args = { eid: e.id, tid: req.user.teacher_id || 0, day, from: `${day}T00:00`, to: `${day}T23:59`, now: istOf(now) };
+      // Today's class: the one running or next today; else the last one today (to record or see it).
+      const todays = await db.all(`SELECT ${cols} FROM classes cl JOIN teachers t ON t.id = cl.teacher_id
+        WHERE cl.enrollment_id = @eid AND cl.status IN ('Scheduled', 'Completed', 'Student Absent', 'Teacher Absent', 'Cancelled')
+          AND cl.scheduled_at >= @from AND cl.scheduled_at <= @to${own} ORDER BY cl.scheduled_at`, args);
+      today = todays.find(c => istMs(c.scheduled_at) + c.duration_min * 60e3 > now) || todays[todays.length - 1] || null;
+      last = await db.get(`SELECT cl.id, cl.scheduled_at, cl.topics, cl.homework, cl.rating_homework, t.name AS teacher_name FROM classes cl JOIN teachers t ON t.id = cl.teacher_id
+        WHERE cl.enrollment_id = @eid AND cl.status = 'Completed' AND cl.scheduled_at < @before ORDER BY cl.scheduled_at DESC LIMIT 1`, { ...args, before: today ? today.scheduled_at : args.now });
+      next = await db.all(`SELECT cl.id, cl.scheduled_at, cl.duration_min, t.name AS teacher_name FROM classes cl JOIN teachers t ON t.id = cl.teacher_id
+        WHERE cl.enrollment_id = @eid AND cl.status = 'Scheduled' AND cl.scheduled_at > @after ORDER BY cl.scheduled_at LIMIT 3`, { ...args, after: today ? today.scheduled_at : args.now });
+      // Suggestions: what this teacher wrote most often lately in this course (whole entries), and the last class as revision.
+      const tid = today ? today.teacher_id : e.teacher_id;
+      const recent = await db.all(`SELECT cl.topics, cl.homework FROM classes cl JOIN enrollments e2 ON e2.id = cl.enrollment_id
+        WHERE cl.teacher_id = ? AND e2.course = ? AND cl.status = 'Completed' ORDER BY cl.scheduled_at DESC LIMIT 60`, [tid, e.course]);
+      const top = (list, skip) => {
+        const n = new Map();
+        for (const v of list) { const k = String(v || '').trim(); if (k && k.length <= 80 && k !== skip) n.set(k, (n.get(k) || 0) + 1); }
+        return [...n.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 4);
+      };
+      tips = {
+        topics: [...new Set([...(last && last.topics ? [`Revision: ${last.topics}`.slice(0, 80)] : []), ...top(recent.map(r => r.topics), today && today.topics)])].slice(0, 5),
+        homework: top(recent.map(r => r.homework), today && today.homework),
+      };
+    }
+    const zoneNow = s.family_tz && s.family_tz !== 'Asia/Kolkata' ? require('../tz').familyLabel(istOf(now), s.family_tz) : null;
+    const withMs = c => c && { ...c, start_ms: istMs(c.scheduled_at), end_ms: istMs(c.scheduled_at) + c.duration_min * 60e3, open_ms: istMs(c.scheduled_at) - START_BEFORE * 60e3,
+      local: s.family_tz ? require('../tz').familyLabel(c.scheduled_at, s.family_tz) : null };
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      now, start_before: START_BEFORE, no_show_after: NO_SHOW_AFTER,
+      student: { id: s.id, name: s.student_name, first: s.first_name || s.student_name.split(' ')[0], age: s.age, ml_home: s.ml_home, parent: s.parent_name, family_zone: s.family_tz || null, family_now: zoneNow },
+      course: e ? { id: e.id, course: e.course, class_mode: e.class_mode, status: e.status, total: e.total_classes, done: e.completed_classes, teacher: e.teacher_name, meet_link: !!e.meet_link } : null,
+      today: withMs(today), last: last || null, next: next.map(withMs), tips,
+      setup: req.user.teacher_id ? await checkToday(db, req.user.teacher_id) : null,
+    });
+  });
+
   // A small download for the internet speed part of the check.
   app.get('/api/speedtest', P, (_req, res) => {
     res.set({ 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'Content-Encoding': 'identity' });

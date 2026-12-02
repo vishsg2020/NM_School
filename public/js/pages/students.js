@@ -1,4 +1,5 @@
-import { isAdmin, api, get, esc, html, raw, pill, inr, fmtDate, fmtDT, fmtTime, table, can, setQuery, options, stateBox, todayLocal, drawer, onSubmit, toast, starsText, feedbackUrl, copyText, fmtStamp, linkedFilters, wireLinked, clearLinked, confirmBox, addDays } from '../core.js';
+import { isAdmin, api, get, esc, html, raw, pill, inr, fmtDate, fmtDT, fmtTime, table, can, setQuery, options, stateBox, todayLocal, drawer, onSubmit, toast, starsText, feedbackUrl, copyText, fmtStamp, linkedFilters, wireLinked, clearLinked, confirmBox, addDays, state } from '../core.js';
+import { renderClassPage } from './class-page.js';
 import { paymentForm, feePlanForm, enrollmentForm, openAdmission, paymentLinkForm } from './admissions.js';
 import { scheduleForm } from './classes.js';
 import { historyList } from '../history.js';
@@ -91,17 +92,19 @@ export async function renderList(page, { query }) {
   await load();
 }
 
-export async function renderProfile(page, { id }) {
+export async function renderProfile(page, { id, query = {} }) {
+  // Teachers open a student on the class page (today's class); "Student details" shows this profile.
+  if (query.view === 'class' || (query.view !== 'details' && state.me && state.me.teacher_id)) return renderClassPage(page, { id });
   const s = await get('/api/students/' + id);
   const isMgr = can('manager');
-  const reload = () => renderProfile(page, { id });
+  const reload = () => renderProfile(page, { id, query });
   const today = todayLocal();
   page.innerHTML = html`
     <div class="page-head"><div class="head-with-photo">
       ${raw(s.photo_file_id ? `<img class="head-photo" src="/api/files/${s.photo_file_id}" alt="">` : '')}
       <div><h1>${s.student_name} ${raw(s.flagged_at ? pill('⚑ Flagged', 'red').__raw : '')} ${raw(s.archived_at ? pill('Removed', 'red').__raw : '')}</h1>
       <div class="sub">${s.student_code} · ${s.lead_id} · Sales rep ${s.sales_rep_name}</div></div></div>
-      <div class="actions"><a class="btn" href="#/classes?student=${s.id}">Class activity</a><a class="btn" href="#/candidate/${s.candidate_id}">Onboarding record</a>
+      <div class="actions"><a class="btn primary" href="#/student/${s.id}?view=class">Today's class page</a><a class="btn" href="#/classes?student=${s.id}">Class activity</a><a class="btn" href="#/candidate/${s.candidate_id}">Onboarding record</a>
         ${raw(isMgr && !s.archived_at ? `<button class="btn" type="button" id="st-flag">${s.flagged_at ? 'Clear flag' : '⚑ Flag'}</button>` : '')}
         ${raw(isMgr && !s.archived_at ? '<button class="btn danger" type="button" id="st-remove">Remove student</button>' : '')}
         ${raw(s.archived_at && isAdmin() ? '<button class="btn primary" type="button" id="st-restore">Restore student</button>' : '')}</div></div>

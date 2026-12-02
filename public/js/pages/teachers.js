@@ -61,6 +61,8 @@ export async function render(page, { query = {} } = {}) {
     { label: 'This month', cell: t => `${t.sessions_this_month} sessions${t.monthly_capacity != null ? ` of ${t.monthly_capacity}` : ''}<span class="sub">${t.active_enrollments} active students</span>` },
     { label: 'Login', cell: t => (t.login_email ? esc(t.login_email) : '<span class="muted">No login</span>') },
     { label: 'Setup check', cell: setupCell },
+    ...(rows.some(t => t.late_starts !== undefined) ? [{ label: 'Late starts', cell: t => (t.late_starts
+      ? `${pill(`${t.late_starts} this month`, t.late_starts >= 3 ? 'red' : 'amber').__raw}<span class="sub">about ${t.late_avg_min} min late on average</span>` : '<span class="muted">None this month</span>') }] : []),
     { label: 'Status', cell: t => pill(t.active ? 'Active' : 'Inactive').__raw },
     { label: 'Actions', cls: 'cell-actions', cell: t => `<button class="btn small" type="button" data-edit="${t.id}">Edit</button>${t.active && canEdit('leave') ? ` <a class="btn small" href="#/leave?add=${t.id}">Add leave</a>` : ''}` },
   ], rows, { empty: 'No teachers yet', emptyHint: ' Add teachers before assigning pre-tests or classes.' });

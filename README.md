@@ -467,6 +467,14 @@ times, so imported Call Later leads show as due now.
   The screen checks every 15 seconds around a class.
 - **Manager**: Today shows "Class not started" (5 minutes after the time) and setup checks skipped or failed today;
   the Teachers page has a Setup check column.
+- **Class page** (a teacher opens a student; others use **Today's class page** on the student profile, and **Student
+  details** goes back): today's class as a full page — countdown, **Start class** (also after the time), **I'm running
+  late**, **Change date / time**, "Are they in the Meet?", and once the class starts the update in five taps: how it
+  went (with joined on time or late, or the notice question), what was covered and the homework (text, with
+  tap-to-add suggestions from the last class and the teacher's own recent entries), three 1–5 ratings, a line for the
+  family (ready phrases) and a folded private note. It saves as a draft while typing and shows what the family will
+  see. Also the last class with a homework check, and the next classes. A start more than 2 minutes after the time is
+  shown to Managers only (Teachers → **Late starts** this month); the teacher sees no remark.
 
 ## Push notifications (phones and computers)
 

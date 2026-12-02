@@ -98,18 +98,24 @@ module.exports = (app, { db , access }) => {
     res.json(await db.all(`SELECT id, name, active, supports_1to1, supports_3to1 FROM teachers ORDER BY active DESC, name`));
   });
 
-  app.get('/api/teachers', perm('teachers'), async (_req, res) => {
+  app.get('/api/teachers', perm('teachers'), async (req, res) => {
     const month = today().slice(0, 7);
     const rows = await db.all(`
       SELECT t.*,
         (SELECT COUNT(*) FROM enrollments e WHERE e.teacher_id = t.id AND e.status = 'Active') AS active_enrollments,
         (SELECT COUNT(DISTINCT c.scheduled_at) FROM classes c WHERE c.teacher_id = t.id
-            AND substr(c.scheduled_at,1,7) = ? AND c.status NOT IN ('Cancelled','Rescheduled')) AS sessions_this_month,
+            AND substr(c.scheduled_at,1,7) = @month AND c.status NOT IN ('Cancelled','Rescheduled')) AS sessions_this_month,
         (SELECT email FROM users u WHERE u.teacher_id = t.id) AS login_email,
         (SELECT sc.day FROM setup_checks sc WHERE sc.teacher_id = t.id ORDER BY sc.id DESC LIMIT 1) AS setup_day,
         (SELECT sc.result FROM setup_checks sc WHERE sc.teacher_id = t.id ORDER BY sc.id DESC LIMIT 1) AS setup_result,
-        (SELECT sc.reason FROM setup_checks sc WHERE sc.teacher_id = t.id ORDER BY sc.id DESC LIMIT 1) AS setup_reason
-      FROM teachers t ORDER BY t.active DESC, t.name`, [month]);
+        (SELECT sc.reason FROM setup_checks sc WHERE sc.teacher_id = t.id ORDER BY sc.id DESC LIMIT 1) AS setup_reason,
+        -- Late starts this month (Start class pressed more than 2 minutes after the time). Recorded quietly: Managers only.
+        (SELECT COUNT(DISTINCT c.scheduled_at) FROM classes c WHERE c.teacher_id = t.id AND substr(c.scheduled_at,1,7) = @month
+            AND c.teacher_started_at IS NOT NULL AND c.teacher_started_at::timestamp > c.scheduled_at::timestamp + interval '2 minutes') AS late_starts,
+        (SELECT ROUND(AVG(EXTRACT(EPOCH FROM (c.teacher_started_at::timestamp - c.scheduled_at::timestamp)) / 60)) FROM classes c WHERE c.teacher_id = t.id
+            AND substr(c.scheduled_at,1,7) = @month AND c.teacher_started_at IS NOT NULL
+            AND c.teacher_started_at::timestamp > c.scheduled_at::timestamp + interval '2 minutes') AS late_avg_min
+      FROM teachers t ORDER BY t.active DESC, t.name`, { month });
     const hours = await db.all('SELECT teacher_id, weekday, start_time, end_time FROM teacher_hours ORDER BY weekday, start_time');
     const slots = await db.all('SELECT teacher_id, weekday, start_time, end_time, format FROM teacher_slots ORDER BY weekday, start_time');
     const strip = ({ teacher_id, ...w }) => w;
@@ -117,6 +123,8 @@ module.exports = (app, { db , access }) => {
       r.has_photo = !!r.photo_mime; delete r.photo; delete r.photo_mime;
       r.hours = hours.filter(h => h.teacher_id === r.id).map(strip);
       r.slots = slots.filter(x => x.teacher_id === r.id).map(strip);
+      r.late_starts = Number(r.late_starts || 0); r.late_avg_min = r.late_avg_min == null ? null : Number(r.late_avg_min);
+      if (req.user.role !== 'manager') { delete r.late_starts; delete r.late_avg_min; }
     }
     res.json(rows);
   });

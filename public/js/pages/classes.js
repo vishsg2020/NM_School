@@ -350,7 +350,7 @@ function reopenForm(c, after) {
 }
 
 /** Right after a class is completed: offer the parent's feedback link. */
-function offerFeedback(c) {
+export function offerFeedback(c) {
   drawer({
     title: 'Class completed',
     body: `<p><strong>${esc(c.student_name)}</strong> · ${esc(fmtDT(c.scheduled_at))}</p>
