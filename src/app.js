@@ -138,6 +138,7 @@ function createApp(realDb) {
   app.get('/s/:token', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'student.html')));
   app.get('/m/:token', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'monitor.html')));
   app.get('/c/:token', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'leave.html')));
+  app.get(/^\/stories\/books\/?$/, (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'stories-books.html')));
   app.get(/^\/stories\/teachers\/?$/, (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'stories-teachers.html')));
   app.get(/^\/stories\/before-now\/?$/, (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'stories-before-now.html')));
   app.get(/^\/stories\/(simple|v2)\/?$/, (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'stories-simple.html')));

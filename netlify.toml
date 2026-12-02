@@ -90,6 +90,12 @@
   to = "/stories-teachers.html"
   status = 200
 
+# Book reviews: what parents and readers wrote about Nalla Malayalam books on Google and Amazon.
+[[redirects]]
+  from = "/stories/books"
+  to = "/stories-books.html"
+  status = 200
+
 [[redirects]]
   from = "/stories/*"
   to = "/stories.html"
@@ -152,6 +158,10 @@
     Cache-Control = "public, max-age=0, must-revalidate"
 [[headers]]
   for = "/stories-teachers.css"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+[[headers]]
+  for = "/stories-books.css"
   [headers.values]
     Cache-Control = "public, max-age=0, must-revalidate"
 # The service worker (push notifications) must always be the latest.
