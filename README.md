@@ -529,6 +529,13 @@ times, so imported Call Later leads show as due now.
 - **Website teachers panel**: `GET /api/public/teachers` lists teaching teachers who said yes and whom the Manager approved
   (display name, Malayalam name, bio, specialities, line in Malayalam, favourite work, levels, languages, photo URL; never
   contact details). nallamalayalam.in may read it from the browser (CORS for that site only).
+- **Teachers list** (Teaching, Pipeline, Inactive): one card per teacher. **Who** (photo or initials, Regular/Freelance,
+  WhatsApp link, class types and levels), **Hours (IST)** in the short form with a red line for a Regular day under 6 hours,
+  slots when set, and **This month** (sessions of capacity, students, a bar), **Status** dots (login and registration,
+  setup check, late starts for the Manager; on Pipeline, how far they are checked) with the fix-it button (Send
+  registration link / Send again / New code), and Edit / Add leave (Start teaching on Pipeline). Search, All / Regular /
+  Freelance / **Needs attention** (no login, setup check not done or with a problem, late starts, no hours, Regular under
+  6 hours a day) and a level filter, kept in the address.
 - The Manager's **Add / Edit teacher** uses the same hours picker (with *Fill Mon–Sat, 9 AM–3 PM*); a Regular teacher
   under 6 hours a day is a warning there, not a block. Availability slots are folded under it. The Teachers list shows
   hours the short way: "Mon–Fri · 7–8 AM, 5–10 PM; Sat · 7 AM–1 PM".

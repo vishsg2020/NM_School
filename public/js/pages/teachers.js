@@ -1,20 +1,10 @@
-import { api, get, esc, html, raw, pill, table, drawer, closeDrawer, onSubmit, options, toast, fmtTime, fmtDate, WEEKDAYS, confirmBox, ApiError, canEdit, can, copyText } from '../core.js';
+import { api, get, esc, html, raw, drawer, closeDrawer, onSubmit, options, toast, fmtTime, fmtDate, WEEKDAYS, confirmBox, ApiError, canEdit, can, copyText, stateBox, setQuery } from '../core.js';
 import { shrinkImage, guessType, toBase64 } from '../files.js';
 import { mountHours, summaryLines } from '../hours-picker.js';
 
-// The teacher's last setup check (camera, microphone, sound, internet, light): once a day, before the first Start class.
+// The teacher's last setup check (camera, microphone, sound, internet, light) is shown on each card.
 const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
-function setupCell(t) {
-  if (!t.setup_day) return '<span class="muted">Never</span>';
-  const days = Math.round((Date.parse(istToday()) - Date.parse(t.setup_day)) / 864e5);
-  const when = days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : `${days} days ago`;
-  const tone = { pass: 'green', tips: 'amber', fail: 'red', skipped: 'amber' }[t.setup_result];
-  const label = { pass: '✓ Ready', tips: 'Ready, with tips', fail: 'Problem', skipped: 'Skipped' }[t.setup_result];
-  return `${pill(label, tone).__raw}<span class="sub">${when}${t.setup_result === 'skipped' && t.setup_reason ? ` · ${esc(t.setup_reason)}` : ''}</span>`;
-}
-
 const LEVELS = ['Starter', 'Reader', 'Writer', 'Malayalam Master'];
-const hoursCell = list => (list.length ? summaryLines(list).map(esc).join('<br>') : '<span class="muted">Not set</span>');
 const summarize = list => {
   if (!list.length) return '<span class="muted">Not set</span>';
   const byDay = new Map();
@@ -29,16 +19,6 @@ const summarize = list => {
     return `${esc(days.join(', '))}: ${esc(fmtTime(s))}–${esc(fmtTime(e))}${fmt ? ' ' + esc(fmt) : ''}`;
   }).join('<br>');
 };
-
-// Login & registration: the login if there is one, and where the registration link stands.
-function regCell(t) {
-  const reg = t.registered_at ? `${pill('Registered ✓', 'green').__raw}<span class="sub">${esc(fmtDate(t.registered_at.slice(0, 10)))}</span>` : '';
-  if (t.login_email) return `${esc(t.login_email)}${reg ? `<div>${reg}</div>` : ''}${t.registered_at ? '' : `<button class="btn small" type="button" data-link="${t.id}">Send registration link</button>`}`;
-  if (reg) return reg;
-  if (!t.reg_sent_at) return `${pill('Not registered').__raw}<button class="btn small" type="button" data-link="${t.id}">Send link</button>`;
-  if (t.reg_expires_at < new Date().toISOString()) return `${pill('Code expired', 'red').__raw}<span class="sub">Sent ${esc(fmtDate(t.reg_sent_at.slice(0, 10)))}</span><button class="btn small" type="button" data-link="${t.id}">New code</button>`;
-  return `${pill(t.reg_opened_at ? 'Filling it in' : 'Link sent', 'amber').__raw}<span class="sub">Sent ${esc(fmtDate(t.reg_sent_at.slice(0, 10)))} · ${t.reg_opened_at ? 'opened' : 'not opened yet'}</span><button class="btn small" type="button" data-link="${t.id}">Send again</button>`;
-}
 
 /** The registration link and code, ready for WhatsApp. */
 async function sendLink(t, after, intro = '') {
@@ -118,48 +98,112 @@ function registrationBlock(t) {
 }
 
 const CHECKED = ['Not checked yet', 'Interview done', 'Demo class done'];
-const checkedPill = c => `<span class="pill ${c === 'Demo class done' ? 'green' : c === 'Interview done' ? 'amber' : ''}">${esc(c || 'Not checked yet')}</span>`;
+
+// ---- The list: one card per teacher ----
+const initials = n => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
+const waLink = phone => { const d = String(phone || '').replace(/\D/g, ''); return d.length >= 7 ? `https://wa.me/${d.length === 10 ? '91' + d : d}` : null; };
+const dot = (tone, text) => `<div class="tl-line"><span class="tl-dot ${tone}" aria-hidden="true"></span><span>${text}</span></div>`;
+const shortDays = t => (t.employment_type === 'Regular' ? [0, 1, 2, 3, 4, 5, 6]
+  .map(wd => [wd, t.hours.filter(h => h.weekday === wd).reduce((a, h) => a + (Date.parse(`2000-01-01T${h.end_time}`) - Date.parse(`2000-01-01T${h.start_time}`)) / 6e4, 0)])
+  .filter(([, m]) => m > 0 && m < 360) : []);
+
+/** Login and registration, as one status line and the fix-it button. */
+function loginLine(t) {
+  const sent = t.reg_sent_at ? fmtDate(t.reg_sent_at.slice(0, 10)) : '';
+  if (t.login_email) return { tone: 'g', text: `${esc(t.login_email)}${t.registered_at ? ' · Registered ✓' : ''}`, btn: '' };
+  if (t.registered_at) return { tone: 'g', text: 'Registered ✓', btn: '' };
+  if (!t.reg_sent_at) return { tone: 'r', text: 'No login', btn: 'Send registration link' };
+  if (t.reg_expires_at < new Date().toISOString()) return { tone: 'r', text: `Code expired (sent ${esc(sent)})`, btn: 'New code' };
+  return { tone: 'a', text: `Link sent ${esc(sent)} · ${t.reg_opened_at ? 'filling it in' : 'not opened yet'}`, btn: 'Send again' };
+}
+function setupLine(t) {
+  if (!t.setup_day) return { tone: 'n', text: 'Setup check never done' };
+  const days = Math.round((Date.parse(istToday()) - Date.parse(t.setup_day)) / 864e5);
+  const when = days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
+  const r = { pass: ['g', 'Setup ✓'], tips: ['a', 'Setup ready, with tips'], fail: ['r', 'Setup problem'], skipped: ['a', 'Setup skipped'] }[t.setup_result] || ['n', 'Setup'];
+  return { tone: r[0], text: `${r[1]} ${when}${t.setup_result === 'skipped' && t.setup_reason ? ` · ${esc(t.setup_reason)}` : ''}` };
+}
+/** Something to act on (the Needs attention filter). */
+const needsAttention = t => !t.login_email || !t.setup_day || ['fail', 'skipped'].includes(t.setup_result) || (t.late_starts || 0) > 0 || shortDays(t).length > 0 || !t.hours.length;
+
+function teacherCard(t, tab) {
+  const tags = [t.supports_1to1 && '1:1', t.supports_3to1 && 'Groups', ...(t.levels ? t.levels.split(',') : ['All levels'])].filter(Boolean);
+  const wa = waLink(t.phone);
+  const short = shortDays(t);
+  const lg = loginLine(t);
+  const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const cap = t.monthly_capacity;
+  const pct = cap ? Math.min(100, Math.round((t.sessions_this_month / cap) * 100)) : 0;
+  const status = tab === 'pipeline'
+    ? [dot(lg.tone, lg.text), dot(t.checked === 'Demo class done' ? 'g' : t.checked === 'Interview done' ? 'a' : 'n', esc(t.checked || 'Not checked yet'))]
+    : [dot(lg.tone, lg.text), (() => { const x = setupLine(t); return dot(x.tone, x.text); })(),
+      ...(t.late_starts !== undefined ? [t.late_starts ? dot(t.late_starts >= 3 ? 'r' : 'a', `${t.late_starts} late start${t.late_starts === 1 ? '' : 's'} this month · about ${t.late_avg_min} min`) : dot('g', 'No late starts this month')] : [])];
+  return `<article class="tl-card" aria-label="${esc(t.name)}">
+    <div class="tl-who">${t.has_photo ? `<img class="tl-av" src="/api/teachers/${t.id}/photo" alt="">` : `<span class="tl-av" aria-hidden="true">${esc(initials(t.name))}</span>`}
+      <div class="tl-min"><div class="tl-name">${esc(t.name)}</div>
+        <div class="tl-sub">${esc(t.employment_type)}${wa ? ` · <a href="${esc(wa)}" target="_blank" rel="noopener" title="${esc(t.phone)}">WhatsApp</a>` : t.phone ? ` · ${esc(t.phone)}` : ''}</div>
+        <div class="tl-tags">${tags.map(x => `<span>${esc(x)}</span>`).join('')}</div>
+        ${tab === 'pipeline' && t.notes ? `<div class="tl-sub">${esc(t.notes)}</div>` : ''}</div></div>
+    <div class="tl-min"><div class="tl-k">Hours (IST)</div>
+      <div class="tl-hours">${t.hours.length ? summaryLines(t.hours).map(l => { const i = l.indexOf(' · '); return `<div><b>${esc(l.slice(0, i))}</b> · ${esc(l.slice(i + 3))}</div>`; }).join('') : (t.can_teach ? `<div>${esc(t.can_teach)}</div>` : '<div class="muted">Not set</div>')}</div>
+      ${short.length ? `<div class="tl-warn">Regular: ${short.map(([wd, m]) => `${DAYS[wd]} ${+(m / 60).toFixed(1)} h`).join(', ')} (needs 6 a day)</div>` : ''}
+      ${t.slots.length ? `<div class="tl-sub">Slots: ${summarize(t.slots)}</div>` : ''}
+      ${tab === 'pipeline' ? '' : `<div class="tl-k tl-gap">This month</div>
+        <div>${t.sessions_this_month} session${t.sessions_this_month === 1 ? '' : 's'}${cap != null ? ` of ${cap}` : ''} · ${t.active_enrollments} student${t.active_enrollments === 1 ? '' : 's'}</div>
+        ${cap ? `<div class="tl-bar ${pct >= 100 ? 'over' : ''}" role="img" aria-label="${pct}% of capacity"><i data-w="${pct}"></i></div>` : ''}`}</div>
+    <div class="tl-min"><div class="tl-k">Status</div><div class="tl-status">${status.join('')}</div>
+      ${lg.btn ? `<button class="btn small tl-fix" type="button" data-link="${t.id}">${lg.btn}</button>` : ''}</div>
+    <div class="tl-act"><button class="btn small" type="button" data-edit="${t.id}">Edit</button>
+      ${tab === 'pipeline' ? `<button class="btn small primary" type="button" data-start="${t.id}">Start teaching</button>` : t.active && canEdit('leave') ? `<a class="btn small" href="#/leave?add=${t.id}">Add leave</a>` : ''}</div>
+  </article>`;
+}
 
 export async function render(page, { query = {} } = {}) {
   const all = await get('/api/teachers');
   const tab = ['pipeline', 'inactive'].includes(query.tab) ? query.tab : 'teaching';
   const groups = { teaching: all.filter(t => t.active), pipeline: all.filter(t => !t.active && t.pipeline), inactive: all.filter(t => !t.active && !t.pipeline) };
   const rows = groups[tab];
+  const f = { q: query.q || '', type: ['Regular', 'Freelance', 'attention'].includes(query.type) ? query.type : '', level: LEVELS.includes(query.level) ? query.level : '' };
+  const attention = rows.filter(needsAttention).length;
   page.innerHTML = `<div class="page-head"><div><h1>Teachers</h1>
     <div class="sub">Working hours say when a teacher is on duty. Availability slots are the windows open for booking. Monthly capacity is the planning limit for teaching sessions.</div></div>
     <div class="actions"><button class="btn primary" type="button" id="add-t">Add teacher</button></div></div>
     <div class="tabs" role="tablist">${[['teaching', 'Teaching'], ['pipeline', 'Pipeline'], ['inactive', 'Inactive']].map(([k, l]) =>
       `<a role="tab" class="tab ${k === tab ? 'on' : ''}" aria-selected="${k === tab}" href="#/teachers${k === 'teaching' ? '' : '?tab=' + k}">${l} (${groups[k].length})</a>`).join('')}</div>
-    ${tab === 'pipeline' ? '<p class="notice info">New teachers (they wait here after registering from the link) and freelance teachers who are ready but have no students yet. They don\'t show in Free class times or the class planner, and can\'t sign in, until you check their details and press <b>Start teaching</b>.</p>'
-    : `<div class="notice info">Capacity is counted as teaching sessions per month (a 3:1 group with three students is one session). This definition still needs product confirmation, so going over capacity shows a warning and does not block scheduling.</div>`}
-    <div id="t-hours"></div><div id="t-list"></div>`;
-  if (tab === 'pipeline') {
-    page.querySelector('#t-list').innerHTML = table([
-      { label: 'Teacher', cell: t => `<strong>${esc(t.name)}</strong><span class="sub">${t.phone ? esc(t.phone) + ' · ' : ''}${esc(t.employment_type)}</span>` },
-      { label: 'Formats & levels', cell: t => [t.supports_1to1 && '1:1', t.supports_3to1 && '3:1 / 10:1'].filter(Boolean).join(', ') + `<span class="sub">${esc(t.levels ? t.levels.split(',').join(', ') : 'All levels')}</span>` },
-      { label: 'Can teach', cell: t => (t.can_teach ? esc(t.can_teach) : t.hours.length ? hoursCell(t.hours) : '<span class="muted">Not set</span>') },
-      { label: 'Registration', cell: regCell },
-      { label: 'Checked', cell: t => checkedPill(t.checked) },
-      { label: 'Notes', cell: t => esc(t.notes || '') },
-      { label: 'Actions', cls: 'cell-actions', cell: t => `<button class="btn small" type="button" data-edit="${t.id}">Edit</button> <button class="btn small primary" type="button" data-start="${t.id}">Start teaching</button>` },
-    ], rows, { empty: 'Nobody in the pipeline', emptyHint: ' Add teacher: they register from the link and wait here for you to review.' });
-  } else page.querySelector('#t-list').innerHTML = table([
-    { label: 'Teacher', cell: t => `<strong>${esc(t.name)}</strong><span class="sub">${esc(t.employment_type)}${t.phone ? ' · ' + esc(t.phone) : ''}</span>` },
-    { label: 'Formats', cell: t => [t.supports_1to1 && '1:1', t.supports_3to1 && '3:1 / 10:1'].filter(Boolean).join(', ') + `<span class="sub">${esc(t.levels ? t.levels.split(',').join(', ') : 'All levels')}</span>` },
-    { label: 'Working hours', cell: t => hoursCell(t.hours) },
-    { label: 'Availability slots', cell: t => summarize(t.slots) },
-    { label: 'This month', cell: t => `${t.sessions_this_month} sessions${t.monthly_capacity != null ? ` of ${t.monthly_capacity}` : ''}<span class="sub">${t.active_enrollments} active students</span>` },
-    { label: 'Login & registration', cell: regCell },
-    { label: 'Setup check', cell: setupCell },
-    ...(rows.some(t => t.late_starts !== undefined) ? [{ label: 'Late starts', cell: t => (t.late_starts
-      ? `${pill(`${t.late_starts} this month`, t.late_starts >= 3 ? 'red' : 'amber').__raw}<span class="sub">about ${t.late_avg_min} min late on average</span>` : '<span class="muted">None this month</span>') }] : []),
-    { label: 'Status', cell: t => pill(t.active ? 'Active' : 'Inactive').__raw },
-    { label: 'Actions', cls: 'cell-actions', cell: t => `<button class="btn small" type="button" data-edit="${t.id}">Edit</button>${t.active && canEdit('leave') ? ` <a class="btn small" href="#/leave?add=${t.id}">Add leave</a>` : ''}` },
-  ], rows, { empty: 'No teachers yet', emptyHint: ' Add teachers before assigning pre-tests or classes.' });
+    ${tab === 'pipeline' ? '<p class="notice info">New teachers (they wait here after registering from the link) and freelance teachers who are ready but have no students yet. They don\'t show in Free class times or the class planner, and can\'t sign in, until you check their details and press <b>Start teaching</b>.</p>' : ''}
+    <div id="t-hours"></div>
+    ${rows.length ? `<div class="tl-tools" role="search">
+      <input id="tl-q" type="search" placeholder="Search a teacher…" aria-label="Search a teacher" value="${esc(f.q)}">
+      <div class="tl-filters" role="group" aria-label="Show">${[['', 'All'], ['Regular', 'Regular'], ['Freelance', 'Freelance'], ['attention', `Needs attention (${attention})`]].map(([k, l]) =>
+      `<button type="button" class="tl-f ${f.type === k ? 'on' : ''}" aria-pressed="${f.type === k}" data-type="${k}">${esc(l)}</button>`).join('')}</div>
+      <select id="tl-level" aria-label="Level"><option value="">Any level</option>${LEVELS.map(l => `<option ${l === f.level ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+    </div>` : ''}
+    <div id="t-list"></div>
+    ${tab === 'teaching' && rows.length ? '<p class="small muted">Capacity = teaching sessions a month (a 3:1 group with three students is one session); going over shows a warning and does not block scheduling.</p>' : ''}`;
+  const list = page.querySelector('#t-list');
+  const draw = () => {
+    const q = f.q.trim().toLowerCase();
+    const shown = rows.filter(t => (!q || `${t.name} ${t.phone || ''} ${t.email || ''} ${t.login_email || ''}`.toLowerCase().includes(q))
+      && (!f.type || (f.type === 'attention' ? needsAttention(t) : t.employment_type === f.type))
+      && (!f.level || !t.levels || t.levels.split(',').includes(f.level)));
+    list.innerHTML = shown.length ? `<div class="tl-list">${shown.map(t => teacherCard(t, tab)).join('')}</div>`
+      : stateBox('empty', rows.length ? 'No teacher matches' : tab === 'pipeline' ? 'Nobody in the pipeline' : tab === 'inactive' ? 'No inactive teachers' : 'No teachers yet',
+        rows.length ? 'Clear the search or the filter.' : tab === 'pipeline' ? 'Add teacher: they register from the link and wait here for you to review.' : tab === 'teaching' ? 'Add teachers before assigning pre-tests or classes.' : '');
+    list.querySelectorAll('[data-w]').forEach(x => { x.style.width = `${Math.max(2, Number(x.dataset.w))}%`; });
+  };
+  const keep = () => setQuery({ ...(tab === 'teaching' ? {} : { tab }), q: f.q, type: f.type, level: f.level });
+  page.querySelector('#tl-q')?.addEventListener('input', e => { f.q = e.target.value; draw(); keep(); });
+  page.querySelector('#tl-level')?.addEventListener('change', e => { f.level = e.target.value; draw(); keep(); });
+  page.querySelectorAll('[data-type]').forEach(b => b.addEventListener('click', () => {
+    f.type = b.dataset.type;
+    page.querySelectorAll('[data-type]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
+    draw(); keep();
+  }));
+  draw();
   const reload = () => { window.dispatchEvent(new Event('nm:changed')); render(page, { query }); };
   page.querySelector('#add-t').addEventListener('click', () => quickForm(reload));
   hourRequests(page.querySelector('#t-hours'), reload);
-  page.querySelector('#t-list').addEventListener('click', async e => {
+  list.addEventListener('click', async e => {
     const st = e.target.closest('[data-start]');
     if (st) {
       const t = rows.find(x => String(x.id) === st.dataset.start);
