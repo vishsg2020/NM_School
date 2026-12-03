@@ -284,6 +284,7 @@ export async function openAdmission(s, after, { renew = null } = {}) {
       syncPaid(); drawFee(); drawEnd(); checkSlot(); drawSuggest();
 
       onSubmit(form, async v => {
+        const first = String(s.student_name || 'The student').split(' ')[0];
         const openMore = () => form.querySelectorAll('details.more').forEach(x => { if (!x.id) x.open = true; });
         const missing = [['course', 'Course'], ['teacher_id', 'Teacher'], ['slot_time', 'Time (IST)'], ['start_date', 'Start'], ['total_classes', 'Classes'], ['Advance_amount', paid() ? 'Paid now' : 'First payment'], ['Advance_date', 'Date']]
           .filter(([k]) => v[k] === '' || v[k] === undefined).map(([, l]) => l);
@@ -311,14 +312,11 @@ export async function openAdmission(s, after, { renew = null } = {}) {
             total_classes: v.total_classes, total_fee: total, notes: v.notes, advance, final, idempotency_key: key, ...opts,
           });
           close(); toast(next.status === 'Active' ? 'Renewal saved: the next course has started' : 'Renewal saved: the next course is Upcoming');
-          // The classes of the next course are booked too; a clash opens the Schedule form, filled in.
+          // The classes of the next course are booked straight away; the result shows what was booked and noted.
           const plan = { days: slotDays(), time: v.slot_time, count: Number(v.total_classes) };
-          const ok = v.auto_schedule ? await autoSchedule(next, plan) : true;
+          const r = v.auto_schedule ? await autoSchedule(next, plan) : null;
           after && after();
-          if (!ok) setTimeout(async () => {
-            const { scheduleForm } = await import('./classes.js');
-            scheduleForm({ ...next, slot_days: plan.days.join(','), slot_time: plan.time }, () => window.dispatchEvent(new Event('nm:rerender')));
-          }, 700);
+          if (v.auto_schedule) setTimeout(() => bookedResult({ who: first, e: next, r, plan, renew: true }), 500);
           return;
         }
         const saved = await api('POST', '/api/admissions', {
@@ -334,18 +332,14 @@ export async function openAdmission(s, after, { renew = null } = {}) {
           catch (e) { toast(`${kind === 'id_proof' ? 'ID proof' : 'Photo'} not uploaded: ${e.message}. Add it from the student profile.`, 'error'); }
         }
         close();
-        toast(`${s.student_name.split(' ')[0]} admitted${saved.meet_link ? ' · Google Meet class link made' : ''}${paid() && adv ? ` · ${inr(adv)} received` : ''}${bal > 0 ? ` · ${inr(bal)} due ${fmtDate(final.date)}` : ''}`);
+        toast(`${first} admitted${saved.meet_link ? ' · Google Meet class link made' : ''}${paid() && adv ? ` · ${inr(adv)} received` : ''}${bal > 0 ? ` · ${inr(bal)} due ${fmtDate(final.date)}` : ''}`);
         if (saved.meet_error && saved.platform === 'Google Meet') toast(`No class link yet: ${saved.meet_error}`, 'error');
         const plan = { days: slotDays(), time: v.slot_time, count: direct ? 1 : Number(v.total_classes) };
-        const booked = v.auto_schedule ? await autoSchedule(saved, plan) : true;
+        if (v.auto_schedule) toast(`Booking ${plan.count === 1 ? 'the first class' : `${plan.count} classes`}…`);
+        const r = v.auto_schedule ? await autoSchedule(saved, plan) : null;
         after && after(saved);
-        // The registration link for the family's login goes out with the admission (WhatsApp message, ready to send).
-        if (booked && saved.student_id) setTimeout(async () => (await import('./students.js')).familyLinkDrawer(saved.student_id, false), 700);
-        // A clash or a warning: open the Schedule form, filled in, once the student page is showing.
-        if (!booked) setTimeout(async () => {
-          const { scheduleForm } = await import('./classes.js');
-          scheduleForm({ ...saved, slot_days: plan.days.join(','), slot_time: plan.time }, () => window.dispatchEvent(new Event('nm:rerender')));
-        }, 700);
+        // One drawer: what was booked, what was noted, and the family's registration link (WhatsApp message, ready to send).
+        setTimeout(() => bookedResult({ who: first, e: saved, r, plan, family: saved.student_id, booking: v.auto_schedule }), 500);
       });
     },
   });
@@ -659,14 +653,60 @@ export function enrollmentForm(e, after) {
   });
 }
 
-/** After admission: book the classes straight away (PT-03). Returns false when the Manager needs to look at warnings. */
+/** After admission: book the classes straight away (PT-03). Returns the booking result, or null when nothing could be booked. */
 async function autoSchedule(e, { days, time, count }) {
   try {
-    const r = await api('POST', '/api/classes', { enrollment_id: e.id, start_date: e.start_date, time, weekdays: days, count });
-    toast(count === 1 ? 'First (evaluation) class booked' : `${r.length} classes scheduled`);
-    return true;
+    return await api('POST', '/api/classes/auto', { enrollment_id: e.id, start_date: e.start_date, time, weekdays: days, count });
   } catch (err) {
-    toast(`Classes not booked yet: ${err.message}. Check them in the Schedule form.`);
-    return false;
+    toast(`Classes not booked yet: ${err.message}`, 'error');
+    return null;
   }
+}
+
+const shortDay = dt => new Date(`${dt.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+const shortTime = dt => { const [h, m] = dt.slice(11, 16).split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+
+/** The "is admitted" drawer: classes booked, anything noted, and the next step (family link, or the Schedule form). */
+export function bookedResult({ who, e, r, plan, family, renew, booking = true }) {
+  const openSchedule = async () => {
+    const { scheduleForm } = await import('./classes.js');
+    scheduleForm({ ...e, slot_days: plan.days.join(','), slot_time: plan.time }, () => window.dispatchEvent(new Event('nm:rerender')));
+  };
+  const n = r ? r.booked.length : 0;
+  // Nothing booked (and booking was wanted): straight to the Schedule form, filled in, as before.
+  if (booking && !n && !(r && r.wanted === 0)) return void setTimeout(openSchedule, 200);
+  const past = r ? r.skipped.filter(x => /already passed/.test(x.reason)) : [];
+  const clash = r ? r.skipped.filter(x => !/already passed/.test(x.reason)) : [];
+  // The same warning on several weekdays reads once: "08:00–08:30 is outside Asha's working hours (Mon, Tue, Fri)".
+  const wmap = new Map();
+  for (const w of r ? r.booked.flatMap(b => b.warnings) : []) {
+    const m = /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) (.*)$/.exec(w); const key = m ? m[2] : w;
+    if (!wmap.has(key)) wmap.set(key, new Set()); if (m) wmap.get(key).add(m[1]);
+  }
+  const ORDER = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const warnAll = [...wmap].map(([k, days]) => (days.size ? `${k} (${ORDER.filter(d => days.has(d)).join(', ')})` : k));
+  const warns = warnAll.slice(0, 4).concat(warnAll.length > 4 ? [`and ${warnAll.length - 4} more`] : []);
+  const shown = r ? r.booked.slice(0, 6) : [];
+  const list = shown.map(b => `<div>✓ <b>${esc(shortDay(b.scheduled_at))}</b> ${esc(shortTime(b.scheduled_at))} IST</div>`).join('')
+    + (n > shown.length ? `<div class="muted">… and ${n - shown.length} more · last on ${esc(shortDay(r.booked[n - 1].scheduled_at))}</div>` : '');
+  const notes = [];
+  if (past.length && n) notes.push(`${esc(shortDay(past[past.length - 1].scheduled_at))} ${esc(shortTime(past[0].scheduled_at))} had already passed, so the first class is ${esc(shortDay(r.booked[0].scheduled_at))}.`);
+  if (clash.length) notes.push(`${clash.length === 1 ? 'One day was' : `${clash.length} days were`} skipped because of a clash: ${clash.slice(0, 3).map(x => `${esc(shortDay(x.scheduled_at))} (${esc(x.reason)})`).join('; ')}. A later free day was taken instead.`);
+  if (r && n < r.wanted) notes.push(`Only ${n} of ${r.wanted} classes could be booked. Book the rest from the Schedule form.`);
+  const body = `<div class="bk-res">
+    ${booking && r ? `<p><b>${n} class${n === 1 ? '' : 'es'} booked</b> with ${esc(r.teacher_name)} · ${esc(e.course || '')} · ${esc(e.class_mode || '')} · ${r.duration_min} min</p>
+      <div class="bk-list">${list}</div>
+      ${notes.map(x => `<p class="small muted">${x}</p>`).join('')}
+      ${warns.length ? `<div class="notice warn small"><b>Noted (booked anyway):</b><ul class="bk-warn">${warns.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}`
+    : '<p class="muted">No classes were booked. Use Schedule classes on the student page when the times are settled.</p>'}
+    ${family ? '<h3 class="bk-h">Family login</h3><p class="small muted">The family\'s registration link is ready to send on WhatsApp.</p>' : ''}</div>`;
+  drawer({
+    title: renew ? `${who}'s next course is booked ✓` : `${who} is admitted ✓`,
+    body,
+    foot: `<button class="btn" type="button" data-change>${booking && r ? 'Change class times' : 'Schedule classes'}</button>${family ? '<button class="btn primary" type="button" data-fam>Send family link on WhatsApp</button>' : '<button class="btn primary" type="button" data-close>Done</button>'}`,
+    onMount: (d, close) => {
+      d.querySelector('[data-change]').addEventListener('click', () => { close(); setTimeout(openSchedule, 300); });
+      d.querySelector('[data-fam]')?.addEventListener('click', async () => { close(); (await import('./students.js')).familyLinkDrawer(family, false); });
+    },
+  });
 }

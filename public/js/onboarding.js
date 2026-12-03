@@ -67,14 +67,17 @@ export function welcomeMessage(c) {
 }
 export function whatsappPanel(c) {
   return `<section class="panel"><h2>WhatsApp group</h2>
-    <p class="small muted">Create the group in WhatsApp with this name, then paste its invite link here.</p>
-    <div class="row"><button class="btn small" type="button" data-wa="name">Copy group name</button><button class="btn small" type="button" data-wa="msg">Copy welcome message</button>
-      ${c.whatsapp_link ? `<a class="btn small" href="${esc(c.whatsapp_link)}" target="_blank" rel="noopener">Open group</a>` : ''}</div>
-    <p class="small"><b>${esc(c.whatsapp_group_name)}</b></p>
-    <p class="small">${c.whatsapp_group_at ? `✓ Created${c.whatsapp_group_by_name ? ' by ' + esc(c.whatsapp_group_by_name) : ''} · ${esc(fmtStamp(c.whatsapp_group_at))}` : `<button class="btn small" type="button" data-step="whatsapp_group" data-id="${c.id}">Mark group created</button>`}</p>
-    ${c.whatsapp_link ? '' : '<p class="small muted">Add the invite link with Edit candidate.</p>'}</section>`;
+    <form class="row wa-row" data-wa-form novalidate><label class="sr-only" for="wa-link-${c.id}">Group invite link</label>
+      <input id="wa-link-${c.id}" name="link" type="url" maxlength="300" placeholder="Paste the group invite link: https://chat.whatsapp.com/…" value="${esc(c.whatsapp_link || '')}">
+      <button class="btn small" type="submit">Save</button>${c.whatsapp_link ? `<a class="btn small primary" href="${esc(c.whatsapp_link)}" target="_blank" rel="noopener">Open group</a>` : ''}</form>
+    <p class="err-text small" role="alert" data-wa-err></p>
+    ${c.whatsapp_group_at ? `<p class="small muted">✓ Created${c.whatsapp_group_by_name ? ' by ' + esc(c.whatsapp_group_by_name) : ''} · ${esc(fmtStamp(c.whatsapp_group_at))}</p>` : ''}</section>`;
 }
-export function wireWhatsapp(root, c) {
-  root.querySelectorAll('[data-wa]').forEach(b => b.addEventListener('click', () => (b.dataset.wa === 'name'
-    ? copyText(c.whatsapp_group_name, 'Group name copied') : copyText(welcomeMessage(c), 'Welcome message copied'))));
+export function wireWhatsapp(root, c, reload) {
+  const f = root.querySelector('[data-wa-form]'); if (!f) return;
+  f.addEventListener('submit', async ev => {
+    ev.preventDefault(); const err = root.querySelector('[data-wa-err]'); err.textContent = '';
+    try { await api('PUT', `/api/candidates/${c.id}/whatsapp-link`, { link: f.link.value.trim() }); toast('Group link saved'); reload && reload(); }
+    catch (e) { err.textContent = e.message; }
+  });
 }

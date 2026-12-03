@@ -117,6 +117,26 @@ module.exports = (app, { db , access }) => {
       WHERE ${where.join(' AND ')} ORDER BY f.submitted_at DESC LIMIT 500`, p));
   });
 
+  // Everything the family said about one student: class ratings, course feedback, thank-you badges, team ratings.
+  app.get('/api/students/:id/family-feedback', perm('students', { manager: true }), async (req, res) => {
+    const sid = idParam(req.params.id);
+    const classes = await db.all(`SELECT f.rating, f.tags, f.comment, f.submitted_at, cl.scheduled_at, t.name AS teacher_name
+      FROM feedback f JOIN enrollments e ON e.id = f.enrollment_id JOIN classes cl ON cl.id = f.class_id JOIN teachers t ON t.id = f.teacher_id
+      WHERE e.student_id = ? AND f.kind = 'class' AND f.submitted_at IS NOT NULL ORDER BY f.submitted_at DESC`, [sid]);
+    const courses = await db.all(`SELECT f.teacher_rating, f.content_rating, f.progress_rating, f.nps, f.continue_choice, f.comment, f.submitted_at, e.course
+      FROM feedback f JOIN enrollments e ON e.id = f.enrollment_id
+      WHERE e.student_id = ? AND f.kind = 'course' AND f.submitted_at IS NOT NULL ORDER BY f.submitted_at DESC`, [sid]);
+    const thanks = await db.all(`SELECT a.badges, a.reason, a.created_at, t.name AS teacher_name, u.name AS user_name
+      FROM awards a LEFT JOIN teachers t ON t.id = a.teacher_id LEFT JOIN users u ON u.id = a.user_id
+      WHERE a.student_id = ? AND a.kind = 'parent_badge' ORDER BY a.created_at DESC`, [sid]);
+    const team = await db.all(`SELECT r.role, r.stars, r.comment, r.updated_at, u.name AS user_name
+      FROM team_ratings r JOIN users u ON u.id = r.user_id WHERE r.student_id = ? ORDER BY r.role`, [sid]);
+    const label = Object.fromEntries(require('../awards').BADGES);
+    for (const a of thanks) a.badges = String(a.badges || '').split(',').filter(Boolean).map(b => label[b] || b);
+    const avg = classes.length ? Math.round(classes.reduce((a, x) => a + x.rating, 0) / classes.length * 10) / 10 : null;
+    res.json({ class_avg: avg, class_count: classes.length, classes: classes.slice(0, 20), courses, thanks, team });
+  });
+
   app.get('/api/settings/feedback', admin, async (_req, res) => res.json({ frequency: await frequency(db) }));
   app.put('/api/settings/feedback', admin, async (req, res) => {
     const f = oneOf(req.body.frequency, FREQUENCIES, { required: true, name: 'Frequency' });

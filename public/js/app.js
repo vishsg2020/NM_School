@@ -31,19 +31,21 @@ const tracker = createTracker({ url: '/api/usage', tasks: ['call-form', 'lead-fo
 const app = document.getElementById('app');
 
 // Each menu item belongs to an access area (Settings → Roles & access); admin: true = Admin only.
+// A fixed order that follows the day: today's work, a lead → demo → admission, students and families, classes, the team, admin.
+const SHARE = { path: 'share', label: 'Share with a family', area: 'share' };
 const NAV = [
-  { group: null, items: [{ path: 'dashboard', label: 'Dashboard', area: 'dashboard' }, { path: 'today', label: 'Today', area: 'dashboard', badge: 'today_total' }, { path: 'share', label: 'Share with a family', area: 'share' },
-    { path: 'my-hours', label: 'My hours', teacher: true }, { path: 'suggestions', label: 'Suggestions', teacher: true }] },
-  { group: 'Onboarding', items: [
-    { path: 'pretests', label: 'Student Onboarding', area: 'pretests', badge: 'onboarding_attention' },
+  { group: null, items: [{ path: 'today', label: 'Today', area: 'dashboard', badge: 'today_total' }, { path: 'dashboard', label: 'Dashboard', area: 'dashboard' }] },
+  { group: 'Sales & onboarding', items: [
     { path: 'calls', label: 'Calls', area: 'calls' },
+    { path: 'pretests', label: 'Student Onboarding', area: 'pretests', badge: 'onboarding_attention' },
     { path: 'slots', label: 'Free class times', area: 'slots' },
-  ] },
-  { group: 'Students', items: [
     { path: 'admissions', label: 'Admissions', area: 'admissions', badge: 'awaiting_setup' },
+  ] },
+  { group: 'Students & families', items: [
     { path: 'students', label: 'Students', area: 'students' },
-    { path: 'payments', label: 'Payments', area: 'payments', badge: 'reminders_today' },
     { path: 'parents', label: 'Parents', area: 'students', manager: true },
+    { path: 'payments', label: 'Payments', area: 'payments', badge: 'reminders_today' },
+    SHARE,
   ] },
   { group: 'Classes', items: [
     { path: 'calendar', label: 'Calendar', area: 'classes' },
@@ -51,14 +53,26 @@ const NAV = [
     { path: 'past-classes', label: 'Past classes to update', area: 'classes', manager: true },
     { path: 'leave', label: 'Leave & holidays', area: 'leave' },
   ] },
-  { group: 'Manage', items: [
+  { group: 'Team', items: [
     { path: 'teachers', label: 'Teachers', area: 'teachers', badge: 'hour_requests' },
     { path: 'teacher-suggestions', label: 'Teacher suggestions', area: 'teachers', manager: true, badge: 'teacher_suggestions' },
-    // Teacher pay is hidden from the menu (Dec 2026): pay will move to NM Office. The page still opens at #/pay.
-    { path: 'reports', label: 'Reports', area: 'reports' },
     { path: 'awards', label: 'Awards', area: 'teachers', manager: true },
+    // Teacher pay is hidden from the menu (Dec 2026): pay will move to NM Office. The page still opens at #/pay.
+  ] },
+  { group: 'Admin', items: [
+    { path: 'reports', label: 'Reports', area: 'reports' },
     { path: 'settings', label: 'Settings', admin: true },
   ] },
+];
+// Teachers get a short menu of their own.
+const TEACHER_NAV = [
+  { group: null, items: [{ path: 'today', label: 'Today', area: 'dashboard', badge: 'today_total' }] },
+  { group: 'Classes', items: [
+    { path: 'calendar', label: 'Calendar', area: 'classes' },
+    { path: 'classes', label: 'Class Activity', area: 'classes' },
+    { path: 'leave', label: 'Leave & holidays', area: 'leave' },
+  ] },
+  { group: 'Me', items: [{ path: 'my-hours', label: 'My hours', teacher: true }, { path: 'suggestions', label: 'Suggestions', teacher: true }, SHARE] },
 ];
 // Area of each page, for view-only mode (pages a role may only view hide their change buttons).
 const PAGE_AREA = { dashboard: 'dashboard', today: 'dashboard', pretests: 'pretests', candidate: 'pretests', calls: 'calls', lead: 'calls', slots: 'slots', share: 'share', leave: 'leave', admissions: 'admissions',
@@ -162,7 +176,7 @@ function renderLogin(message) {
 
 function renderShell() {
   const me = state.me;
-  const nav = NAV.map(g => {
+  const nav = (isTeacher() ? TEACHER_NAV : NAV).map(g => {
     const items = g.items.filter(showItem);
     if (!items.length) return '';
     return (g.group ? `<li class="nav-group" aria-hidden="true">${esc(g.group)}</li>` : '') +
@@ -180,10 +194,12 @@ function renderShell() {
         <div class="side-bell"><button type="button" class="bell" data-bell aria-label="Notifications"><span aria-hidden="true">🔔</span><span class="bell-label">Notifications</span><span class="bell-n hidden" data-bell-count></span></button></div>
         <ul class="nav">${nav}</ul>
         <div class="side-foot">
+          <button type="button" class="btn small nav-hide" id="nav-hide" aria-controls="side">« Hide menu</button>
           <div class="who">${esc(me.name)}</div><div class="role">${esc(roleName(me.access_role))}</div>
           <a href="#/account">My account</a> · <button class="linkbtn" type="button" id="logout">Sign out</button>
         </div>
       </nav>
+      <button type="button" class="nav-show" id="nav-show" aria-controls="side">☰ Menu</button>
       <main class="main" id="page" tabindex="-1"></main>
     </div>`;
   document.querySelectorAll('[data-bell]').forEach(b => b.addEventListener('click', openNotifications));
@@ -194,6 +210,12 @@ function renderShell() {
     state.me = null; renderLogin('You have signed out.');
   });
   const side = document.getElementById('side'); const mb = document.getElementById('menu-btn');
+  // Hide the side menu (wide screens): remembered on this computer, per person.
+  const navKey = `nm:nav-hidden:${me.id}`; const shell = app.querySelector('.shell');
+  const setNav = off => { shell.classList.toggle('nav-off', off); try { off ? localStorage.setItem(navKey, '1') : localStorage.removeItem(navKey); } catch { /* private window */ } };
+  try { shell.classList.toggle('nav-off', localStorage.getItem(navKey) === '1'); } catch { /* private window */ }
+  document.getElementById('nav-hide').addEventListener('click', () => setNav(true));
+  document.getElementById('nav-show').addEventListener('click', () => setNav(false));
   mb.addEventListener('click', () => { const o = side.classList.toggle('open'); mb.setAttribute('aria-expanded', o); });
   side.addEventListener('click', e => { if (e.target.closest('a')) { side.classList.remove('open'); mb.setAttribute('aria-expanded', 'false'); } });
 }

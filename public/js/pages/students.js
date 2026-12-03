@@ -1,4 +1,4 @@
-import { isAdmin, api, get, esc, html, raw, pill, inr, fmtDate, fmtDT, fmtTime, table, can, setQuery, options, stateBox, todayLocal, drawer, onSubmit, toast, starsText, feedbackUrl, copyText, fmtStamp, linkedFilters, wireLinked, clearLinked, confirmBox, addDays, state } from '../core.js';
+import { isAdmin, api, get, esc, html, raw, pill, inr, fmtDate, fmtDT, fmtTime, table, can, setQuery, options, stateBox, todayLocal, drawer, onSubmit, toast, starsText, feedbackUrl, copyText, fmtStamp, linkedFilters, wireLinked, clearLinked, confirmBox, addDays, state, canView } from '../core.js';
 import { renderClassPage } from './class-page.js';
 import { paymentForm, feePlanForm, enrollmentForm, openAdmission, paymentLinkForm } from './admissions.js';
 import { scheduleForm } from './classes.js';
@@ -131,6 +131,7 @@ export async function renderProfile(page, { id, query = {} }) {
       <div class="actions"><a class="btn primary" href="#/student/${s.id}?view=class">Today's class page</a><a class="btn" href="#/classes?student=${s.id}">Class activity</a><a class="btn" href="#/candidate/${s.candidate_id}">Onboarding record</a>
         ${raw(isMgr && !s.archived_at ? `<button class="btn" type="button" id="st-flag">${s.flagged_at ? 'Clear flag' : '⚑ Flag'}</button>` : '')}
         ${raw(isMgr && !s.archived_at ? '<button class="btn danger" type="button" id="st-remove">Remove student</button>' : '')}
+        ${raw(isAdmin() ? '<button class="btn danger" type="button" id="st-delall">Delete test entry…</button>' : '')}
         ${raw(s.archived_at && isAdmin() ? '<button class="btn primary" type="button" id="st-restore">Restore student</button>' : '')}</div></div>
     ${raw(s.flagged_at ? `<div class="notice error flag-banner" role="status">⚑ Flagged by ${esc(s.flagged_by_name || '—')}, ${esc(fmtStamp(s.flagged_at))}: “${esc(s.flag_note)}”. The Admin was alerted.</div>` : '')}
     ${raw(s.archived_at ? `<div class="notice error flag-banner" role="status">Removed by ${esc(s.archived_by_name || '—')}, ${esc(fmtStamp(s.archived_at))}: ${esc(s.archive_reason)}. Future classes were cancelled; fees and history are kept.${isAdmin() ? '' : ' Only the Admin can restore.'}</div>` : '')}
@@ -157,6 +158,7 @@ export async function renderProfile(page, { id, query = {} }) {
       </div>
     </div>`;
   page.querySelector('#edit-ident')?.addEventListener('click', () => identityForm(s, reload));
+  page.querySelector('#st-delall')?.addEventListener('click', async () => (await import('./pretests.js')).deleteEverythingForm({ candidate_id: s.candidate_id, student_name: s.student_name }));
   if (page.querySelector('#fam-box')) familyBox(page.querySelector('#fam-box'), s);
   wireStudentActions(page, s, reload);
   const wrap = page.querySelector('#enrollments');
@@ -222,6 +224,14 @@ export async function renderProfile(page, { id, query = {} }) {
       { label: 'Topics', cell: c => esc(c.topics || '—') },
     ], s.classes.slice(0, 12), { empty: 'No classes scheduled yet' }))}</section>`;
 
+  // Below the current course: what the family said, and the family WhatsApp group.
+  const firstPanel = wrap.querySelector('[data-enr]');
+  if (firstPanel && !s.archived_at) {
+    if (canView('pretests') && !state.me.teacher_id) firstPanel.insertAdjacentHTML('afterend', whatsappBox(s));
+    if (isMgr) firstPanel.insertAdjacentHTML('afterend', '<section class="panel" id="ff-box"><h2>Family feedback</h2><p class="muted small">Loading…</p></section>');
+    wireWhatsappBox(wrap, s, reload);
+    if (isMgr) familyFeedback(wrap.querySelector('#ff-box'), s);
+  }
   // Manager: course finished → the course-complete message (KVS coupon, community, events) and what the family said.
   if (isMgr) for (const e of s.enrollments.filter(courseDone)) afterCourseBox(wrap.querySelector(`[data-ac="${e.id}"]`), e, s, reload);
   // Manager: show the parent's course feedback on finished enrollments.
@@ -279,6 +289,46 @@ export async function renderProfile(page, { id, query = {} }) {
     }
     if (act === 'hist') get(`/api/enrollments/${e.id}`).then(full => drawer({ title: 'Enrollment history', body: historyList(full.history) }));
   });
+}
+
+/** The family WhatsApp group: only its invite link, and a button to open it. */
+function whatsappBox(s) {
+  return `<section class="panel" id="wa-box"><h2>WhatsApp group</h2>
+    <form class="row wa-row" id="wa-form" novalidate><label class="sr-only" for="wa-link">Group invite link</label>
+      <input id="wa-link" name="link" type="url" maxlength="300" placeholder="Paste the group invite link: https://chat.whatsapp.com/…" value="${esc(s.whatsapp_link || '')}">
+      <button class="btn small" type="submit">Save</button>${s.whatsapp_link ? `<a class="btn small primary" href="${esc(s.whatsapp_link)}" target="_blank" rel="noopener">Open group</a>` : ''}</form>
+    <p class="err-text small" role="alert" data-err></p></section>`;
+}
+function wireWhatsappBox(root, s, reload) {
+  const f = root.querySelector('#wa-form'); if (!f) return;
+  f.addEventListener('submit', async ev => {
+    ev.preventDefault(); const err = root.querySelector('#wa-box [data-err]'); err.textContent = '';
+    try { await api('PUT', `/api/candidates/${s.candidate_id}/whatsapp-link`, { link: f.link.value.trim() }); toast('Group link saved'); reload(); }
+    catch (e) { err.textContent = e.message; }
+  });
+}
+
+/** Family feedback (Manager): class ratings, course feedback, thank-yous and team ratings, with the latest comments. */
+async function familyFeedback(box, s) {
+  if (!box) return;
+  let d; try { d = await get(`/api/students/${s.id}/family-feedback`); } catch { box.remove(); return; }
+  const star = n => `${n} <span class="ff-st" aria-hidden="true">★</span>`;
+  const tiles = [];
+  if (d.class_count) tiles.push([star(d.class_avg), `class rating${d.class_count === 1 ? '' : 's'} · ${d.class_count}`]);
+  for (const c of d.courses) tiles.push([star(c.teacher_rating), `${esc(c.course)} course · recommend ${c.nps}/10`]);
+  if (d.thanks.length) tiles.push([String(d.thanks.length), `thank-you${d.thanks.length === 1 ? '' : 's'}`]);
+  for (const r of d.team) tiles.push([star(r.stars), `rated ${esc(r.user_name)} (${r.role === 'sales' ? 'sales' : 'project manager'})`]);
+  const lines = [
+    ...d.classes.filter(c => c.comment || c.tags).map(c => ({ at: c.submitted_at, h: `<span class="ff-st">${'★'.repeat(c.rating)}</span> ${c.comment ? `“${esc(c.comment)}”` : esc(c.tags)} <span class="muted">· class ${esc(fmtDate(c.scheduled_at))} · ${esc(c.teacher_name)}</span>` })),
+    ...d.courses.filter(c => c.comment).map(c => ({ at: c.submitted_at, h: `<b>${esc(c.course)} course:</b> “${esc(c.comment)}”${c.continue_choice ? ` <span class="muted">· continue: ${esc(c.continue_choice)}</span>` : ''}` })),
+    ...d.thanks.map(a => ({ at: a.created_at, h: `🙏 Thank you to ${esc(a.teacher_name || a.user_name || 'the team')}: ${a.badges.map(esc).join(' · ')}${a.reason ? ` “${esc(a.reason)}”` : ''}` })),
+    ...d.team.filter(r => r.comment).map(r => ({ at: r.updated_at, h: `About ${esc(r.user_name)}: “${esc(r.comment)}”` })),
+  ].sort((a, b) => (a.at < b.at ? 1 : -1));
+  box.innerHTML = `<h2>Family feedback</h2>${tiles.length || lines.length
+    ? `<div class="ff-tiles">${tiles.map(([n, l]) => `<div><b>${n}</b><span class="small muted">${l}</span></div>`).join('')}</div>
+      ${lines.length ? `<ul class="ff-lines">${lines.slice(0, 4).map(l => `<li>${l.h}</li>`).join('')}</ul>` : ''}
+      ${lines.length > 4 ? `<details class="ff-more"><summary class="small">All comments (${lines.length})</summary><ul class="ff-lines">${lines.slice(4).map(l => `<li>${l.h}</li>`).join('')}</ul></details>` : ''}`
+    : '<p class="muted small">Nothing from the family yet. Ratings, thank-yous and comments from the Family app show here.</p>'}`;
 }
 
 /** Manager: Student ID, Aadhaar (last 4 kept), student photo and ID proof. */

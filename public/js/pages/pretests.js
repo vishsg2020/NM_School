@@ -1,5 +1,5 @@
 // Student Onboarding: the queue, the candidate page (journey, next step, delete) and the pre-test result form.
-import { state, api, get, esc, html, raw, pill, fmtDT, fmtStamp, fmtTime, table, drawer, onSubmit, options, opt, teacherOptions, setQuery, can, toast, go, stateBox, copyText, todayLocal, fmtDate, confirmBox, linkedFilters, wireLinked, clearLinked } from '../core.js';
+import { state, api, get, esc, html, raw, pill, fmtDT, fmtStamp, fmtTime, table, drawer, onSubmit, options, opt, teacherOptions, setQuery, can, toast, go, stateBox, copyText, todayLocal, fmtDate, confirmBox, linkedFilters, wireLinked, clearLinked, isAdmin } from '../core.js';
 import { openAdmission } from './admissions.js';
 import { familyAfter, shortName } from '../tz.js';
 import { wantPanel, wireWantPanel } from '../suggest.js';
@@ -109,6 +109,8 @@ export async function renderQueue(page, { query }) {
     if (cp) { const row = lastRows.find(x => String(x.id) === cp.dataset.copyRow); if (row) copyText(row.meet_link, 'Meeting link copied'); return; }
     const b = e.target.closest('[data-edit]');
     if (b) { const c = await get('/api/candidates/' + b.dataset.edit); candidateForm(c, load); }
+    const dr = e.target.closest('[data-del-row]');
+    if (dr) { dr.closest('details').open = false; const row = lastRows.find(x => String(x.id) === dr.dataset.delRow); if (row) deleteForm(row, () => { loadAttention && loadAttention(); load(); }); }
   });
   await load();
   if (query.new && can('manager', 'sales')) candidateForm(null, load);
@@ -128,7 +130,8 @@ function renderTable(rows, filtered, { assign = false } = {}) {
     ...(isTeacher ? [] : [{ label: 'Sales rep', cell: r => esc(r.sales_rep_name) }, { label: 'WhatsApp group', cell: r => (r.whatsapp_group_at ? '✓ created' : '<span class="muted">—</span>') }]),
     { label: 'Actions', cls: 'cell-actions', cell: r => (r.meet_link ? `<button class="btn small" type="button" data-copy-row="${r.id}" title="Copy Google Meet link">Copy link</button> ` : '') + (isTeacher
       ? `<a class="btn small ${r.result_id ? '' : 'primary'}" href="#/candidate/${r.id}">${r.result_id ? 'View result' : 'Record result'}</a>`
-      : `<button class="btn small ${assign && can('manager') ? 'primary' : ''}" type="button" data-edit="${r.id}">${assign && can('manager') ? 'Assign teacher' : 'Edit'}</button> <a class="btn small" href="#/candidate/${r.id}">Open</a>`) },
+      : `<button class="btn small ${assign && can('manager') ? 'primary' : ''}" type="button" data-edit="${r.id}">${assign && can('manager') ? 'Assign teacher' : 'Edit'}</button> <a class="btn small" href="#/candidate/${r.id}">Open</a>`
+        + (canDelete(r) ? ` <details class="rowmenu"><summary class="btn small" aria-label="More for ${esc(r.student_name)}">⋯</summary><div class="rowmenu-list"><button type="button" class="danger-text" data-del-row="${r.id}">Delete candidate</button></div></details>` : '')) },
   ], rows, filtered
     ? { empty: 'No candidates match these filters', emptyHint: ' Try clearing a filter.' }
     : { empty: isTeacher ? 'No demos assigned to you yet' : 'No candidates yet', emptyHint: isTeacher ? '' : ' Add the first candidate to start the list.' });
@@ -195,7 +198,7 @@ function canDelete(c) {
   if (['admin', 'manager'].includes(state.me.access_role)) return true;
   return can('sales') && c.sales_rep_id === state.me.id && !c.result_id;
 }
-function deleteForm(c) {
+function deleteForm(c, after) {
   drawer({
     title: `Delete ${c.student_name}?`,
     body: html`<form id="del-form" novalidate>
@@ -207,8 +210,38 @@ function deleteForm(c) {
     onMount: (d, close) => onSubmit(d.querySelector('#del-form'), async v => {
       if (!String(v.reason || '').trim()) throw Object.assign(new Error('Reason is required'), { data: { field: 'Reason *' } });
       await api('DELETE', `/api/candidates/${c.id}`, { reason: v.reason });
-      close(); toast(`${c.student_name} (${c.lead_id}) deleted`); window.dispatchEvent(new Event('nm:changed')); go('/pretests');
+      close(); toast(`${c.student_name} (${c.lead_id}) deleted`); window.dispatchEvent(new Event('nm:changed'));
+      if (after) after(); else go('/pretests');
     }),
+  });
+}
+
+/** Admin: delete an admitted test entry with everything made for it (only before any money or completed class). */
+export async function deleteEverythingForm(c) {
+  let w; try { w = await get(`/api/candidates/${c.candidate_id || c.id}/everything`); } catch (e) { toast(e.message, 'error'); return; }
+  const first = String(c.student_name).split(' ')[0];
+  const parts = [w.enrollment_ids.length ? `the admission${w.enrollment_ids.length > 1 ? 's' : ''}` : '', `${w.classes} class${w.classes === 1 ? '' : 'es'}`,
+    `${w.payments} payment${w.payments === 1 ? '' : 's'} (₹0 received)`, 'the family login link and any feedback'].filter(Boolean);
+  drawer({
+    title: `Delete ${first} completely?`,
+    body: w.allowed ? html`<form id="delall-form" novalidate>
+      <p>${first} is admitted. Deleting removes <b>everything</b>: ${parts.join(', ')}. This can't be undone.</p>
+      <p class="small muted">Only for a test entry or an admission made by mistake. The deletion stays in the change log.</p>
+      <div class="field"><label for="da-r">Reason *</label><input id="da-r" name="reason" maxlength="300" list="del-rs" required autocomplete="off">
+        <datalist id="del-rs">${raw(DELETE_REASONS.map(x => `<option value="${esc(x)}">`).join(''))}</datalist></div>
+      <div class="field"><label for="da-c">Type <b>${w.confirm_text}</b> to confirm</label><input id="da-c" name="confirm" autocomplete="off" required></div></form>`
+      : html`<p>${first} can't be deleted: ${w.completed ? `${w.completed} class${w.completed === 1 ? ' is' : 'es are'} completed` : 'money has been received'}.</p>
+        <p class="small muted">Use <b>Remove student</b> on the student page instead: future classes are cancelled and fees and history are kept.</p>`,
+    foot: w.allowed ? '<button class="btn" type="button" data-close>Cancel</button><button class="btn danger" type="submit" form="delall-form">Delete everything</button>' : '<button class="btn" type="button" data-close>Close</button>',
+    onMount: (d, close) => {
+      const f = d.querySelector('#delall-form'); if (!f) return;
+      onSubmit(f, async v => {
+        if (!String(v.reason || '').trim()) throw Object.assign(new Error('Reason is required'), { data: { field: 'Reason *' } });
+        if (String(v.confirm || '').trim().toUpperCase() !== w.confirm_text) throw new Error(`Type ${w.confirm_text} to confirm`);
+        await api('DELETE', `/api/candidates/${c.candidate_id || c.id}/everything`, v);
+        close(); toast(`${c.student_name} deleted with everything`); window.dispatchEvent(new Event('nm:changed')); go('/pretests');
+      });
+    },
   });
 }
 
@@ -226,7 +259,8 @@ export async function renderCandidate(page, { id }) {
       <div class="actions">
         ${raw(can('manager', 'sales') ? '<button class="btn" type="button" id="edit">Edit</button>' : '')}
         ${raw(c.student_id && can('manager') && Number(c.enrollment_count) ? `<a class="btn" href="#/student/${c.student_id}">Student profile</a>` : '')}
-        ${raw(del ? '<details class="menu"><summary class="btn" aria-label="More actions">⋯ More</summary><div class="menu-list"><button type="button" id="del-cand" class="danger-text">Delete candidate</button></div></details>' : '')}
+        ${raw(del ? '<button class="btn danger" type="button" id="del-cand">Delete candidate</button>' : '')}
+        ${raw(!del && Number(c.enrollment_count) && isAdmin() ? '<button class="btn danger" type="button" id="del-all">Delete test entry…</button>' : '')}
       </div></div>
     ${raw(journeyHtml(c))}
     <section class="next-step" id="next"><div><div class="small muted">Next step</div><b>${nx.title}</b>
@@ -262,11 +296,12 @@ export async function renderCandidate(page, { id }) {
       </section>
     </div>`;
   const reload = () => renderCandidate(page, { id });
-  wireMeetButtons(page, c); wireWhatsapp(page, c); wireSteps(page, reload);
+  wireMeetButtons(page, c); wireWhatsapp(page, c, reload); wireSteps(page, reload);
   page.querySelectorAll('[data-share]').forEach(b => b.addEventListener('click', () => openShare({ phone: c.phone, name: c.parent_name || c.student_name })));
   page.querySelectorAll('[data-edit-c]').forEach(b => b.addEventListener('click', () => candidateForm(c, reload)));
   page.querySelector('[data-go-result]')?.addEventListener('click', () => { const p = page.querySelector('#result-panel'); p.scrollIntoView({ behavior: 'smooth', block: 'start' }); p.querySelector('input, select, textarea')?.focus({ preventScroll: true }); });
   page.querySelector('#del-cand')?.addEventListener('click', () => deleteForm(c));
+  page.querySelector('#del-all')?.addEventListener('click', () => deleteEverythingForm(c));
   const assignDemo = async t => {
     await api('PATCH', `/api/candidates/${c.id}`, { pretest_teacher_id: t.id });
     let meet = '';

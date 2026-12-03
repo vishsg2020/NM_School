@@ -1377,3 +1377,31 @@ td .btn.small{margin-top:4px}
 .tl-act{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 @media (max-width:1100px){.tl-card{grid-template-columns:1fr 1fr}.tl-act{grid-column:1/-1;justify-content:flex-start}}
 @media (max-width:640px){.tl-card{grid-template-columns:1fr}}
+
+/* Admitted: classes booked automatically */
+.bk-list { display: grid; gap: 4px; margin: 8px 0 10px; padding: 10px 12px; background: var(--leaf-soft, #EAF5E3); border-radius: 10px; font-size: 14px; }
+.bk-h { margin-top: 18px; }
+
+/* Hide / show the side menu (wide screens only; phones already fold it away) */
+.side-foot .nav-hide { display: block; width: 100%; margin: 0 0 10px; }
+.nav-show { display: none; }
+.shell.nav-off { grid-template-columns: 1fr; }
+.shell.nav-off .side { display: none; }
+.shell.nav-off .nav-show { display: inline-flex; position: fixed; top: 14px; left: 14px; z-index: 40; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; font: inherit; font-weight: 600; color: var(--ink); cursor: pointer; box-shadow: 0 2px 8px rgba(22,56,13,.08); }
+.shell.nav-off .main { padding-top: 58px; max-width: 1440px; }
+@media (max-width: 820px) {
+  .side-foot .nav-hide, .shell.nav-off .nav-show { display: none; }
+  .shell.nav-off .side { display: flex; }
+  .shell.nav-off .main { padding-top: 18px; }
+}
+
+/* Student page: family feedback and WhatsApp group */
+.ff-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 6px 0 10px; }
+.ff-tiles > div { background: #F6F8F7; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ff-tiles b { font-size: 20px; }
+.ff-st { color: #D99A1E; }
+.ff-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }
+.ff-lines li { border-top: 1px solid var(--line); padding-top: 6px; }
+.ff-more { margin-top: 6px; }
+.wa-row input { flex: 1 1 240px; min-width: 0; }
+.bk-warn { margin: 4px 0 0; padding-left: 18px; }

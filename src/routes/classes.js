@@ -202,6 +202,60 @@ module.exports = (app, { db , access }) => {
     res.status(201).json(rows);
   });
 
+  // Book a course's classes in one go, right after an admission or a renewal.
+  // A time already past and a clash are skipped (the next free day is taken instead); warnings are accepted and noted.
+  app.post('/api/classes/auto', perm('classes'), async (req, res) => {
+    const b = req.body;
+    const out = await db.tx(async t => {
+      const enrollment = await t.get('SELECT * FROM enrollments WHERE id = ?', [int(b.enrollment_id, { min: 1, required: true, name: 'Enrollment' })]);
+      if (!enrollment) throw notFound('Enrollment');
+      if (req.user.role === 'teacher' && enrollment.teacher_id !== req.user.teacher_id) throw notFound('Enrollment');
+      if (!['Active', 'Upcoming'].includes(enrollment.status)) throw bad(`Enrollment is ${enrollment.status}; classes can only be booked for Active or Upcoming courses`);
+      await t.get('SELECT id FROM students WHERE id = ? FOR UPDATE', [enrollment.student_id]);
+      const teacher = await t.get('SELECT * FROM teachers WHERE id = ? FOR UPDATE', [enrollment.teacher_id]);
+      if (!teacher) throw bad('Teacher not found');
+      if (!teacher.active) throw bad(`${teacher.name} is inactive`);
+      if (enrollment.class_mode === '1:1' && !teacher.supports_1to1) throw bad(`${teacher.name} is not set up for 1:1 classes`);
+      if (isGroup(enrollment.class_mode) && !teacher.supports_3to1) throw bad(`${teacher.name} is not set up for group classes`);
+      if (!isValidDate(b.start_date)) throw bad('Choose a valid first date');
+      if (!isValidTime(b.time)) throw bad('Choose a valid class time (HH:MM)');
+      const days = Array.isArray(b.weekdays) ? [...new Set(b.weekdays.map(Number).filter(d => d >= 0 && d <= 6))] : [];
+      if (!days.length) throw bad('Choose at least one weekday');
+      const upcoming = (await t.get(`SELECT COUNT(*) n FROM classes WHERE enrollment_id = ? AND status = 'Scheduled'`, [enrollment.id])).n;
+      const room = enrollment.total_classes - enrollment.completed_classes - upcoming;
+      const count = Math.min(int(b.count, { min: 1, max: 200, required: true, name: 'Number of classes' }), Math.max(0, room));
+      const duration = DEFAULT_DURATION[enrollment.class_mode] || 30;
+      const now = new Date((process.env.NOW_OVERRIDE ? Date.parse(process.env.NOW_OVERRIDE) : Date.now()) + 330 * 60000).toISOString().slice(0, 16);
+      const closed = await closedDates(t);
+      const booked = []; const skipped = []; const pending = [];
+      let d = b.start_date;
+      for (let guard = 0; booked.length < count && guard < 1500 && skipped.length < 60; guard++) {
+        if (days.includes(weekdayOf(d)) && !closed.has(d)) {
+          const s = `${d}T${b.time}`;
+          if (s <= now) skipped.push({ scheduled_at: s, reason: 'This time had already passed' });
+          else {
+            const r = await checkSlot(t, { enrollment, teacher, start: s, duration, pending });
+            if (r.errors.length) skipped.push({ scheduled_at: s, reason: r.errors[0] });
+            else {
+              booked.push({ scheduled_at: s, warnings: r.warnings });
+              pending.push({ id: -1, enrollment_id: enrollment.id, scheduled_at: s, duration_min: duration, format: enrollment.class_mode, student_id: enrollment.student_id, teacher_id: teacher.id });
+            }
+          }
+        }
+        d = addMinutes(`${d}T00:00`, 1440).slice(0, 10);
+      }
+      for (const r of booked) {
+        const x = await t.get(`INSERT INTO classes (enrollment_id, teacher_id, format, scheduled_at, duration_min, created_by)
+          VALUES (?,?,?,?,?,?) RETURNING id`, [enrollment.id, teacher.id, enrollment.class_mode, r.scheduled_at, duration, req.user.id]);
+        await audit(t, req.user, 'class', x.id, 'scheduled', null, { scheduled_at: r.scheduled_at, teacher_id: teacher.id, duration_min: duration },
+          r.warnings.length ? 'Booked automatically; warnings noted: ' + r.warnings.join('; ') : 'Booked automatically');
+        r.id = x.id;
+      }
+      return { teacher_name: teacher.name, duration_min: duration, wanted: count, booked, skipped };
+    });
+    res.status(201).json(out);
+  });
+
   // Update schedule and/or record class activity.
   // Delete one class that has not happened yet (still Scheduled). Completed classes are the record and stay.
   app.delete('/api/classes/:id', perm('classes'), async (req, res) => {

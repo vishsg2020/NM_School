@@ -456,6 +456,67 @@ module.exports = (app, { db , access }) => {
     res.json({ ok: true, lead_id: c.lead_id });
   });
 
+  // Admin only: delete an admitted test entry (or one admitted by mistake) with everything made for it.
+  // Allowed only while no money has been received and no class has been completed; otherwise archive the student.
+  async function wholeRecord(h, c) {
+    const st = await h.get('SELECT id FROM students WHERE candidate_id = ?', [c.id]);
+    const enr = st ? (await h.all('SELECT id, meet_event_id FROM enrollments WHERE student_id = ?', [st.id])) : [];
+    const ids = enr.map(e => e.id);
+    const n = async (sql) => (ids.length ? (await h.get(sql, [ids])).n : 0);
+    return {
+      student_id: st ? st.id : null, enrollment_ids: ids, meet_events: enr.map(e => e.meet_event_id).filter(Boolean),
+      classes: await n('SELECT COUNT(*)::int AS n FROM classes WHERE enrollment_id = ANY(?::int[])'),
+      completed: await n(`SELECT COUNT(*)::int AS n FROM classes WHERE enrollment_id = ANY(?::int[]) AND (status = 'Completed' OR counted = 1)`),
+      payments: await n('SELECT COUNT(*)::int AS n FROM payments WHERE enrollment_id = ANY(?::int[])'),
+      received: await n(`SELECT COALESCE(SUM(amount),0)::int AS n FROM payments WHERE enrollment_id = ANY(?::int[]) AND status = 'Paid'`),
+    };
+  }
+  app.get('/api/candidates/:id/everything', admin, async (req, res) => {
+    const c = await db.get('SELECT * FROM candidates WHERE id = ?', [idParam(req.params.id)]);
+    if (!c) throw notFound('Candidate');
+    const w = await wholeRecord(db, c);
+    res.json({ ...w, meet_events: undefined, confirm_text: `DELETE ${String(c.student_name).trim().split(/\s+/)[0].toUpperCase()}`,
+      allowed: !w.completed && !w.received });
+  });
+  app.delete('/api/candidates/:id/everything', admin, async (req, res) => {
+    const before = await db.get('SELECT * FROM candidates WHERE id = ?', [idParam(req.params.id)]);
+    if (!before) throw notFound('Candidate');
+    const reason = str(req.body && req.body.reason, { required: true, max: 300, name: 'Reason' });
+    const want = `DELETE ${String(before.student_name).trim().split(/\s+/)[0].toUpperCase()}`;
+    if (String(req.body.confirm || '').trim().toUpperCase() !== want) throw bad(`Type ${want} to confirm`, { field: 'Confirm' });
+    const w = await db.tx(async t => {
+      await t.get('SELECT id FROM candidates WHERE id = ? FOR UPDATE', [before.id]);
+      const w = await wholeRecord(t, before);
+      if (w.completed) throw bad(`${w.completed} class${w.completed === 1 ? ' is' : 'es are'} completed. Archive the student in Students instead.`);
+      if (w.received) throw bad('Money has been received for this student. Archive the student in Students instead.');
+      const ids = w.enrollment_ids;
+      if (ids.length) {
+        await t.run('DELETE FROM feedback WHERE enrollment_id = ANY(?::int[])', [ids]);
+        await t.run('DELETE FROM leave_choices WHERE enrollment_id = ANY(?::int[])', [ids]);
+        await t.run('DELETE FROM payments WHERE enrollment_id = ANY(?::int[])', [ids]);
+        await t.run('UPDATE classes SET makeup_of = NULL WHERE makeup_of IN (SELECT id FROM classes WHERE enrollment_id = ANY(?::int[]))', [ids]);
+        await t.run('DELETE FROM classes WHERE enrollment_id = ANY(?::int[])', [ids]);
+        await t.run('UPDATE enrollments SET renewal_of = NULL WHERE renewal_of = ANY(?::int[])', [ids]);
+        await t.run('DELETE FROM enrollments WHERE id = ANY(?::int[])', [ids]);
+      }
+      if (w.student_id) await t.run('DELETE FROM notifications WHERE link LIKE ?', [`#/student/${w.student_id}%`]);
+      await t.run('DELETE FROM pretest_files WHERE candidate_id = ?', [before.id]);
+      await t.run('DELETE FROM pretest_results WHERE candidate_id = ?', [before.id]);
+      await t.run('DELETE FROM students WHERE candidate_id = ?', [before.id]);
+      await t.run('UPDATE leads SET candidate_id = NULL, updated_at = now_iso() WHERE candidate_id = ?', [before.id]);
+      await t.run('DELETE FROM notifications WHERE link = ?', [`#/candidate/${before.id}`]);
+      await t.run('DELETE FROM candidates WHERE id = ?', [before.id]);
+      const { phone_norm, idempotency_key, ...kept } = before;
+      await audit(t, req.user, 'candidate', before.id, 'deleted_everything', { ...kept, classes: w.classes, payments: w.payments, enrollments: ids.length }, null, reason);
+      return w;
+    });
+    const s = await google.readSettings(db);
+    if (google.isConnected(s)) {
+      for (const ev of [before.meet_event_id, ...w.meet_events].filter(Boolean)) await google.deleteMeeting(db, s, ev).catch(e => console.error('Meet delete failed:', e.message));
+    }
+    res.json({ ok: true, lead_id: before.lead_id, classes: w.classes, payments: w.payments });
+  });
+
   // Onboarding steps (PT-03). The Manager: Teacher contacted, Demo / First class arranged. The tele team too: WhatsApp group.
   const STEPS = { teacher_contacted: ['teacher_contacted_at', 'teacher_contacted_by', 'Teacher contacted'],
     arranged: ['arranged_at', 'arranged_by', 'Arranged'], whatsapp_group: ['whatsapp_group_at', 'whatsapp_group_by', 'WhatsApp group created'] };
@@ -470,6 +531,20 @@ module.exports = (app, { db , access }) => {
     await db.tx(async t => {
       await t.run(`UPDATE candidates SET ${at} = ${undo ? 'NULL' : 'now_iso()'}, ${by} = ?, updated_at = now_iso() WHERE id = ?`, [undo ? null : req.user.id, c.id]);
       await audit(t, req.user, 'candidate', c.id, undo ? `undo_${step}` : step, { [at]: c[at] }, { [at]: undo ? null : 'now' }, undo ? `Undo: ${label}` : label);
+    });
+    res.json(withUrgency(await byId(c.id)));
+  });
+
+  // The family WhatsApp group: just its invite link. Saving a link also ticks "WhatsApp group created".
+  app.put('/api/candidates/:id/whatsapp-link', perm('pretests'), async (req, res) => {
+    const c = await db.get('SELECT * FROM candidates WHERE id = ?', [idParam(req.params.id)]);
+    if (!c || !canSee(req.user, c)) throw notFound('Candidate');
+    const link = str(req.body.link, { name: 'Group invite link', max: 300 });
+    if (link && !/^https:\/\/\S+$/.test(link)) throw bad('The group invite link should start with https://', { field: 'Group invite link' });
+    await db.tx(async t => {
+      await t.run('UPDATE candidates SET whatsapp_link = ?, updated_at = now_iso() WHERE id = ?', [link || null, c.id]);
+      if (link && !c.whatsapp_group_at) await t.run('UPDATE candidates SET whatsapp_group_at = now_iso(), whatsapp_group_by = ? WHERE id = ?', [req.user.id, c.id]);
+      await audit(t, req.user, 'candidate', c.id, 'whatsapp_link', { whatsapp_link: c.whatsapp_link }, { whatsapp_link: link || null });
     });
     res.json(withUrgency(await byId(c.id)));
   });
