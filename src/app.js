@@ -38,6 +38,7 @@ function createApp(realDb) {
   app.use('/api/candidates/:id/files', express.json({ limit: '6mb' }));
   app.use('/api/teachers/:id/photo', express.json({ limit: '3mb' }));
   app.use('/api/calls/import', express.json({ limit: '6mb' })); // sheet .xlsx as base64
+  app.use('/api/teacher-join/file', express.json({ limit: '6mb' })); // teacher registration: photos and the ID proof
   // NM Office change notices are signed over the raw body.
   app.use('/api/hooks/nm-office', express.json({ limit: '50kb', verify: (req, _res, buf) => { req.rawBody = buf; } }));
   app.use('/api/hooks/razorpay', express.json({ limit: '200kb', verify: (req, _res, buf) => { req.rawBody = buf; } }));
@@ -69,7 +70,8 @@ function createApp(realDb) {
   app.use('/api', (req, res, next) => {
     const seg = req.path.split('/').some(x => { try { return isPracticeToken(decodeURIComponent(x)); } catch { return false; } });
     const fam = req.cookies && req.cookies.nm_family;
-    const practice = seg || isPracticeToken(fam) || (req.path === '/family/signin' && isPracticeCode(req.body && req.body.code));
+    const treg = /^\/teacher-join\//.test(req.path) && req.cookies && req.cookies.nm_treg; // teacher registration (same marks as the family login)
+    const practice = seg || isPracticeToken(fam) || isPracticeToken(treg) || (['/family/signin', '/teacher-join/start'].includes(req.path) && isPracticeCode(req.body && req.body.code));
     if (!practice) return next();
     res.set('X-NM-Practice', '1');
     demoContext.run({ demo: true, practice: true }, next);
@@ -82,7 +84,7 @@ function createApp(realDb) {
       const st = await demoTime.state(realDb);
       res.set('X-NM-Demo', st.on ? '1' : '0');
       if (!st.on) return next();
-      if (/^\/family\//.test(req.path)) throw downtime(); // parents' family login: Downtime (links already sent keep working)
+      if (/^\/(family|teacher-join)\//.test(req.path)) throw downtime(); // parents' family login: Downtime (links already sent keep working)
       if (req.user && req.user.access_role === 'teacher' && req.path !== '/logout') throw downtime(); // teachers: Downtime, session kept
       if (LOCKED(req)) throw new HttpError(423, 'Locked during Demo time. Users and Roles & access can be changed after the Admin stops the demo.', { code: 'DEMO_LOCKED' });
       if (REAL_PATHS.test(req.path) || !req.user) return next();
@@ -114,9 +116,12 @@ function createApp(realDb) {
   require('./routes/after-course').publicRoutes(app, ctx);
   require('./routes/at-risk').publicRoutes(app, ctx);
   require('./routes/family').publicRoutes(app, ctx);
+  require('./routes/teacher-join').publicRoutes(app, ctx);
   app.use('/api', requireAuth);
   require('./routes/users')(app, ctx);
   require('./routes/teachers')(app, ctx);
+  require('./routes/teacher-join')(app, ctx);
+  require('./routes/teacher-requests')(app, ctx);
   require('./routes/candidates')(app, ctx);
   require('./routes/admissions')(app, ctx);
   require('./routes/payments')(app, ctx);
@@ -155,6 +160,7 @@ function createApp(realDb) {
   app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html', maxAge: '1h' }));
   app.get('/f/:token', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'feedback.html')));
   app.get(/^\/family\/?$/, (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'family.html')));
+  app.get(/^\/teacher-join\/?$/, (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'teacher-join.html')));
   app.get(/^\/sso\/?$/, (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'sso.html')));
   app.get('/s/:token', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'student.html')));
   app.get('/m/:token', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'monitor.html')));

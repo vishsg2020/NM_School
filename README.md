@@ -507,6 +507,35 @@ times, so imported Call Later leads show as due now.
 - Everything the team used to send as separate links (student page, rating, Pay now, course feedback, leave choice) is in the login, so **Links for this family** on the student profile gives out only the family login and the Monitor page.
 - **Parent accounts** (migration 0032): one `families` record per parent number for every family with a student (signed in or not), with name, relationship, email, place, time zone, address and event-news choice, kept up to date from the admission and the family's own registration. **Parents** (Students menu, Manager and Admin) lists them with their children and family-login status, with search and **Download CSV**. NM Office and Books can read it later.
 
+## Teacher registration, My hours and suggestions
+
+- **Add teacher** (Teachers) is a short form: name, WhatsApp number, Freelance or Regular, email if known. The teacher starts
+  in **Pipeline**. **Make the registration link and code now** shows the code and a ready WhatsApp message (Open WhatsApp,
+  Copy). The code works for 7 days and until the teacher finishes; a new code (Send again / New code) stops the old one;
+  wrong tries are limited (as the family login). The full form is still there (Use the full form) and in Edit.
+- The teacher opens **/teacher-join**, types their WhatsApp number and the code, and fills in five steps, each saved on Next
+  (they can stop and come back with the same code): **About you** (photo and a few lines parents see, name, date of birth,
+  city, time zone, postal address, qualifications, experience), **What you teach** (levels, class types, ages, languages,
+  classes a day), **Your hours** (tap morning 6–12, afternoon 12–5 or evening 5–10 for each day, or add exact times such
+  as 7–8 AM and 2–3 PM; **Regular teachers need at least 6 hours on each working day**, morning and evening can be split),
+  **For our website** (optional: display name, name in Malayalam, website bio, specialities, a line in Malayalam,
+  favourite book or poem, a website photo, *Show me on the website*), **Documents & login** (optional ID proof, photo or
+  PDF; email and password; terms; an optional suggestion). Everything is optional except name, login and terms.
+- On finishing, the login is made and the teacher waits in **Pipeline** (the Manager is told in the bell); the login works
+  after **Start teaching**. A teacher who is already teaching and gets a link can sign in straight away.
+- **Teachers list → Login & registration**: Not registered / Link sent / Filling it in / Code expired / Registered ✓.
+  **Edit** shows what the teacher filled in, **View ID proof** (Manager and Admin only) and **Approve for the website**.
+- **Website teachers panel**: `GET /api/public/teachers` lists teaching teachers who said yes and whom the Manager approved
+  (display name, Malayalam name, bio, specialities, line in Malayalam, favourite work, levels, languages, photo URL; never
+  contact details). nallamalayalam.in may read it from the browser (CORS for that site only).
+- **My hours** (teachers' menu): their weekly times with what is booked. **Ask to remove** shows only for a time with no
+  classes booked from today on; **+ Ask to add a time** asks for a new one; Regular teachers can't drop a day under 6 hours.
+  The Manager approves or declines in **Hour changes to approve** at the top of Teachers (a red count on the menu); a
+  removal is checked again for classes booked since. The teacher is told.
+- **Suggestions** (teachers' menu): write a suggestion, pick a topic, optionally without their name; see the status and
+  the Manager's reply. **Teacher suggestions** (Manage, Manager and Admin; red count for New): New / Seen / Planned / Done /
+  Not now, with a reply. Migration 0035.
+
 ## One class page for every class
 
 - Tapping a class anywhere (the teacher's or Manager's Today and dashboard, the Calendar, Class Activity, Past classes to update) opens **#/class/ID**: the same page as "Update today's class", for that class on any day. A past class still Scheduled shows *Class on … · not updated yet* with the update form, ← Back and **Next class to update →**; a future class only offers Change date / time; a saved class shows *Edit this class* in the page (the old side panel is no longer used). `GET /api/students/:id/class-day?class=ID`.

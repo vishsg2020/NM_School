@@ -14,7 +14,8 @@ async function windowsOf(db, id) {
 async function loadTeacher(db, id) {
   const t = await db.get('SELECT * FROM teachers WHERE id = ?', [id]);
   if (!t) return null;
-  t.has_photo = !!t.photo_mime; delete t.photo; delete t.photo_mime;
+  t.has_photo = !!t.photo_mime; t.has_web_photo = !!t.web_photo_mime; t.has_id_proof = !!t.id_proof_mime;
+  for (const k of ['photo', 'photo_mime', 'web_photo', 'web_photo_mime', 'id_proof', 'id_proof_mime']) delete t[k];
   Object.assign(t, await windowsOf(db, id));
   t.login = (await db.get('SELECT id, email, active FROM users WHERE teacher_id = ?', [id])) || null;
   return t;
@@ -106,6 +107,9 @@ module.exports = (app, { db , access }) => {
         (SELECT COUNT(DISTINCT c.scheduled_at) FROM classes c WHERE c.teacher_id = t.id
             AND substr(c.scheduled_at,1,7) = @month AND c.status NOT IN ('Cancelled','Rescheduled')) AS sessions_this_month,
         (SELECT email FROM users u WHERE u.teacher_id = t.id) AS login_email,
+        (SELECT tc.created_at FROM teacher_codes tc WHERE tc.teacher_id = t.id ORDER BY tc.id DESC LIMIT 1) AS reg_sent_at,
+        (SELECT tc.expires_at FROM teacher_codes tc WHERE tc.teacher_id = t.id ORDER BY tc.id DESC LIMIT 1) AS reg_expires_at,
+        (SELECT tc.opened_at FROM teacher_codes tc WHERE tc.teacher_id = t.id ORDER BY tc.id DESC LIMIT 1) AS reg_opened_at,
         (SELECT sc.day FROM setup_checks sc WHERE sc.teacher_id = t.id ORDER BY sc.id DESC LIMIT 1) AS setup_day,
         (SELECT sc.result FROM setup_checks sc WHERE sc.teacher_id = t.id ORDER BY sc.id DESC LIMIT 1) AS setup_result,
         (SELECT sc.reason FROM setup_checks sc WHERE sc.teacher_id = t.id ORDER BY sc.id DESC LIMIT 1) AS setup_reason,
@@ -120,7 +124,8 @@ module.exports = (app, { db , access }) => {
     const slots = await db.all('SELECT teacher_id, weekday, start_time, end_time, format FROM teacher_slots ORDER BY weekday, start_time');
     const strip = ({ teacher_id, ...w }) => w;
     for (const r of rows) {
-      r.has_photo = !!r.photo_mime; delete r.photo; delete r.photo_mime;
+      r.has_photo = !!r.photo_mime; r.has_web_photo = !!r.web_photo_mime; r.has_id_proof = !!r.id_proof_mime;
+      for (const k of ['photo', 'photo_mime', 'web_photo', 'web_photo_mime', 'id_proof', 'id_proof_mime']) delete r[k];
       r.hours = hours.filter(h => h.teacher_id === r.id).map(strip);
       r.slots = slots.filter(x => x.teacher_id === r.id).map(strip);
       r.late_starts = Number(r.late_starts || 0); r.late_avg_min = r.late_avg_min == null ? null : Number(r.late_avg_min);

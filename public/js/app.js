@@ -10,6 +10,7 @@ import { renderParents } from './pages/parents.js';
 import * as teachers from './pages/teachers.js';
 import * as reports from './pages/reports.js';
 import * as awardsPage from './pages/awards.js';
+import { renderMyHours, renderSuggestions, renderTeacherSuggestions } from './pages/teacher-self.js';
 import * as users from './pages/users.js';
 import * as settings from './pages/settings.js';
 import * as pay from './pages/pay.js';
@@ -31,7 +32,8 @@ const app = document.getElementById('app');
 
 // Each menu item belongs to an access area (Settings → Roles & access); admin: true = Admin only.
 const NAV = [
-  { group: null, items: [{ path: 'dashboard', label: 'Dashboard', area: 'dashboard' }, { path: 'today', label: 'Today', area: 'dashboard', badge: 'today_total' }, { path: 'share', label: 'Share with a family', area: 'share' }] },
+  { group: null, items: [{ path: 'dashboard', label: 'Dashboard', area: 'dashboard' }, { path: 'today', label: 'Today', area: 'dashboard', badge: 'today_total' }, { path: 'share', label: 'Share with a family', area: 'share' },
+    { path: 'my-hours', label: 'My hours', teacher: true }, { path: 'suggestions', label: 'Suggestions', teacher: true }] },
   { group: 'Onboarding', items: [
     { path: 'pretests', label: 'Student Onboarding', area: 'pretests', badge: 'onboarding_attention' },
     { path: 'calls', label: 'Calls', area: 'calls' },
@@ -50,7 +52,8 @@ const NAV = [
     { path: 'leave', label: 'Leave & holidays', area: 'leave' },
   ] },
   { group: 'Manage', items: [
-    { path: 'teachers', label: 'Teachers', area: 'teachers' },
+    { path: 'teachers', label: 'Teachers', area: 'teachers', badge: 'hour_requests' },
+    { path: 'teacher-suggestions', label: 'Teacher suggestions', area: 'teachers', manager: true, badge: 'teacher_suggestions' },
     // Teacher pay is hidden from the menu (Dec 2026): pay will move to NM Office. The page still opens at #/pay.
     { path: 'reports', label: 'Reports', area: 'reports' },
     { path: 'awards', label: 'Awards', area: 'teachers', manager: true },
@@ -59,9 +62,10 @@ const NAV = [
 ];
 // Area of each page, for view-only mode (pages a role may only view hide their change buttons).
 const PAGE_AREA = { dashboard: 'dashboard', today: 'dashboard', pretests: 'pretests', candidate: 'pretests', calls: 'calls', lead: 'calls', slots: 'slots', share: 'share', leave: 'leave', admissions: 'admissions',
-  payments: 'payments', parents: 'students', students: 'students', student: 'students', calendar: 'classes', classes: 'classes', class: 'classes', 'past-classes': 'classes', teachers: 'teachers', pay: 'teachers', reports: 'reports', awards: 'teachers', usage: 'reports', journey: 'dashboard', 'setup-check': 'classes' };
+  payments: 'payments', parents: 'students', students: 'students', student: 'students', calendar: 'classes', classes: 'classes', class: 'classes', 'past-classes': 'classes', teachers: 'teachers', pay: 'teachers', reports: 'reports', awards: 'teachers', 'teacher-suggestions': 'teachers', usage: 'reports', journey: 'dashboard', 'setup-check': 'classes' };
 const READ_ONLY_PAGES = new Set(['dashboard', 'reports']); // nothing to change there anyway
-const showItem = i => (i.admin ? isAdmin() : i.manager ? can('manager') && canView(i.area) : canView(i.area));
+const isTeacher = () => !!(state.me && state.me.access_role === 'teacher');
+const showItem = i => (i.teacher ? isTeacher() : i.admin ? isAdmin() : i.manager ? can('manager') && canView(i.area) : canView(i.area));
 
 const ROUTES = {
   dashboard: dashboard.render,
@@ -79,6 +83,9 @@ const ROUTES = {
   teachers: teachers.render,
   reports: reports.render,
   awards: awardsPage.render,
+  'my-hours': renderMyHours,
+  suggestions: renderSuggestions,
+  'teacher-suggestions': renderTeacherSuggestions,
   users: (page) => { location.replace('#/settings?tab=users'); },
   settings: settings.render,
   pay: pay.render,
@@ -196,6 +203,14 @@ export async function refreshBadges() {
     get('/api/today?count=1').then(r => document.querySelectorAll('[data-badge="today_total"]').forEach(b => {
       b.textContent = r.count; b.classList.toggle('hidden', !r.count); b.setAttribute('aria-label', `${r.count} things to do today`);
     })).catch(() => {});
+  }
+  if (can('manager') && canView('teachers')) {
+    get('/api/teacher-attention').then(r => {
+      for (const [key, words] of [['teacher_suggestions', 'new suggestions'], ['hour_requests', 'hour changes to approve']]) {
+        const n = r[key === 'teacher_suggestions' ? 'suggestions' : 'hour_requests'] || 0;
+        document.querySelectorAll(`[data-badge="${key}"]`).forEach(b => { b.textContent = n; b.classList.toggle('hidden', !n); b.setAttribute('aria-label', `${n} ${words}`); });
+      }
+    }).catch(() => {});
   }
   if (!canView('admissions') || !canView('dashboard')) return;
   try {

@@ -1,4 +1,4 @@
-import { api, get, esc, html, raw, pill, table, drawer, onSubmit, options, toast, fmtTime, WEEKDAYS, confirmBox, ApiError, canEdit } from '../core.js';
+import { api, get, esc, html, raw, pill, table, drawer, closeDrawer, onSubmit, options, toast, fmtTime, fmtDate, WEEKDAYS, confirmBox, ApiError, canEdit, can, copyText } from '../core.js';
 import { shrinkImage, guessType, toBase64 } from '../files.js';
 
 // The teacher's last setup check (camera, microphone, sound, internet, light): once a day, before the first Start class.
@@ -28,6 +28,94 @@ const summarize = list => {
   }).join('<br>');
 };
 
+// Login & registration: the login if there is one, and where the registration link stands.
+function regCell(t) {
+  const reg = t.registered_at ? `${pill('Registered ✓', 'green').__raw}<span class="sub">${esc(fmtDate(t.registered_at.slice(0, 10)))}</span>` : '';
+  if (t.login_email) return `${esc(t.login_email)}${reg ? `<div>${reg}</div>` : ''}${t.registered_at ? '' : `<button class="btn small" type="button" data-link="${t.id}">Send registration link</button>`}`;
+  if (reg) return reg;
+  if (!t.reg_sent_at) return `${pill('Not registered').__raw}<button class="btn small" type="button" data-link="${t.id}">Send link</button>`;
+  if (t.reg_expires_at < new Date().toISOString()) return `${pill('Code expired', 'red').__raw}<span class="sub">Sent ${esc(fmtDate(t.reg_sent_at.slice(0, 10)))}</span><button class="btn small" type="button" data-link="${t.id}">New code</button>`;
+  return `${pill(t.reg_opened_at ? 'Filling it in' : 'Link sent', 'amber').__raw}<span class="sub">Sent ${esc(fmtDate(t.reg_sent_at.slice(0, 10)))} · ${t.reg_opened_at ? 'opened' : 'not opened yet'}</span><button class="btn small" type="button" data-link="${t.id}">Send again</button>`;
+}
+
+/** The registration link and code, ready for WhatsApp. */
+async function sendLink(t, after, intro = '') {
+  const r = await api('POST', `/api/teachers/${t.id}/registration-link`, {});
+  const wa = `https://wa.me/${String(r.phone || '').replace(/\D/g, '')}?text=${encodeURIComponent(r.message)}`;
+  drawer({
+    title: `Registration link · ${t.name}`,
+    body: `${intro}<p class="small muted">The code works for ${r.expires_days} days, until ${esc(t.name.split(' ')[0])} finishes. A new code stops the old one.</p>
+      <div class="small muted">Registration code</div><div class="tj-codebig">${esc(r.pretty)}</div>
+      <div class="small muted">WhatsApp message to ${esc(r.phone)}</div><div class="tj-wa">${esc(r.message)}</div>`,
+    foot: `<button class="btn" type="button" id="tl-copy">Copy message</button><a class="btn primary" href="${esc(wa)}" target="_blank" rel="noopener">Open WhatsApp</a>`,
+    onMount: d => { d.querySelector('#tl-copy').addEventListener('click', () => copyText(r.message, 'Message copied — paste it in WhatsApp')); },
+  });
+  if (after) window.addEventListener('nm:drawer-close', after, { once: true });
+}
+
+/** Add teacher: just the basics; the teacher fills in the rest from the registration link. */
+function quickForm(after) {
+  drawer({
+    title: 'Add teacher',
+    body: `<form id="tq-form" novalidate>
+      <p class="small muted">Just the basics. The teacher fills in the rest (photo, about, levels, hours, website info, ID proof and login) from the registration link, then waits in Pipeline for you to review.</p>
+      <div class="grid2"><div class="field"><label for="tq-name">Name *</label><input id="tq-name" name="name" maxlength="100" required></div>
+        <div class="field"><label for="tq-type">Employment</label><select id="tq-type" name="employment_type">${options(['Freelance', 'Regular'], 'Freelance')}</select></div>
+        <div class="field"><label for="tq-phone">WhatsApp number *</label><input id="tq-phone" name="phone" type="tel" maxlength="30" placeholder="+91 98470 12345" required></div>
+        <div class="field"><label for="tq-email">Email (optional)</label><input id="tq-email" name="email" type="email" maxlength="200" placeholder="They can add it themselves"></div></div>
+      <label class="check"><input type="checkbox" name="send_link" checked> Make the registration link and code now</label>
+      <p class="small muted">Regular teachers must give at least 6 hours on each working day. Need to fill everything in yourself? <button class="linklike" type="button" id="tq-full">Use the full form</button></p>
+    </form>`,
+    foot: '<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="tq-form">Add teacher</button>',
+    onMount: d => {
+      const f = d.querySelector('#tq-form');
+      d.querySelector('#tq-full').addEventListener('click', () => { closeDrawer(); teacherForm(null, after, 'pipeline'); });
+      onSubmit(f, async v => {
+        const r = await api('POST', '/api/teachers/quick', { ...v, send_link: f.send_link.checked });
+        closeDrawer(); toast(`${r.name} added to Pipeline`);
+        if (f.send_link.checked) await sendLink({ id: r.id, name: r.name }, after, `<p><b>${esc(r.name)} is added ✓</b> Send the link and code:</p>`);
+        else after();
+      });
+    },
+  });
+}
+
+/** Hour changes teachers asked for (Manager). */
+async function hourRequests(el, reload) {
+  if (!el || !can('manager')) return;
+  let list; try { list = await get('/api/hour-requests'); } catch { return; }
+  if (!list.length) { el.innerHTML = ''; return; }
+  const DAYN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  el.innerHTML = `<section class="panel"><h2>Hour changes to approve (${list.length})</h2><div class="hr-list">${list.map(r => `<div class="hr-row">
+      <div><b>${esc(r.teacher_name)}</b> · ${r.kind === 'add' ? 'add' : 'remove'} <b>${DAYN[r.weekday]} ${esc(fmtTime(r.start_time))}–${esc(fmtTime(r.end_time))}</b>
+        <span class="sub">${r.kind === 'remove' ? (r.booked ? `<span class="warn-text">${r.booked} class(es) booked since they asked</span>` : 'No classes booked') : esc(r.employment_type)}${r.reason ? ` · “${esc(r.reason)}”` : ''}</span></div>
+      <div class="row"><button class="btn small primary" type="button" data-hr="${r.id}" data-ok="1">Approve</button><button class="btn small" type="button" data-hr="${r.id}" data-ok="0">Decline</button></div></div>`).join('')}</div>
+    <p class="small muted">Approving changes the teacher's working hours at once; they are told in the bell.</p></section>`;
+  el.addEventListener('click', async e => {
+    const b = e.target.closest('[data-hr]'); if (!b) return;
+    b.disabled = true;
+    try { await api('POST', `/api/hour-requests/${b.dataset.hr}/decide`, { approve: b.dataset.ok === '1' }); toast(b.dataset.ok === '1' ? 'Approved' : 'Declined'); reload(); }
+    catch (err) { toast(err.message, 'error'); b.disabled = false; }
+  });
+}
+
+/** What the teacher filled in at registration (in the edit drawer). */
+function registrationBlock(t) {
+  if (!t.registered_at && !t.has_id_proof && !t.display_name && !t.web_bio) return '';
+  const row = (k, v) => (v ? `<div><span class="small muted">${k}</span><div>${esc(String(v).split(',').join(', '))}</div></div>` : '');
+  return `<fieldset class="reg-block"><legend>From registration${t.registered_at ? ` · ${esc(fmtDate(t.registered_at.slice(0, 10)))}` : ''}</legend>
+    <div class="grid2">${row('Date of birth', t.dob)}${row('City, country', t.location)}${row('Time zone', t.time_zone)}${row('Qualifications', t.qualifications)}${row('Experience', t.experience)}
+    ${row('Ages', t.ages)}${row('Explains in', t.languages)}${row('Classes a day', t.classes_per_day)}${row('Postal address', t.address)}</div>
+    ${can('manager') ? `<p>${t.has_id_proof ? `<a class="btn small" href="/api/teachers/${t.id}/id-proof" target="_blank" rel="noopener">View ID proof</a>` : '<span class="muted small">No ID proof uploaded</span>'}</p>` : ''}
+    <h4>For the website</h4>
+    <div class="grid2">${row('Display name', t.display_name)}${row('Name in Malayalam', t.name_ml)}${row('Specialities', t.specialities)}${row('Favourite book or poem', t.favourite_work)}</div>
+    ${row('Website bio', t.web_bio)}${row('A line in Malayalam', t.motto_ml)}
+    ${t.has_web_photo ? `<p><img class="reg-webphoto" src="/api/teachers/${t.id}/web-photo" alt="Website photo"></p>` : ''}
+    <p class="small">${t.show_on_website ? 'The teacher said yes to showing on the website.' : 'The teacher has not asked to show on the website.'}</p>
+    ${can('manager') ? `<label class="check"><input type="checkbox" id="t-web-ok" ${t.website_approved ? 'checked' : ''} ${t.show_on_website ? '' : 'disabled'}> Approve for the website (shows once they are teaching)</label>` : ''}
+    <div class="field"></div></fieldset>`;
+}
+
 const CHECKED = ['Not checked yet', 'Interview done', 'Demo class done'];
 const checkedPill = c => `<span class="pill ${c === 'Demo class done' ? 'green' : c === 'Interview done' ? 'amber' : ''}">${esc(c || 'Not checked yet')}</span>`;
 
@@ -41,25 +129,26 @@ export async function render(page, { query = {} } = {}) {
     <div class="actions"><button class="btn primary" type="button" id="add-t">Add teacher</button></div></div>
     <div class="tabs" role="tablist">${[['teaching', 'Teaching'], ['pipeline', 'Pipeline'], ['inactive', 'Inactive']].map(([k, l]) =>
       `<a role="tab" class="tab ${k === tab ? 'on' : ''}" aria-selected="${k === tab}" href="#/teachers${k === 'teaching' ? '' : '?tab=' + k}">${l} (${groups[k].length})</a>`).join('')}</div>
-    ${tab === 'pipeline' ? '<p class="notice info">Freelance teachers who are checked and ready but have no students yet. They don\'t show in Free class times or the class planner, and can\'t sign in, until you press <b>Start teaching</b>.</p>'
+    ${tab === 'pipeline' ? '<p class="notice info">New teachers (they wait here after registering from the link) and freelance teachers who are ready but have no students yet. They don\'t show in Free class times or the class planner, and can\'t sign in, until you check their details and press <b>Start teaching</b>.</p>'
     : `<div class="notice info">Capacity is counted as teaching sessions per month (a 3:1 group with three students is one session). This definition still needs product confirmation, so going over capacity shows a warning and does not block scheduling.</div>`}
-    <div id="t-list"></div>`;
+    <div id="t-hours"></div><div id="t-list"></div>`;
   if (tab === 'pipeline') {
     page.querySelector('#t-list').innerHTML = table([
       { label: 'Teacher', cell: t => `<strong>${esc(t.name)}</strong><span class="sub">${t.phone ? esc(t.phone) + ' · ' : ''}${esc(t.employment_type)}</span>` },
       { label: 'Formats & levels', cell: t => [t.supports_1to1 && '1:1', t.supports_3to1 && '3:1 / 10:1'].filter(Boolean).join(', ') + `<span class="sub">${esc(t.levels ? t.levels.split(',').join(', ') : 'All levels')}</span>` },
       { label: 'Can teach', cell: t => (t.can_teach ? esc(t.can_teach) : t.hours.length ? summarize(t.hours) : '<span class="muted">Not set</span>') },
+      { label: 'Registration', cell: regCell },
       { label: 'Checked', cell: t => checkedPill(t.checked) },
       { label: 'Notes', cell: t => esc(t.notes || '') },
       { label: 'Actions', cls: 'cell-actions', cell: t => `<button class="btn small" type="button" data-edit="${t.id}">Edit</button> <button class="btn small primary" type="button" data-start="${t.id}">Start teaching</button>` },
-    ], rows, { empty: 'Nobody in the pipeline', emptyHint: ' Add teacher → Pipeline, for freelance teachers you can call on when needed.' });
+    ], rows, { empty: 'Nobody in the pipeline', emptyHint: ' Add teacher: they register from the link and wait here for you to review.' });
   } else page.querySelector('#t-list').innerHTML = table([
     { label: 'Teacher', cell: t => `<strong>${esc(t.name)}</strong><span class="sub">${esc(t.employment_type)}${t.phone ? ' · ' + esc(t.phone) : ''}</span>` },
     { label: 'Formats', cell: t => [t.supports_1to1 && '1:1', t.supports_3to1 && '3:1 / 10:1'].filter(Boolean).join(', ') + `<span class="sub">${esc(t.levels ? t.levels.split(',').join(', ') : 'All levels')}</span>` },
     { label: 'Working hours', cell: t => summarize(t.hours) },
     { label: 'Availability slots', cell: t => summarize(t.slots) },
     { label: 'This month', cell: t => `${t.sessions_this_month} sessions${t.monthly_capacity != null ? ` of ${t.monthly_capacity}` : ''}<span class="sub">${t.active_enrollments} active students</span>` },
-    { label: 'Login', cell: t => (t.login_email ? esc(t.login_email) : '<span class="muted">No login</span>') },
+    { label: 'Login & registration', cell: regCell },
     { label: 'Setup check', cell: setupCell },
     ...(rows.some(t => t.late_starts !== undefined) ? [{ label: 'Late starts', cell: t => (t.late_starts
       ? `${pill(`${t.late_starts} this month`, t.late_starts >= 3 ? 'red' : 'amber').__raw}<span class="sub">about ${t.late_avg_min} min late on average</span>` : '<span class="muted">None this month</span>') }] : []),
@@ -67,15 +156,18 @@ export async function render(page, { query = {} } = {}) {
     { label: 'Actions', cls: 'cell-actions', cell: t => `<button class="btn small" type="button" data-edit="${t.id}">Edit</button>${t.active && canEdit('leave') ? ` <a class="btn small" href="#/leave?add=${t.id}">Add leave</a>` : ''}` },
   ], rows, { empty: 'No teachers yet', emptyHint: ' Add teachers before assigning pre-tests or classes.' });
   const reload = () => { window.dispatchEvent(new Event('nm:changed')); render(page, { query }); };
-  page.querySelector('#add-t').addEventListener('click', () => teacherForm(null, reload, tab === 'pipeline' ? 'pipeline' : 'teaching'));
+  page.querySelector('#add-t').addEventListener('click', () => quickForm(reload));
+  hourRequests(page.querySelector('#t-hours'), reload);
   page.querySelector('#t-list').addEventListener('click', async e => {
     const st = e.target.closest('[data-start]');
     if (st) {
       const t = rows.find(x => String(x.id) === st.dataset.start);
-      const ok = await confirmBox({ title: `Start teaching: ${t.name}?`, message: `${esc(t.name)} moves to Teaching and shows in Free class times, the class planner and teacher lists. Create a login on the Users page if they need to sign in.`, confirmLabel: 'Start teaching' });
+      const ok = await confirmBox({ title: `Start teaching: ${t.name}?`, message: `${esc(t.name)} moves to Teaching and shows in Free class times, the class planner and teacher lists.${t.login_email ? ` Their login (${esc(t.login_email)}) starts working.` : ' Send the registration link, or create a login on the Users page, if they need to sign in.'}`, confirmLabel: 'Start teaching' });
       if (!ok) return;
       await api('POST', `/api/teachers/${t.id}/start`, {}); toast(`${t.name} is now teaching`); reload(); return;
     }
+    const lk = e.target.closest('[data-link]');
+    if (lk) { const t = rows.find(x => String(x.id) === lk.dataset.link); try { await sendLink(t, reload); } catch (err) { toast(err.message, 'error'); } return; }
     const b = e.target.closest('[data-edit]');
     if (b) teacherForm(rows.find(t => String(t.id) === b.dataset.edit), reload);
   });
@@ -93,6 +185,7 @@ function teacherForm(t, after, stage = 'teaching') {
   drawer({
     title: editing ? `Edit ${t.name}` : 'Add teacher',
     body: html`<form id="t-form" novalidate>
+      ${raw(editing ? registrationBlock(t) : '')}
       ${raw(editing ? '' : `<fieldset><legend>Stage</legend><div class="chips" role="radiogroup" aria-label="Stage">
         <label class="chip"><input type="radio" name="stage" value="teaching" ${pipe ? '' : 'checked'}><span>Teaching now</span></label>
         <label class="chip"><input type="radio" name="stage" value="pipeline" ${pipe ? 'checked' : ''}><span>Pipeline (ready, not started)</span></label></div><div class="field"></div></fieldset>`)}
@@ -133,11 +226,15 @@ function teacherForm(t, after, stage = 'teaching') {
       </fieldset>
       <div class="field"><label for="t-notes">Notes</label><textarea id="t-notes" name="notes">${t?.notes}</textarea></div>
       ${raw(editing && !pipe ? `<fieldset><legend>Status</legend><label class="check"><input type="checkbox" name="active" ${t.active ? 'checked' : ''}> Active (can be assigned work and sign in)</label><div class="field"></div></fieldset>` : '')}
-      ${raw(editing && !t.login_email ? '<p class="small muted">To let this teacher sign in, create a login on the Users page.</p>' : '')}
+      ${raw(editing && !t.login_email ? '<p class="small muted">To let this teacher sign in, send the registration link (Teachers list), or create a login on the Users page.</p>' : '')}
     </form>`,
     foot: `<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="t-form">${editing ? 'Save teacher' : 'Add teacher'}</button>`,
     onMount: (d, close) => {
       const form = d.querySelector('#t-form');
+      d.querySelector('#t-web-ok')?.addEventListener('change', async ev => {
+        try { await api('PUT', `/api/teachers/${t.id}/website`, { website_approved: ev.target.checked }); toast(ev.target.checked ? 'Approved for the website' : 'Taken off the website'); t.website_approved = ev.target.checked ? 1 : 0; }
+        catch (err) { toast(err.message, 'error'); ev.target.checked = !ev.target.checked; }
+      });
       form.addEventListener('click', e => {
         const add = e.target.closest('[data-add]');
         if (add) d.querySelector('#' + add.dataset.add).insertAdjacentHTML('beforeend', windowRow({}, add.dataset.add === 'slots'));

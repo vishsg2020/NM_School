@@ -118,6 +118,12 @@
   to = "/family.html"
   status = 200
 
+# Teacher registration (the link and code the Manager sends from Teachers → Add teacher).
+[[redirects]]
+  from = "/teacher-join"
+  to = "/teacher-join.html"
+  status = 200
+
 # Single-page app: every other path loads the app shell.
 [[redirects]]
   from = "/*"

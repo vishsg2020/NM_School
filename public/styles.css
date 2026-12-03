@@ -1241,7 +1241,7 @@ body.fam-has-bar{padding-bottom:calc(104px + env(safe-area-inset-bottom,0px))}
 .fam-oc .btn{justify-self:start;margin-top:8px}
 .fam-oc.hero .btn{background:#fff;color:#2E6A1C;border-color:#fff}
 .fam-oc .btn.on{background:#EAF5E3;color:#2E6A1C;border-color:#2E6A1C}
-.fam-code{font:700 20px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;background:#FBF0D9;color:#7A5210;border:1.5px dashed #C58A12;border-radius:10px;
+.fam-gift-code{font:700 20px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;background:#FBF0D9;color:#7A5210;border:1.5px dashed #C58A12;border-radius:10px;
   padding:8px 12px;justify-self:start;margin-top:6px;user-select:all}
 .fam-me-row .fam-me-tag{margin-left:auto;background:#FBE9E6;color:#B03A2E;border-radius:99px;padding:2px 8px;font-size:12px;font-weight:700}
 .fam-back{background:none;border:0;padding:0;color:var(--green);font:inherit;font-weight:600;cursor:pointer;margin:4px 0 2px}
@@ -1292,3 +1292,44 @@ body.fam-has-bar{padding-bottom:calc(104px + env(safe-area-inset-bottom,0px))}
 .tg-card{display:grid;grid-template-columns:1fr auto;gap:4px 16px;text-decoration:none;color:inherit}.tg-card .tg-bar{grid-column:1/-1;margin:22px 0 20px}
 .si-slab{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end;padding:8px 0;border-bottom:1px solid var(--line)}.si-slab>span{min-width:70px;padding-bottom:10px}
 .si-slab .field{margin:0;width:140px}
+/* Teachers: registration link, hour changes, what the teacher filled in */
+.tj-codebig{font:700 26px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.14em;background:#FBF0D9;color:#7A5210;border:1.5px dashed #C58A12;border-radius:10px;padding:10px 14px;display:inline-block;margin:4px 0 14px;user-select:all}
+.tj-wa{background:#E7F7DE;border:1px solid #CDE8BE;border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px}
+.linklike{background:none;border:0;padding:0;color:var(--green);text-decoration:underline;font:inherit;cursor:pointer}
+.hr-list{display:grid;gap:10px}.hr-row{display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:10px}
+.hr-row>div:first-child{min-width:0;flex:1 1 320px}.warn-text{color:#B03A2E;font-weight:600}
+.reg-block{background:#F7FBF4}.reg-block h4{margin:12px 0 4px}.reg-webphoto{max-width:220px;border-radius:10px}
+td .btn.small{margin-top:4px}
+/* My hours and suggestions (teachers), Teacher suggestions (Manager) */
+.mh-days{display:grid;gap:14px}.mh-dayhead{margin-bottom:4px}
+.mh-row{display:flex;flex-wrap:wrap;gap:6px 12px;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.mh-row>span{min-width:0}
+.sg-list{display:grid;gap:14px}.sg-item{border-bottom:1px solid var(--line);padding-bottom:12px;display:grid;gap:4px}
+.sg-reply{background:#F1F6EE;border-radius:8px;padding:6px 10px;font-size:14px}
+.sg-act{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px}.sg-act input{flex:1 1 220px;min-width:0}.sg-act select{width:auto}
+/* Teacher registration (/teacher-join) */
+.tj-steps{display:flex;gap:6px;margin:0 0 12px}.tj-steps span{flex:1;height:5px;border-radius:9px;background:#E3E8E5}.tj-steps span.on{background:#3F8A26}
+.tj-h{margin-top:2px}
+.tj-wide{width:100%}
+.tj-nav{display:flex;gap:10px;margin-top:14px}.tj-nav .btn.primary{flex:1}
+.tj-parents{border:1px dashed #C9D9C0;border-radius:14px;padding:12px;margin-bottom:12px;background:#F7FBF4}
+.tj-ident{display:flex;gap:14px;align-items:center;margin-bottom:10px}
+.tj-av{flex:none;width:84px;height:84px;border-radius:50%;background:#EAF5E3;border:2px dashed #9CC98A;display:grid;place-items:center;text-align:center;color:#2E6A1C;font-size:13px;cursor:pointer;overflow:hidden}
+.tj-av img{width:100%;height:100%;object-fit:cover}
+.tj-av-wide{width:120px;height:84px;border-radius:12px}
+.tj-chips{display:flex;flex-wrap:wrap;gap:8px}
+.tj-chip{position:relative;cursor:pointer}.tj-chip input{position:absolute;opacity:0;width:1px;height:1px}
+.tj-chip span{display:inline-block;border:1.5px solid var(--line);border-radius:999px;padding:8px 12px;font-size:14px;background:var(--surface);min-height:40px;line-height:22px}
+.tj-chip input:checked+span{border-color:var(--green);background:#EAF5E3;color:var(--green);font-weight:600}
+.tj-chip input:focus-visible+span{outline:2px solid var(--green);outline-offset:2px}
+.tj-grid{display:grid;grid-template-columns:42px repeat(3,1fr) 52px;gap:5px;align-items:center;font-size:13px}
+.tj-grid>b.small{font-weight:600;line-height:1.2;color:var(--muted)}
+.tj-cell{height:36px;border-radius:8px;border:0;background:#EEF2EF;color:#fff;font-weight:700;cursor:pointer}
+.tj-cell.on{background:#5FA83D}
+.tj-more{height:36px;border-radius:8px;border:1.5px solid var(--line);background:var(--surface);font-size:12px;font-weight:600;color:var(--green);cursor:pointer}
+.tj-exact{grid-column:1/-1;border:1px solid var(--line);border-radius:12px;padding:10px;background:#FAFCFA;display:grid;gap:8px}
+.tj-chip-x{border:1.5px solid var(--green);background:#EAF5E3;color:var(--green);border-radius:999px;padding:6px 10px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.tj-addrow{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}.tj-addrow select{min-width:110px;width:auto}
+.tj-sum{margin-top:12px;border-radius:10px;padding:10px 12px;background:#F1F6EE}.tj-sum.warn{background:#FFF6E0}.tj-short{color:#B03A2E;font-weight:600}
+.tj-doc{margin:6px 0 8px;font-weight:600}
+.tj-done{font-size:44px;text-align:center}.tj-center{text-align:center}

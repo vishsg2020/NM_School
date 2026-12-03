@@ -271,7 +271,7 @@ function offersCards(o) {
     <button class="btn ${x.interested ? 'on' : 'primary'}" type="button" data-int="${x.id}" aria-pressed="${x.interested}">${x.interested ? "✓ You're interested" : "I'm interested"}</button>
     ${x.link_url ? `<a class="small" href="${esc(x.link_url)}" target="_blank" rel="noopener">${esc(x.link_label || 'More')} ↗</a>` : ''}</section>`);
   for (const g of o.gifts) parts.push(`<section class="fam-oc"><span class="fam-k">Your gift · ${esc(g.child)}</span><h3>${esc(g.offer)}</h3>
-    <div class="fam-code">${esc(g.code)}</div><div class="small muted">${g.valid_until ? `Use by ${esc(day(g.valid_until))} ${esc(g.valid_until.slice(0, 4))} at ` : 'Use it at '}<a href="${esc(g.shop_url)}" target="_blank" rel="noopener">${esc(g.shop_url.replace(/^https?:\/\//, ''))}</a></div></section>`);
+    <div class="fam-gift-code">${esc(g.code)}</div><div class="small muted">${g.valid_until ? `Use by ${esc(day(g.valid_until))} ${esc(g.valid_until.slice(0, 4))} at ` : 'Use it at '}<a href="${esc(g.shop_url)}" target="_blank" rel="noopener">${esc(g.shop_url.replace(/^https?:\/\//, ''))}</a></div></section>`);
   for (const x of o.offers.filter(v => v.kind !== 'event')) parts.push(`<section class="fam-oc"><span class="fam-k">${x.kind === 'offer' ? 'Offer' : 'News'}</span><h3>${esc(x.title)}</h3>
     ${x.body ? `<div class="small muted">${esc(x.body)}</div>` : ''}${x.link_url ? `<a class="btn primary" href="${esc(x.link_url)}" target="_blank" rel="noopener">${esc(x.link_label || 'See more')} ↗</a>` : ''}</section>`);
   if (o.shop_url) parts.push(`<section class="fam-oc"><span class="fam-k">Books</span><h3>Nalla Malayalam books</h3><div class="small muted">The books our classes use, delivered in India and abroad.</div>
