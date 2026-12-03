@@ -50,15 +50,44 @@ async function renderGeneral(page, { query }) {
     ${raw(query.google === 'connected' ? '<div class="notice info" role="status">Google account connected. New confirmed pre-tests will get a Meet link.</div>' : '')}
     ${raw(query.google === 'error' ? `<div class="notice error" role="alert">Could not connect Google: ${esc(query.msg || 'unknown error')}</div>` : '')}
 
-    <section class="panel"><h2>Google Meet</h2>
+    <section class="panel" id="meet-panel"><h2>Google Meet</h2>
       <div class="status-line">${raw(status.__raw)}
-        ${raw(g.connected ? `<span>Meetings are created in <strong>${esc(g.account_email || 'the connected account')}</strong> · connected ${esc(fmtStamp(g.connected_at))}</span>` : '<span class="muted">Pre-tests are saved without a Meet link until an account is connected.</span>')}</div>
+        ${raw(g.connected ? `<span>Meetings are made in <strong>${esc(g.account_email || 'the connected account')}</strong> · connected ${esc(fmtStamp(g.connected_at))}</span>` : '<span class="muted">Pre-tests and courses are saved without a Meet link until an account is connected.</span>')}</div>
       ${raw(g.last_error ? `<div class="notice error">${esc(g.last_error)}</div>` : '')}
-      <p class="small muted">When a pre-test time is confirmed, the app creates a 30-minute event with a Google Meet link in this account's Google Calendar. No email invitations are sent; staff copy the link or the invite message and share it on WhatsApp or email.</p>
+      <p class="small muted">The app makes the pre-test and course meetings in this account's Google Calendar, each with a Google Meet link. No email invitations are sent; staff share the link on WhatsApp or email.</p>
+      <form id="open-form" novalidate><label class="check"><input type="checkbox" name="on" ${g.open_links ? 'checked' : ''} ${g.connected ? '' : 'disabled'}> <b>Open meeting links:</b> anyone with the link joins straight away (no “Ask to join”, nobody has to let them in)</label></form>
+      <p class="small muted">Needed because the meetings belong to the academy's Google account, which is usually not in the class to let people in. Google may not allow this for every kind of account; if it refuses, the reason shows here.</p>
+      ${raw(g.connected && !g.can_open_links ? '<div class="notice warn small">To use open links, the app needs one more permission: enable the Google Meet REST API (step 3 in the setup below), then click <b>Reconnect Google account</b>.</div>' : '')}
+      ${raw(g.open_error ? `<div class="notice error small">Last time a link could not be opened: ${esc(g.open_error)}</div>` : '')}
       <div class="row">
-        ${raw(g.client_id && g.has_client_secret ? `<button class="btn primary" type="button" id="connect">${g.connected ? 'Reconnect Google account' : 'Connect Google account'}</button>` : '')}
+        ${raw(g.client_id && g.has_client_secret ? `<button class="btn ${g.connected && !g.can_open_links ? 'primary' : ''}" type="button" id="connect">${g.connected ? 'Reconnect Google account' : 'Connect Google account'}</button>` : '')}
+        ${raw(g.connected && g.can_open_links ? `<button class="btn" type="button" id="open-all" ${g.open_candidates ? '' : 'disabled'}>Make all existing class links open (${g.open_candidates})</button>` : '')}
         ${raw(g.connected ? '<button class="btn danger" type="button" id="disconnect">Disconnect</button>' : '')}
       </div>
+      <details class="g-setup" ${g.client_id && g.has_client_secret ? '' : 'open'}><summary><b>Set up (once)</b> <span class="small muted">· ${g.client_id && g.has_client_secret ? 'done ✓' : 'not done yet'} · Google Cloud project, Calendar and Meet APIs, client ID</span></summary>
+    
+      <p class="small muted">Do this once, signed in to Google as <strong>${account}</strong>. It is free.</p>
+      <ol class="steps">
+        <li>Open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud Console → New project</a>. Name it, e.g. <code>Nalla Malayalam app</code>, and create it.</li>
+        <li>Open <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener">Google Calendar API</a> for that project and click <b>Enable</b>.</li>
+        <li>Open <a href="https://console.cloud.google.com/apis/library/meet.googleapis.com" target="_blank" rel="noopener">Google Meet REST API</a> and click <b>Enable</b> (needed for open meeting links).</li>
+        <li>Open <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a> → <b>Get started</b>. App name <code>Nalla Malayalam</code>, support email <code>${account}</code>, audience <b>External</b>, contact email <code>${account}</code>. Agree and create.</li>
+        <li>In <b>Data access</b> → <b>Add or remove scopes</b>, add <code>.../auth/calendar.events</code>, <code>.../auth/meetings.space.settings</code>, <code>openid</code> and <code>email</code>. Save.</li>
+        <li>In <b>Audience</b>, click <b>Publish app</b> so the status is <b>In production</b>. (In “Testing” the connection stops working after 7 days.) Google does not need to review it for this use.</li>
+        <li>In <b>Clients</b> → <b>Create client</b>: type <b>Web application</b>. Under <b>Authorized redirect URIs</b> add this address exactly:
+          <div class="row"><span class="codeline" id="redir">${g.redirect_uri}</span><button class="btn small" type="button" id="copy-redir">Copy</button></div>
+          <span class="small muted">Add the same path for every address the app is opened from (stage and production) so each can connect.</span></li>
+        <li>Click <b>Create</b>, then copy the <b>Client ID</b> and <b>Client secret</b> into the form below and save.</li>
+        <li>Click <b>Connect Google account</b> above and sign in as <strong>${account}</strong>. Google will say the app is unverified: click <b>Advanced</b> → <b>Go to Nalla Malayalam</b>, then allow calendar and Meet settings access.</li>
+      </ol>
+      <form id="g-form" novalidate>
+        <div class="grid2">
+          <div class="field"><label for="g-id">Client ID *</label><input id="g-id" name="client_id" value="${g.client_id}" placeholder="…apps.googleusercontent.com" autocomplete="off"></div>
+          <div class="field"><label for="g-secret">Client secret ${raw(g.has_client_secret ? '' : '*')}</label><input id="g-secret" name="client_secret" type="password" autocomplete="off" placeholder="${g.has_client_secret ? 'Saved. Leave blank to keep it' : ''}"></div>
+        </div>
+        <button class="btn" type="submit">Save Google client</button>
+      </form>
+      </details>
     </section>
 
     <section class="panel"><h2>Email notifications</h2>
@@ -174,29 +203,6 @@ async function renderGeneral(page, { query }) {
         <div class="field"><label for="terms-t">Terms</label><textarea id="terms-t" name="terms" rows="7" maxlength="3000">${terms.terms}</textarea></div>
         <div class="row"><button class="btn" type="submit">Save terms</button><button class="btn" type="button" id="terms-default">Use the default text</button></div>
       </form>
-    </section>
-
-    <section class="panel"><h2>One-time setup in Google Cloud</h2>
-      <p class="small muted">Do this once, signed in to Google as <strong>${account}</strong>. It is free.</p>
-      <ol class="steps">
-        <li>Open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud Console → New project</a>. Name it, e.g. <code>Nalla Malayalam app</code>, and create it.</li>
-        <li>Open <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener">Google Calendar API</a> for that project and click <b>Enable</b>.</li>
-        <li>Open <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a> → <b>Get started</b>. App name <code>Nalla Malayalam</code>, support email <code>${account}</code>, audience <b>External</b>, contact email <code>${account}</code>. Agree and create.</li>
-        <li>In <b>Data access</b> → <b>Add or remove scopes</b>, add <code>.../auth/calendar.events</code>, <code>openid</code> and <code>email</code>. Save.</li>
-        <li>In <b>Audience</b>, click <b>Publish app</b> so the status is <b>In production</b>. (In “Testing” the connection stops working after 7 days.) Google does not need to review it for this use.</li>
-        <li>In <b>Clients</b> → <b>Create client</b>: type <b>Web application</b>. Under <b>Authorized redirect URIs</b> add this address exactly:
-          <div class="row"><span class="codeline" id="redir">${g.redirect_uri}</span><button class="btn small" type="button" id="copy-redir">Copy</button></div>
-          <span class="small muted">Add the same path for every address the app is opened from (stage and production) so each can connect.</span></li>
-        <li>Click <b>Create</b>, then copy the <b>Client ID</b> and <b>Client secret</b> into the form below and save.</li>
-        <li>Click <b>Connect Google account</b> above and sign in as <strong>${account}</strong>. Google will say the app is unverified: click <b>Advanced</b> → <b>Go to Nalla Malayalam</b>, then allow calendar access.</li>
-      </ol>
-      <form id="g-form" novalidate>
-        <div class="grid2">
-          <div class="field"><label for="g-id">Client ID *</label><input id="g-id" name="client_id" value="${g.client_id}" placeholder="…apps.googleusercontent.com" autocomplete="off"></div>
-          <div class="field"><label for="g-secret">Client secret ${raw(g.has_client_secret ? '' : '*')}</label><input id="g-secret" name="client_secret" type="password" autocomplete="off" placeholder="${g.has_client_secret ? 'Saved. Leave blank to keep it' : ''}"></div>
-        </div>
-        <button class="btn" type="submit">Save Google client</button>
-      </form>
     </section>`;
 
   const reload = () => { location.hash = '#/settings'; render(page, { query: {} }); };
@@ -205,6 +211,18 @@ async function renderGeneral(page, { query }) {
     ev.target.disabled = true;
     try { const r = await api('POST', '/api/settings/google/connect'); location.href = r.url; }
     catch (e) { ev.target.disabled = false; toast(e.message, 'error'); }
+  });
+  page.querySelector('#open-form input')?.addEventListener('change', async ev => {
+    const on = ev.target.checked;
+    try { await api('PUT', '/api/settings/google/open-links', { on }); toast(on ? 'New meeting links will be open' : 'New meeting links will ask to join'); reload(); }
+    catch (e) { ev.target.checked = !on; toast(e.message, 'error'); }
+  });
+  page.querySelector('#open-all')?.addEventListener('click', async ev => {
+    ev.target.disabled = true; ev.target.textContent = 'Opening links…';
+    try {
+      const r = await api('POST', '/api/settings/google/open-existing', {});
+      toast(r.failed ? `${r.done} of ${r.total} links opened. Google said: ${r.error}` : `${r.done} links are open now`, r.failed ? 'error' : undefined); reload();
+    } catch (e) { toast(e.message, 'error'); reload(); }
   });
   page.querySelector('#disconnect')?.addEventListener('click', async () => {
     const ok = await confirmBox({ title: 'Disconnect Google?', message: 'New pre-tests will not get Meet links until an account is connected again. Existing links keep working.', confirmLabel: 'Disconnect', danger: true });

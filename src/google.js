@@ -12,7 +12,10 @@ const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
 const USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo';
 const CAL = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
-const SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/calendar.events'];
+// meetings.space.settings: make the class links open (anyone with the link joins without "Ask to join").
+const MEET_SCOPE = 'https://www.googleapis.com/auth/meetings.space.settings';
+const SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/calendar.events', MEET_SCOPE];
+const MEET_API = 'https://meet.googleapis.com/v2/spaces';
 const TZ = process.env.APP_TZ || 'Asia/Kolkata';
 const SUGGESTED_ACCOUNT = process.env.GOOGLE_ACCOUNT_HINT || 'nmlflow@gmail.com';
 
@@ -22,7 +25,7 @@ function setFetch(f) { fetchImpl = f; tokenCache = null; }
 
 // ---------- settings ----------
 const KEYS = ['google_client_id', 'google_client_secret', 'google_refresh_token', 'google_account_email',
-  'google_connected_at', 'google_last_error', 'google_oauth_state'];
+  'google_connected_at', 'google_last_error', 'google_oauth_state', 'google_scopes', 'meet_open_links', 'meet_open_error'];
 
 async function readSettings(db) {
   const rows = await db.all(`SELECT key, value FROM app_settings WHERE key IN (${KEYS.map(() => '?').join(',')})`, KEYS);
@@ -69,7 +72,7 @@ async function exchangeCode(s, code, redirectUri) {
   const tok = await postForm(TOKEN_URL, { code, client_id: s.google_client_id, client_secret: s.google_client_secret, redirect_uri: redirectUri, grant_type: 'authorization_code' });
   if (!tok.refresh_token) throw new Error('Google did not return a refresh token. Remove the app\'s access in the Google account (myaccount.google.com → Security → Third-party access) and connect again.');
   const who = await fetchImpl(USERINFO_URL, { headers: { Authorization: `Bearer ${tok.access_token}` } }).then(r => r.json()).catch(() => ({}));
-  return { refresh_token: tok.refresh_token, email: who.email || null };
+  return { refresh_token: tok.refresh_token, email: who.email || null, scopes: tok.scope || '' };
 }
 
 let tokenCache = null; // { token, exp }
@@ -129,8 +132,30 @@ async function createMeeting(db, s, c, minutes) {
     ev = await calendar(db, s, 'GET', `${CAL}/${encodeURIComponent(ev.id)}`);
   }
   if (!meetLinkOf(ev)) throw new Error('Google created the event but no Meet link yet. Try "Create meeting link" again in a minute.');
+  await maybeOpen(db, s, meetLinkOf(ev));
   return { meet_link: meetLinkOf(ev), meet_event_id: ev.id };
 }
+// ---------- Open meeting links (Google Meet REST API) ----------
+/** The connection allows changing Meet settings (connected or reconnected after this was added). */
+const canOpenLinks = s => String(s.google_scopes || '').includes(MEET_SCOPE);
+const openLinksOn = s => s.meet_open_links === '1';
+const meetingCode = link => { const m = /meet\.google\.com\/([a-z]{3}-[a-z]{4}-[a-z]{3})/i.exec(String(link || '')); return m ? m[1].toLowerCase() : null; };
+/** Anyone with the link joins straight away (no "Ask to join"). Throws Google's message when it can't. */
+async function openMeetLink(db, s, link) {
+  const code = meetingCode(link);
+  if (!code) throw new Error('Not a Google Meet link');
+  return calendar(db, s, 'PATCH', `${MEET_API}/${code}?updateMask=config.accessType`, { config: { accessType: 'OPEN' } });
+}
+/** After a new meeting: open it when the setting is on. Never fails the booking; the last problem shows in Settings. */
+async function maybeOpen(db, s, link) {
+  if (!openLinksOn(s) || !link) return;
+  try {
+    if (!canOpenLinks(s)) throw new Error('Reconnect the Google account in Settings so the app may open meeting links.');
+    await openMeetLink(db, s, link);
+    if (s.meet_open_error) await saveSettings(db, { meet_open_error: null });
+  } catch (e) { await saveSettings(db, { meet_open_error: e.message }).catch(() => {}); }
+}
+
 // ---------- Course (regular classes) meeting: one weekly recurring event, one Meet link for the whole course ----------
 const RDAY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 function courseEventBody(e, minutes) {
@@ -154,6 +179,7 @@ async function createCourseMeeting(db, s, e, minutes) {
     ev = await calendar(db, s, 'GET', `${CAL}/${encodeURIComponent(ev.id)}`);
   }
   if (!meetLinkOf(ev)) throw new Error('Google created the event but no Meet link yet. Try again in a minute.');
+  await maybeOpen(db, s, meetLinkOf(ev));
   return { meet_link: meetLinkOf(ev), meet_event_id: ev.id };
 }
 
@@ -168,6 +194,6 @@ const moveMeeting = (db, s, c, minutes) => calendar(db, s, 'PATCH', `${CAL}/${en
 const deleteMeeting = (db, s, eventId) => calendar(db, s, 'DELETE', `${CAL}/${encodeURIComponent(eventId)}?sendUpdates=none`);
 
 module.exports = {
-  SCOPES, SUGGESTED_ACCOUNT, setFetch, readSettings, saveSettings, isConnected, authUrl, exchangeCode, revoke,
+  SCOPES, MEET_SCOPE, SUGGESTED_ACCOUNT, canOpenLinks, openLinksOn, meetingCode, openMeetLink, setFetch, readSettings, saveSettings, isConnected, authUrl, exchangeCode, revoke,
   createMeeting, moveMeeting, deleteMeeting, createCourseMeeting, extendCourseMeeting,
 };

@@ -22,7 +22,41 @@ module.exports = (app, { db , access }) => {
       redirect_uri: redirectUriFor(req),
       suggested_account: google.SUGGESTED_ACCOUNT,
       scopes: google.SCOPES,
+      open_links: google.openLinksOn(s),
+      can_open_links: google.canOpenLinks(s),
+      open_error: s.meet_open_error || null,
+      open_candidates: (await openable()).length,
     });
+  });
+
+  // Links that are still in use: running or upcoming courses, and pre-tests from today on.
+  async function openable() {
+    const day = require('../util').today();
+    const e = await db.all(`SELECT id, meet_link FROM enrollments WHERE meet_link IS NOT NULL AND status IN ('Active', 'Upcoming', 'Paused')`);
+    const c = await db.all(`SELECT id, meet_link FROM candidates WHERE meet_link IS NOT NULL AND status <> 'Cancelled' AND substr(pretest_at,1,10) >= ?`, [day]);
+    return [...new Set([...e, ...c].map(x => x.meet_link).filter(l => google.meetingCode(l)))];
+  }
+
+  // Open meeting links: anyone with the link joins straight away (the academy's account is usually not in the class).
+  app.put('/api/settings/google/open-links', admin, async (req, res) => {
+    const on = !!(req.body && req.body.on);
+    const s = await google.readSettings(db);
+    if (on && !google.canOpenLinks(s)) throw bad('Reconnect the Google account first, so the app may change Meet settings.', { code: 'RECONNECT' });
+    await google.saveSettings(db, { meet_open_links: on ? '1' : '0', meet_open_error: null }, req.user.id);
+    await audit(db, req.user, 'setting', 0, 'meet_open_links', { on: google.openLinksOn(s) }, { on });
+    res.json({ ok: true, on });
+  });
+  // Make every link still in use open (a one-off after switching the setting on).
+  app.post('/api/settings/google/open-existing', admin, async (req, res) => {
+    const s = await google.readSettings(db);
+    if (!google.isConnected(s)) throw bad('Connect the Google account first');
+    if (!google.canOpenLinks(s)) throw bad('Reconnect the Google account first, so the app may change Meet settings.', { code: 'RECONNECT' });
+    const links = await openable(); let done = 0; const failed = [];
+    for (const l of links) {
+      try { await google.openMeetLink(db, s, l); done++; } catch (e) { failed.push(e.message); }
+    }
+    await audit(db, req.user, 'setting', 0, 'meet_links_opened', null, { done, failed: failed.length });
+    res.json({ total: links.length, done, failed: failed.length, error: failed[0] || null });
   });
 
   // Step 1: save the OAuth client created in Google Cloud.
@@ -63,8 +97,8 @@ module.exports = (app, { db , access }) => {
     await google.saveSettings(db, { google_oauth_state: null });
     if (req.query.error) return back('error', req.query.error === 'access_denied' ? 'Access was not granted in Google.' : `Google said: ${req.query.error}`);
     try {
-      const { refresh_token, email } = await google.exchangeCode(s, String(req.query.code || ''), pending.redirectUri);
-      await google.saveSettings(db, { google_refresh_token: refresh_token, google_account_email: email, google_connected_at: new Date().toISOString(), google_last_error: null }, req.user.id);
+      const { refresh_token, email, scopes } = await google.exchangeCode(s, String(req.query.code || ''), pending.redirectUri);
+      await google.saveSettings(db, { google_refresh_token: refresh_token, google_account_email: email, google_scopes: scopes, google_connected_at: new Date().toISOString(), google_last_error: null }, req.user.id);
       await audit(db, req.user, 'setting', 0, 'google_connected', null, { account: email });
       back('connected');
     } catch (e) {
@@ -75,7 +109,7 @@ module.exports = (app, { db , access }) => {
   app.delete('/api/settings/google/connection', admin, async (req, res) => {
     const s = await google.readSettings(db);
     await google.revoke(s);
-    await google.saveSettings(db, { google_refresh_token: null, google_account_email: null, google_connected_at: null, google_last_error: null }, req.user.id);
+    await google.saveSettings(db, { google_refresh_token: null, google_account_email: null, google_scopes: null, google_connected_at: null, google_last_error: null }, req.user.id);
     await audit(db, req.user, 'setting', 0, 'google_disconnected', { account: s.google_account_email }, null);
     res.json({ ok: true });
   });
