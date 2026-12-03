@@ -14,12 +14,14 @@ exports.handler = async () => {
     const sent = await sendDueAlerts(db, { onAlert: emailHooks(db).onboardingAlert });
     const office = await require('../../src/nm-office').maybeSync(db).catch(e => ({ ok: false, message: e.message }));
     const defaults = await require('../../src/leave').applyDefaults(db);
+    // Teacher handovers not finished the day before the new teacher's first class: remind both sides and the Manager.
+    const handovers = await require('../../src/handover').remindDue(db, new Date(Date.now() + 330 * 60000).toISOString().slice(0, 16)).catch(() => 0);
     // Receipts for fees paid since the last run, and today's automatic email fee reminders (from 9 AM IST).
     const receipts = await require('../../src/billing').issueReceipts(db).catch(() => 0);
     const reminders = await require('../../src/reminders').sendScheduledEmails(db, { base: process.env.URL || '' }).catch(() => 0);
     // Pushes queued above (onboarding urgent, group demo, leave choices from NM Office) go out now.
     const pushed = await require('../../src/push').flush(db).catch(() => 0);
-    return { statusCode: 200, body: JSON.stringify({ sent, defaults, office, receipts, reminders, pushed }) };
+    return { statusCode: 200, body: JSON.stringify({ sent, defaults, handovers, office, receipts, reminders, pushed }) };
   } catch (e) {
     console.error('onboarding-alerts failed:', e.message);
     return { statusCode: 500, body: JSON.stringify({ error: e.message }) };

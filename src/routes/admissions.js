@@ -128,6 +128,9 @@ module.exports = (app, { db, access }) => {
         }
         if (st.onboarding === 'direct') await tx.run(`UPDATE candidates SET arranged_at = COALESCE(arranged_at, now_iso()), arranged_by = COALESCE(arranged_by, ?) WHERE id = ?`, [req.user.id, st.cand_id]);
         await audit(tx, req.user, 'enrollment', r.id, 'admitted', null, { ...e, ...identity, ...opts, advance: adv, final: fin });
+        // The demo teacher hands over to the course teacher when they are not the same person.
+        const demoT = await tx.get('SELECT pretest_teacher_id FROM candidates WHERE id = ?', [st.cand_id]);
+        if (demoT) await require('../handover').open(tx, { enrollmentId: r.id, from: demoT.pretest_teacher_id, to: e.teacher_id, kind: 'demo', user: req.user });
         return r.id;
       });
     } catch (err) {
@@ -262,6 +265,7 @@ module.exports = (app, { db, access }) => {
       if (!r.rowCount) throw bad('Total classes cannot be less than the classes already completed');
       e.end_date = await refreshEndDate(tx, before.id);
       await audit(tx, req.user, 'enrollment', before.id, 'updated', before, e, str(b.reason, { max: 500 }));
+      if (e.teacher_id !== before.teacher_id) await require('../handover').open(tx, { enrollmentId: before.id, from: before.teacher_id, to: e.teacher_id, kind: 'change', user: req.user });
     });
     res.json(await enrollmentById(before.id));
   });
@@ -372,6 +376,7 @@ module.exports = (app, { db, access }) => {
         await audit(tx, req.user, 'enrollment', r.id, 'renewed', null, { ...e, ...ropts, renewal_of: prev.id, advance: adv, final: fin });
         await audit(tx, req.user, 'enrollment', prev.id, 'renewal_added', null, { renewal_id: r.id, course: e.course });
         await require('../awards').renewalAward(tx, r.id, prev.teacher_id, req.user); // when switched on in Settings → Targets & awards
+        await require('../handover').open(tx, { enrollmentId: r.id, from: prev.teacher_id, to: e.teacher_id, kind: 'renewal', user: req.user });
         return r.id;
       });
     } catch (err) {

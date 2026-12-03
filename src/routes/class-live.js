@@ -63,6 +63,10 @@ module.exports = (app, { db, access }) => {
     if (cl.status !== 'Scheduled') throw bad('This class is already recorded');
     if (now < start - START_BEFORE * 60e3) throw bad(`Start class opens ${START_BEFORE} minutes before the class`);
     if (now >= end) throw bad('This class time is over. Use Update class to record it.');
+    // A teacher change waits for the handover: both teachers confirm (or the Manager unlocks Start class).
+    const lock = await require('../handover').lockFor(db, cl.enrollment_id, cl.teacher_id);
+    if (lock) throw conflict(lock.status === 'note' ? `Start class is locked: ${lock.from_name} hasn't handed over this student yet. The Manager can unlock it.`
+      : `Start class is locked: read ${lock.from_name}'s handover and tap Received first.`, { code: 'HANDOVER_PENDING', handover_id: lock.id, status: lock.status });
     if (req.user.teacher_id) {
       const done = await checkToday(db, req.user.teacher_id);
       const skip = str(req.body && req.body.skip_reason, { name: 'Reason', max: 200 });

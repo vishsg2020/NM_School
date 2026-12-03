@@ -153,6 +153,7 @@ function createApp(realDb) {
   require('./routes/family')(app, ctx);
   require('./routes/offers')(app, ctx);
   require('./routes/awards')(app, ctx);
+  require('./routes/handovers')(app, ctx);
   require('./routes/targets')(app, ctx);
   require('./routes/demo-time')(app, ctx);
 

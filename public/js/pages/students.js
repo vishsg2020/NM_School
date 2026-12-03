@@ -232,6 +232,15 @@ export async function renderProfile(page, { id, query = {} }) {
     wireWhatsappBox(wrap, s, reload);
     if (isMgr) familyFeedback(wrap.querySelector('#ff-box'), s);
   }
+  // Teacher handover (Manager): an open one sits at the top until both teachers confirm; then it folds further down.
+  if (isMgr && firstPanel) {
+    const hm = await import('../handover.js');
+    const lists = await Promise.all(s.enrollments.slice(0, 3).map(e => get(`/api/enrollments/${e.id}/handovers`).catch(() => [])));
+    const all = lists.flat(); const open = all.filter(h => ['note', 'receipt'].includes(h.status)); const done = all.filter(h => !open.includes(h));
+    if (open.length) wrap.insertAdjacentHTML('afterbegin', open.map(hm.managerPanel).join(''));
+    if (done.length) (wrap.querySelector('#wa-box') || wrap.querySelector('#ff-box') || firstPanel).insertAdjacentHTML('afterend', done.slice(0, 2).map(hm.managerPanel).join(''));
+    if (all.length) hm.wireManager(wrap, all, reload);
+  }
   // Manager: course finished → the course-complete message (KVS coupon, community, events) and what the family said.
   if (isMgr) for (const e of s.enrollments.filter(courseDone)) afterCourseBox(wrap.querySelector(`[data-ac="${e.id}"]`), e, s, reload);
   // Manager: show the parent's course feedback on finished enrollments.

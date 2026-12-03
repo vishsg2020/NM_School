@@ -169,7 +169,7 @@ test('AS-01: follow-up time, test paper files, and notifications to Manager + Sa
   const cand = r.data;
   await M.patch(`/api/candidates/${cand.id}`, { pretest_teacher_id: teacherA });
   const unread = async who => (await who.get('/api/notifications/count')).data.unread;
-  const mBefore = await unread(M); const sBefore = await unread(S);
+  const mBefore = await unread(M); const sBefore = await unread(S); const tBefore = await unread(T1);
 
   // Follow-up needs a date
   r = await T1.put(`/api/candidates/${cand.id}/result`, { recommended_course: 'Reader', assessment: 'Knows letters', admission_status: 'Follow-up' });
@@ -180,7 +180,7 @@ test('AS-01: follow-up time, test paper files, and notifications to Manager + Sa
 
   // Manager and this candidate's Sales rep are notified; the teacher is not
   assert.equal(await unread(M), mBefore + 1); assert.equal(await unread(S), sBefore + 1);
-  assert.equal(await unread(T1), 0);
+  assert.equal(await unread(T1), tBefore); // (a teacher may have a handover note waiting from an earlier admission)
   const note = (await S.get('/api/notifications')).data.items[0];
   assert.match(note.title, /Pre-test result: Ira Menon/); assert.match(note.body, /Follow-up · follow up 15 Oct 2026, 6:30 PM via WhatsApp/);
   assert.equal(note.link, `#/candidate/${cand.id}`);

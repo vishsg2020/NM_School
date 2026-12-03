@@ -26,3 +26,4 @@ require('./acceptance/21-awards');
 require('./acceptance/22-targets');
 require('./acceptance/23-teacher-join');
 require('./acceptance/24-autobook-delete');
+require('./acceptance/25-handover');

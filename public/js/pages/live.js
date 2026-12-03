@@ -19,6 +19,7 @@ export async function startClass(classId, { onDone, skipReason } = {}) {
   } catch (e) {
     if (w) w.close();
     if (e.data && e.data.code === 'SETUP_NEEDED') return askSetup(classId, onDone);
+    if (e.data && e.data.code === 'HANDOVER_PENDING') return (await import('../handover.js')).handoverNeeded(e.data.handover_id, onDone);
     toast(e.message, 'error');
   }
 }

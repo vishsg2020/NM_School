@@ -1405,3 +1405,18 @@ td .btn.small{margin-top:4px}
 .ff-more { margin-top: 6px; }
 .wa-row input { flex: 1 1 240px; min-width: 0; }
 .bk-warn { margin: 4px 0 0; padding-left: 18px; }
+
+/* Teacher handover */
+.ho-card { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.ho-card:first-of-type { border-top: 0; }
+.ho-card .ho-txt { flex: 1; min-width: 0; }
+.ho-lock { font-size: 20px; flex: none; }
+.ho-card.locked .ho-txt b { color: #7A4A06; }
+.ho-note { background: #F6F8F7; border-radius: 10px; padding: 10px 12px; display: grid; gap: 10px; margin-bottom: 8px; }
+.ho-part b { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.ho-steps { display: grid; gap: 6px; margin: 6px 0 10px; font-size: 14px; }
+.ho-steps .d { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 12px; font-weight: 700; margin-right: 8px; color: #fff; }
+.ho-steps .d.g { background: #3F8A26; } .ho-steps .d.a { background: #D99A1E; } .ho-steps .d.n { background: #B8C2BC; }
+.ho-open { border-color: #EED7A8; box-shadow: inset 4px 0 0 #D99A1E; }
+.ho-done summary { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+@media (max-width: 600px) { .ho-card { flex-wrap: wrap; } }

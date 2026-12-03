@@ -63,6 +63,7 @@ export async function render(page, { query }) {
   page.innerHTML = html`<div class="page-head"><div><h1>Today</h1>
       <div class="sub">What needs doing, worked out from the records. ${isToday ? '' : 'You are looking at another day.'}</div></div></div>
     <div id="push-card"></div><div id="my-awards"></div>
+    ${raw(state.me && state.me.teacher_id ? '<section class="panel ho-mine" id="ho-mine" hidden></section>' : '')}
     ${raw(isToday && state.me && state.me.teacher_id ? '<div id="live" hidden></div>' : '')}
     <div class="daybar" role="group" aria-label="Day">
       <button class="btn" type="button" id="d-prev" aria-label="Previous day">‹</button>
@@ -83,6 +84,7 @@ export async function render(page, { query }) {
   mountMyAwards(page.querySelector('#my-awards'));
   mountPushCard(page.querySelector('#push-card'), { call: api, base: '/api/push', settings: '#/account',
     text: state.me && state.me.teacher_id ? 'Get a reminder 10 minutes before each class, and if a class still needs updating.' : 'Get urgent items on your phone, even when the app is closed.' });
+  if (page.querySelector('#ho-mine')) import('../handover.js').then(m => m.mountMine(page.querySelector('#ho-mine')));
   const live = page.querySelector('#live'); if (live) mountLive(live, { onChange: () => window.dispatchEvent(new Event('nm:changed')) });
   page.querySelector('#d-prev').addEventListener('click', () => goDay(addDays(day, -1)));
   page.querySelector('#d-next').addEventListener('click', () => goDay(addDays(day, 1)));
