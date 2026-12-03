@@ -296,8 +296,10 @@ module.exports.publicRoutes = (app, { db }) => {
       }
       fb.leave = await db.all(`SELECT lc.token, lc.label, lc.first_at FROM leave_choices lc JOIN enrollments x ON x.id = lc.enrollment_id
         WHERE x.student_id = ? AND lc.answer IS NULL AND lc.token IS NOT NULL AND lc.first_at > ? ORDER BY lc.first_at`, [k.id, `${today()}T00:00`]);
-      fb.post_test = await db.get(`SELECT e.course, p.status, p.scheduled_at, p.done_on, p.score, p.level FROM post_tests p JOIN enrollments e ON e.id = p.enrollment_id
+      fb.post_test = await db.get(`SELECT e.course, p.status, p.scheduled_at, p.done_on, p.score, p.level, p.card_shared FROM post_tests p JOIN enrollments e ON e.id = p.enrollment_id
         WHERE e.student_id = ? ORDER BY p.id DESC LIMIT 1`, [k.id]) || null;
+      // The report card: only the copy the Manager approved (never the team notes or an edit still waiting).
+      if (fb.post_test) { try { fb.report = fb.post_test.card_shared ? JSON.parse(fb.post_test.card_shared) : null; } catch { fb.report = null; } delete fb.post_test.card_shared; }
       fb.ratings = await db.all(`SELECT cl.scheduled_at AS at, f.rating FROM feedback f JOIN classes cl ON cl.id = f.class_id JOIN enrollments x ON x.id = cl.enrollment_id
         WHERE x.student_id = ? AND f.kind = 'class' AND f.submitted_at IS NOT NULL ORDER BY cl.scheduled_at DESC LIMIT 5`, [k.id]);
       // Classes tab: homework and notes from the last ten classes.

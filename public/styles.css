@@ -1420,3 +1420,25 @@ td .btn.small{margin-top:4px}
 .ho-open { border-color: #EED7A8; box-shadow: inset 4px 0 0 #D99A1E; }
 .ho-done summary { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 @media (max-width: 600px) { .ho-card { flex-wrap: wrap; } }
+
+/* Report card (post-test) */
+.rc-sec { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 14px 0 4px; }
+.rt { display: grid; gap: 6px; margin: 4px 0 12px; }
+.rt-row { display: grid; grid-template-columns: 130px 1fr; align-items: center; gap: 10px; }
+.rt-row b { font-weight: 600; font-size: 14px; } .rt-row .h { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
+.stars-in { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.stars-in label { position: relative; cursor: pointer; }
+.stars-in input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.stars-in label > span[aria-hidden] { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; border: 1.5px solid var(--line); background: #fff; color: #C9D1CC; font-size: 18px; }
+.stars-in label:has(~ label input:checked) > span[aria-hidden], .stars-in label:has(input:checked) > span[aria-hidden] { color: #E0A11B; border-color: #F0D48E; background: #FFF8E6; }
+.stars-in input:focus-visible + span { outline: 2px solid var(--brand); outline-offset: 2px; }
+.rc-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; } .rc-head h3 { margin: 0; }
+.rc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 4px 18px; margin: 8px 0; }
+.rc-grid > div { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; border-bottom: 1px solid var(--line); padding: 4px 0; }
+.rc-s { color: #E0A11B; letter-spacing: 1px; white-space: nowrap; } .rc-s i { color: #D5DBD7; font-style: normal; }
+.rc-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 6px 0; }
+.rc-box { background: #F6F8F7; border-radius: 10px; padding: 10px 12px; font-size: 14px; }
+.rc-box .q { font-size: 12px; font-weight: 700; color: #5C6A62; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 3px; }
+.rc-card .rc-top { display: flex; gap: 18px; flex-wrap: wrap; align-items: baseline; }
+.rc-big { font-size: 30px; font-weight: 700; line-height: 1; }
+@media (max-width: 600px) { .rc-two { grid-template-columns: 1fr; } .rt-row { grid-template-columns: 100px 1fr; } .stars-in label > span[aria-hidden] { width: 30px; height: 30px; } }

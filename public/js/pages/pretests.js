@@ -8,6 +8,7 @@ import { PROCESS, processPill, dueText, attentionCard, wireSteps, whatsappPanel,
 import { STATUSES, CONFIRM, candidateForm, wireMeetButtons, meetPanel, ADULT_AGE } from './candidate-form.js';
 import { MAX_FILES, MAX_FILE_BYTES, kb, guessType, shrinkImage, toBase64, filesHtml } from '../files.js';
 import { historyList } from '../history.js';
+import { starRow } from '../graduation.js';
 
 const SORTS = [['soonest', 'Date: soonest first'], ['newest', 'Newest added'], ['name', 'Name A–Z'], ['status', 'Status']];
 const COURSES = [
@@ -192,6 +193,7 @@ function nextStep(c, { isMgr, canSetup }) {
 /** A panel that folds (WhatsApp group, Google Meet, history). */
 const fold = (section, note = '') => section.replace(/^<section class="panel"([^>]*)><h2>(.*?)<\/h2>/, (_, attrs, h) => `<details class="panel fold"${attrs}><summary><h2>${h}</h2>${note ? `<span class="small muted">${esc(note)}</span>` : ''}</summary>`).replace(/<\/section>\s*$/, '</details>');
 
+const PRE_SKILLS = [['speaking', 'Speaking'], ['listening', 'Listening'], ['reading', 'Reading'], ['writing', 'Writing'], ['vocabulary', 'Vocabulary']];
 const DELETE_REASONS = ['Added twice by mistake', 'Wrong number', 'Test entry', 'Not a real enquiry'];
 function canDelete(c) {
   if (Number(c.enrollment_count)) return false;
@@ -368,6 +370,7 @@ export const fmtFollowup = r => `${fmtDate(r.followup_date)}${r.followup_time ? 
 
 async function resultForm(panel, c, after) {
   const r = c.result || {};
+  let preRatings = {}; try { preRatings = r.ratings ? (typeof r.ratings === 'string' ? JSON.parse(r.ratings) : r.ratings) : {}; } catch { preRatings = {}; }
   const saved = c.file_count ? await get(`/api/candidates/${c.id}/files`) : [];
   let pending = []; // files picked but not uploaded yet
   panel.innerHTML = html`<h2>${c.result ? 'Edit demo result' : 'Record demo result'}</h2>
@@ -385,6 +388,8 @@ async function resultForm(panel, c, after) {
         <div class="field"></div>
       </fieldset>
       <div class="field"><label for="r-assess">Assessment *</label><textarea id="r-assess" name="assessment" required maxlength="4000" placeholder="What the child could and could not do">${r.assessment}</textarea></div>
+      <details class="rt-opt" ${r.ratings ? 'open' : ''}><summary class="small"><b>Rate the starting level</b> <span class="muted">(optional · shows progress on the report card after the post-test)</span></summary>
+        <div class="rt">${raw(PRE_SKILLS.map(([k, l]) => starRow(k, l, preRatings[k] || null)).join(''))}</div></details>
       <div class="grid2">
         <div class="field"><label for="r-adm">Admission status *</label><select id="r-adm" name="admission_status" required>${raw(options(['Confirmed', 'Follow-up', 'Not Interested'], r.admission_status, 'Select'))}</select>
           <div class="hint">Confirmed creates the Student record. Admission setup is a separate Manager step.</div></div>
@@ -427,6 +432,8 @@ async function resultForm(panel, c, after) {
     ev.target.value = ''; drawPending();
   });
   panel.addEventListener('click', async ev => {
+    const clr = ev.target.closest('[data-clear]');
+    if (clr) { panel.querySelectorAll(`[name="${clr.dataset.clear}"]`).forEach(x => { x.checked = false; }); clr.remove(); return; }
     const un = ev.target.closest('[data-unpick]');
     if (un) { pending.splice(Number(un.dataset.unpick), 1); drawPending(); return; }
     const del = ev.target.closest('[data-del-file]');
@@ -442,7 +449,9 @@ async function resultForm(panel, c, after) {
     if (!v.assessment.trim()) throw Object.assign(new Error('Assessment is required'), { data: { field: 'Assessment *' } });
     if (!v.admission_status) throw new Error('Choose the admission status');
     if (v.admission_status === 'Follow-up' && !v.followup_date) throw Object.assign(new Error('Choose the follow-up date'), { data: { field: 'Follow-up date' } });
-    await api('PUT', `/api/candidates/${c.id}/result`, v);
+    const ratings = Object.fromEntries(PRE_SKILLS.map(([k]) => [k, v['r_' + k] ? Number(v['r_' + k]) : null]).filter(([, x]) => x));
+    for (const [k] of PRE_SKILLS) delete v['r_' + k];
+    await api('PUT', `/api/candidates/${c.id}/result`, { ...v, ratings });
     let failed = 0;
     for (const p of [...pending]) {
       try {

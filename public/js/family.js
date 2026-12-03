@@ -213,6 +213,20 @@ function wireRate(root, kid) {
 }
 
 // Classes tab: what was covered and the homework, class by class.
+/** The report card after the post-test (only once the Manager has approved it). */
+const SKILL_NAMES = { speaking: 'Speaking', listening: 'Listening', reading: 'Reading', writing: 'Writing', vocabulary: 'Vocabulary', effort: 'Effort', homework: 'Homework' };
+function reportCard(kid) {
+  const r = kid.feedback && kid.feedback.report; if (!r) return '';
+  const rows = Object.keys(SKILL_NAMES).filter(k => r.ratings && r.ratings[k]).map(k => `<div><span>${SKILL_NAMES[k]}</span><span class="rc-s" aria-label="${r.ratings[k]} of 5">${'★'.repeat(r.ratings[k])}<i>${'★'.repeat(5 - r.ratings[k])}</i></span></div>`).join('');
+  return `<section class="fam-item rc-card"><b>${esc(r.course)} · well done, ${esc(kid.name)}! 🎉</b>
+    <div class="rc-top">${r.score != null ? `<div><span class="rc-big">${r.score}</span><span class="small muted"> / 100</span><div class="small muted">post-test${r.done_on ? ` · ${esc(day(r.done_on))}` : ''}</div></div>` : ''}
+      <div><b>${esc(r.level || '')}</b>${r.next_step ? `<div class="small muted">Next: ${esc(r.next_step)}</div>` : ''}</div></div>
+    ${rows ? `<div class="rc-grid">${rows}</div>` : ''}
+    ${r.strengths ? `<div class="rc-box"><div class="q">Strengths</div>${esc(r.strengths)}</div>` : ''}
+    ${r.work_next ? `<div class="rc-box"><div class="q">Work on next</div>${esc(r.work_next)}</div>` : ''}
+    ${r.teacher ? `<div class="small muted">From ${esc(r.teacher)}</div>` : ''}</section>`;
+}
+
 function historyCard(kid) {
   const h = kid.history || [];
   if (!h.length) return '';
@@ -386,7 +400,7 @@ async function home(me, kidId) {
         if (sp) { spData = sp; feeCard(el.querySelector('#fam-fee'), sp, page); }
       } else el.querySelector('#fam-nc').innerHTML = '<p class="muted">The class schedule appears here once the course is set up.</p>';
     } else if (t === 'classes') {
-      el.innerHTML = `<h2 class="fam-h">Classes</h2><div id="fam-sp"></div>${historyCard(kid)}`;
+      el.innerHTML = `<h2 class="fam-h">Classes</h2>${reportCard(kid)}<div id="fam-sp"></div>${historyCard(kid)}`;
       if (page) await mountStudentPage(el.querySelector('#fam-sp'), page, { nextCard: false, parts: ['teacher', 'stats', 'calendar', 'terms'] });
       else el.querySelector('#fam-sp').innerHTML = '<p class="muted">The class schedule appears here once the course is set up.</p>';
     } else if (t === 'fees') {

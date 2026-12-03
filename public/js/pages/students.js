@@ -395,9 +395,9 @@ function endOfCourse(e) {
   if (!courseDone(e)) return '';
   return `<div class="eoc"><h3>End of course</h3>
     ${e.final_report ? `<div class="fb-box"><div class="q">Teacher's report${e.final_report_at ? ' · ' + esc(fmtStamp(e.final_report_at)) : ''}</div>${esc(e.final_report)}<div><b>Recommended next step:</b> ${esc(e.next_level)}</div></div>`
-      : '<p class="muted small">The teacher has not written the end-of-course report yet.</p>'}
+      : '<p class="muted small">The teacher writes the report with the post-test result (the report card above).</p>'}
     <div class="fb-box hidden" data-course-fb="${e.id}"></div>
-    <div class="row"><button class="btn small" type="button" data-act="report">${e.final_report ? 'Edit report' : 'Write end-of-course report'}</button></div></div>`; // course feedback is asked in the family login (Feedback tab)
+    ${e.final_report ? '<div class="row"><button class="btn small" type="button" data-act="report">Edit report</button></div>' : ''}</div>`; // course feedback is asked in the family login (Feedback tab)
 }
 
 function reportForm(e, after) {

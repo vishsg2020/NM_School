@@ -3,9 +3,29 @@
 // its teacher or the Manager marks the student Graduated; then the post-test is scheduled, or its result is added
 // (score, level reached, notes, the paper or a photo).
 const { audit } = require('../audit');
+const { notify } = require('../notify');
 const { bad, notFound, conflict, forbidden, idParam, int, str, oneOf, isValidDate, isValidDateTime, today } = require('../util');
 
 const LEVELS = ['Ready for the next level', 'Needs a few more classes', 'Course finished'];
+// The report card: 1–5 stars per skill (all optional), strengths, work on next and the recommended next step.
+const SKILLS = [['speaking', 'Speaking'], ['listening', 'Listening'], ['reading', 'Reading'], ['writing', 'Writing'], ['vocabulary', 'Vocabulary'], ['effort', 'Effort'], ['homework', 'Homework']];
+const NEXT_STEPS = ['Starter', 'Reader', 'Writer', 'Malayalam Master', 'Repeat this level', 'Course finished'];
+/** Star ratings from a request: only known skills, whole numbers 1–5. */
+function parseRatings(x) {
+  const out = {};
+  if (!x || typeof x !== 'object') return out;
+  for (const [k] of SKILLS) {
+    if (x[k] === undefined || x[k] === null || x[k] === '') continue;
+    const n = Number(x[k]);
+    if (!Number.isInteger(n) || n < 1 || n > 5) throw bad(`Rating for ${k} must be 1 to 5 stars`);
+    out[k] = n;
+  }
+  return out;
+}
+const json = s => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
+/** What the family may see of a report card (never the team notes). */
+const familyCopy = (pt, e, teacherName) => ({ course: e.course, done_on: pt.done_on, score: pt.score, level: pt.level, ratings: json(pt.ratings) || {},
+  strengths: pt.strengths || null, work_next: pt.work_next || null, next_step: pt.next_step || null, teacher: teacherName || null });
 const FILE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'application/pdf'];
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
 const MAX_FILES = 5;
@@ -41,9 +61,10 @@ module.exports = (app, { db, access }) => {
     return e;
   }
   async function state(e) {
-    const pt = await db.get(`SELECT p.*, t.name AS teacher_name FROM post_tests p LEFT JOIN teachers t ON t.id = p.teacher_id WHERE p.enrollment_id = ?`, [e.id]);
+    const pt = await db.get(`SELECT p.*, t.name AS teacher_name, au.name AS approved_by_name FROM post_tests p LEFT JOIN teachers t ON t.id = p.teacher_id
+      LEFT JOIN users au ON au.id = p.approved_by WHERE p.enrollment_id = ?`, [e.id]);
     const files = pt ? await db.all(`SELECT id, filename, mime, size_bytes, created_at FROM pretest_files WHERE post_test_id = ? ORDER BY id`, [pt.id]) : [];
-    const pre = await db.get(`SELECT pr.recommended_course, pr.assessment, t.name AS teacher_name FROM pretest_results pr JOIN teachers t ON t.id = pr.teacher_id
+    const pre = await db.get(`SELECT pr.recommended_course, pr.assessment, pr.ratings, t.name AS teacher_name FROM pretest_results pr JOIN teachers t ON t.id = pr.teacher_id
       WHERE pr.candidate_id = ?`, [e.candidate_id]);
     const left = (await db.get(`SELECT COUNT(*)::int AS n FROM classes WHERE enrollment_id = ? AND status = 'Scheduled'`, [e.id])).n;
     return {
@@ -51,8 +72,10 @@ module.exports = (app, { db, access }) => {
         total: e.total_classes, done: e.completed_classes, end_date: e.end_date, teacher_id: e.teacher_id, teacher_name: e.teacher_name,
         graduated_at: e.graduated_at, graduated_by_name: e.graduated_by_name, ready: isReady(e), scheduled_left: left },
       post_test: pt ? { id: pt.id, status: pt.status, scheduled_at: pt.scheduled_at, teacher_id: pt.teacher_id, teacher_name: pt.teacher_name,
-        done_on: pt.done_on, score: pt.score, level: pt.level, notes: pt.notes } : null,
-      files, pretest: pre || null, levels: LEVELS,
+        done_on: pt.done_on, score: pt.score, level: pt.level, notes: pt.notes,
+        ratings: json(pt.ratings) || {}, strengths: pt.strengths, work_next: pt.work_next, next_step: pt.next_step,
+        card_status: pt.card_status, approved_at: pt.approved_at, approved_by_name: pt.approved_by_name || null, shared: json(pt.card_shared) } : null,
+      files, pretest: pre ? { ...pre, ratings: json(pre.ratings) || {} } : null, levels: LEVELS, skills: SKILLS, next_steps: NEXT_STEPS,
     };
   }
 
@@ -116,19 +139,67 @@ module.exports = (app, { db, access }) => {
       v.status = 'Done';
       v.teacher_id = b.teacher_id ? int(b.teacher_id, { min: 1, name: 'Teacher' }) : (req.user.teacher_id || e.teacher_id);
       v.scheduled_at = undefined;
+      const ratings = parseRatings(b.ratings);
+      v.ratings = Object.keys(ratings).length ? JSON.stringify(ratings) : null;
+      v.strengths = str(b.strengths, { name: 'Strengths', max: 2000 });
+      v.work_next = str(b.work_next, { name: 'Work on next', max: 2000 });
+      v.next_step = b.next_step ? oneOf(b.next_step, NEXT_STEPS, { name: 'Recommended next step' }) : null;
+      v.card = !!(v.ratings || v.strengths || v.work_next || v.next_step);
     }
     await db.tx(async t => {
       const before = await t.get('SELECT * FROM post_tests WHERE enrollment_id = ? FOR UPDATE', [e.id]);
+      if (mode === 'result') {
+        // The report card goes to the Manager first. A Manager's own save is the approval.
+        const mgr = req.user.role === 'manager';
+        v.card_status = v.card ? (mgr ? 'approved' : 'waiting') : null;
+        const teacherName = (await t.get('SELECT name FROM teachers WHERE id = ?', [v.teacher_id]) || {}).name;
+        v.card_shared = v.card && mgr ? JSON.stringify(familyCopy(v, e, teacherName)) : (before ? before.card_shared : null);
+        v.approved_at = v.card && mgr ? new Date().toISOString() : (before ? before.approved_at : null);
+        v.approved_by = v.card && mgr ? req.user.id : (before ? before.approved_by : null);
+      } else Object.assign(v, { ratings: null, strengths: null, work_next: null, next_step: null, card_status: null, card_shared: before ? before.card_shared : null, approved_at: before ? before.approved_at : null, approved_by: before ? before.approved_by : null });
       if (before) {
         await t.run(`UPDATE post_tests SET teacher_id = @teacher_id, scheduled_at = COALESCE(@scheduled_at, scheduled_at), status = @status, done_on = @done_on,
-          score = @score, level = @level, notes = @notes, updated_by = @by, updated_at = now_iso() WHERE id = @id`, { ...v, scheduled_at: v.scheduled_at ?? null, by: req.user.id, id: before.id });
+          score = @score, level = @level, notes = @notes, ratings = @ratings, strengths = @strengths, work_next = @work_next, next_step = @next_step,
+          card_status = @card_status, card_shared = @card_shared, approved_at = @approved_at, approved_by = @approved_by,
+          updated_by = @by, updated_at = now_iso() WHERE id = @id`, { ...v, scheduled_at: v.scheduled_at ?? null, by: req.user.id, id: before.id });
       } else {
-        await t.run(`INSERT INTO post_tests (enrollment_id, teacher_id, scheduled_at, status, done_on, score, level, notes, updated_by)
-          VALUES (@eid, @teacher_id, @scheduled_at, @status, @done_on, @score, @level, @notes, @by)`, { ...v, scheduled_at: v.scheduled_at ?? null, eid: e.id, by: req.user.id });
+        await t.run(`INSERT INTO post_tests (enrollment_id, teacher_id, scheduled_at, status, done_on, score, level, notes, ratings, strengths, work_next, next_step,
+            card_status, card_shared, approved_at, approved_by, updated_by)
+          VALUES (@eid, @teacher_id, @scheduled_at, @status, @done_on, @score, @level, @notes, @ratings, @strengths, @work_next, @next_step,
+            @card_status, @card_shared, @approved_at, @approved_by, @by)`, { ...v, scheduled_at: v.scheduled_at ?? null, eid: e.id, by: req.user.id });
       }
-      await audit(t, req.user, 'enrollment', e.id, mode === 'schedule' ? 'post_test_scheduled' : 'post_test_result', before || null, { ...v, scheduled_at: v.scheduled_at ?? null });
+      const { card, ...logged } = v;
+      await audit(t, req.user, 'enrollment', e.id, mode === 'schedule' ? 'post_test_scheduled' : 'post_test_result', before || null, { ...logged, scheduled_at: v.scheduled_at ?? null });
+      if (card) {
+        // One form: the report card is also the end-of-course report.
+        const summary = [v.strengths && `Strengths: ${v.strengths}`, v.work_next && `Work on next: ${v.work_next}`].filter(Boolean).join('\n');
+        if (summary || v.next_step) await t.run(`UPDATE enrollments SET final_report = COALESCE(?, final_report), next_level = COALESCE(?, next_level), final_report_by = ?,
+          final_report_at = now_iso(), updated_at = now_iso() WHERE id = ?`, [summary || null, v.next_step, req.user.id, e.id]);
+        if (v.card_status === 'waiting') {
+          const mgrs = (await t.all(`SELECT id FROM users WHERE role IN ('admin', 'manager') AND active = 1`)).map(x => x.id);
+          await notify(t, mgrs, { kind: 'report_card', title: `Report card to approve: ${e.student_name}`,
+            body: `${e.course}${v.score != null ? ` · ${v.score}/100` : ''} · ${v.level}. The family sees it after you approve.`, link: `#/student/${e.student_id}` }, req.user.id);
+        }
+      }
     });
     res.json(await state(e));
+  });
+
+  // Manager: approve the report card; the family sees this copy (an edit later waits for approval again).
+  app.post('/api/enrollments/:id/report-card/approve', P, async (req, res) => {
+    if (req.user.role !== 'manager') throw forbidden('Only the Manager approves report cards');
+    const e = await load(req);
+    await db.tx(async t => {
+      const pt = await t.get(`SELECT p.*, t.name AS teacher_name FROM post_tests p LEFT JOIN teachers t ON t.id = p.teacher_id WHERE p.enrollment_id = ? FOR UPDATE OF p`, [e.id]);
+      if (!pt || pt.status !== 'Done' || !pt.card_status) throw bad('There is no report card to approve');
+      if (pt.card_status === 'approved') throw bad('Already approved');
+      await t.run(`UPDATE post_tests SET card_status = 'approved', card_shared = ?, approved_at = now_iso(), approved_by = ? WHERE id = ?`,
+        [JSON.stringify(familyCopy(pt, e, pt.teacher_name)), req.user.id, pt.id]);
+      await audit(t, req.user, 'enrollment', e.id, 'report_card_approved', { card_status: 'waiting' }, { card_status: 'approved' });
+      const tu = await require('../awards').teacherUser(t, pt.teacher_id);
+      await notify(t, [tu], { kind: 'report_card', title: `Report card approved: ${e.student_name}`, body: 'The family can see it now.', link: `#/student/${e.student_id}` }, req.user.id);
+    });
+    res.json(await state(await load(req)));
   });
 
   // The post-test paper or a photo (up to 5 files, 4 MB each).

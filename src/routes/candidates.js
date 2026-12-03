@@ -705,7 +705,18 @@ module.exports = (app, { db , access }) => {
       recommendation: str(b.recommendation, { name: 'Recommendation', max: 2000 }),
       notes: str(b.notes, { name: 'Notes', max: 4000 }),
       followup_date: null, followup_time: null, followup_channel: null, followup_note: null,
+      ratings: null,
     };
+    // Optional star ratings (the same skills as the post-test report card), to show progress later.
+    if (b.ratings && typeof b.ratings === 'object') {
+      const out = {};
+      for (const k of ['speaking', 'listening', 'reading', 'writing', 'vocabulary']) {
+        if (b.ratings[k] === undefined || b.ratings[k] === null || b.ratings[k] === '') continue;
+        const n = Number(b.ratings[k]); if (!Number.isInteger(n) || n < 1 || n > 5) throw bad('Ratings are 1 to 5 stars');
+        out[k] = n;
+      }
+      r.ratings = Object.keys(out).length ? JSON.stringify(out) : null;
+    }
     if (r.admission_status === 'Follow-up') {
       r.followup_date = str(b.followup_date, { required: true, name: 'Follow-up date', max: 10 });
       if (!isValidDate(r.followup_date)) throw bad('Follow-up date is not valid', { field: 'Follow-up date' });
@@ -726,14 +737,14 @@ module.exports = (app, { db , access }) => {
 
       if (prior) {
         await t.run(`UPDATE pretest_results SET recommended_course=@recommended_course, assessment=@assessment,
-          admission_status=@admission_status, objection=@objection, recommendation=@recommendation, notes=@notes,
+          admission_status=@admission_status, objection=@objection, recommendation=@recommendation, notes=@notes, ratings=@ratings,
           followup_date=@followup_date, followup_time=@followup_time, followup_channel=@followup_channel, followup_note=@followup_note,
           updated_at=now_iso() WHERE id=@id`, { ...r, id: prior.id });
         await audit(t, req.user, 'pretest_result', prior.id, 'updated', prior, { ...prior, ...r });
       } else {
         const ins = await t.get(`INSERT INTO pretest_results (candidate_id, teacher_id, recommended_course, assessment,
-          admission_status, objection, recommendation, notes, followup_date, followup_time, followup_channel, followup_note, submitted_by)
-          VALUES (@candidate_id, @teacher_id, @recommended_course, @assessment, @admission_status, @objection, @recommendation, @notes,
+          admission_status, objection, recommendation, notes, ratings, followup_date, followup_time, followup_channel, followup_note, submitted_by)
+          VALUES (@candidate_id, @teacher_id, @recommended_course, @assessment, @admission_status, @objection, @recommendation, @notes, @ratings,
           @followup_date, @followup_time, @followup_channel, @followup_note, @by)
           RETURNING id`, { ...r, by: req.user.id });
         await audit(t, req.user, 'pretest_result', ins.id, 'submitted', null, r);

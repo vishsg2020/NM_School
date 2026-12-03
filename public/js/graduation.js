@@ -3,6 +3,24 @@
 import { api, get, esc, toast, fmtDate, fmtDT, teacherOptions, options, can, confirmBox, todayLocal } from './core.js';
 import { MAX_FILES, MAX_FILE_BYTES, guessType, shrinkImage, toBase64, filesHtml } from './files.js';
 
+const HINT = { speaking: 'talks in Malayalam', listening: 'follows the teacher', reading: 'reads letters / words', writing: 'writes letters / words', vocabulary: 'words they know', effort: 'tries in class', homework: 'does the practice' };
+export const starRow = (k, label, v, name = 'r_') => `<div class="rt-row" role="radiogroup" aria-label="${esc(label)}"><b>${esc(label)}<span class="h">${esc(HINT[k] || '')}</span></b>
+  <div class="stars-in">${[1, 2, 3, 4, 5].map(i => `<label title="${i} of 5"><input type="radio" name="${name}${k}" value="${i}" ${v === i ? 'checked' : ''}><span aria-hidden="true">★</span><span class="sr-only">${i} star${i === 1 ? '' : 's'}</span></label>`).join('')}
+  ${v ? `<button class="linkish small" type="button" data-clear="${name}${k}">clear</button>` : ''}</div></div>`;
+const starsText = n => `<span class="rc-s" aria-label="${n} of 5">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span>`;
+
+/** The report card as the team sees it (the family sees the approved copy). */
+export function reportCardHtml(pt, d, { family = false } = {}) {
+  const r = pt.ratings || {}; const pre = (d.pretest && d.pretest.ratings) || {};
+  const rows = d.skills.filter(([k]) => r[k]).map(([k, l]) => `<div><span>${esc(l)}</span>${starsText(r[k])}</div>`).join('');
+  const progress = d.skills.filter(([k]) => r[k] && pre[k]).map(([k, l]) => `${esc(l)} ${pre[k]}★ → ${r[k]}★`).join(', ');
+  return `<div class="rc">
+    ${rows ? `<div class="rc-grid">${rows}</div>` : ''}
+    ${pt.strengths || pt.work_next ? `<div class="rc-two">${pt.strengths ? `<div class="rc-box"><div class="q">Strengths</div>${esc(pt.strengths)}</div>` : ''}${pt.work_next ? `<div class="rc-box"><div class="q">Work on next</div>${esc(pt.work_next)}</div>` : ''}</div>` : ''}
+    ${pt.next_step ? `<p class="small"><b>Recommended next step:</b> ${esc(pt.next_step)}</p>` : ''}
+    ${progress && !family ? `<p class="small muted">Since the demo: ${progress}</p>` : ''}</div>`;
+}
+
 export async function mountGraduation(el, enrollmentId, { onChange } = {}) {
   let d; let mode = null; let pending = [];
   const reload = async () => { d = await get(`/api/enrollments/${enrollmentId}/graduation`); draw(); };
@@ -30,9 +48,13 @@ export async function mountGraduation(el, enrollmentId, { onChange } = {}) {
     if (!showForm && pt.status === 'Done') {
       body = `<dl class="facts"><dt>Done on</dt><dd>${esc(fmtDate(pt.done_on))}${pt.teacher_name ? ` · ${esc(pt.teacher_name)}` : ''}</dd>
         ${pt.score != null ? `<dt>Score</dt><dd>${pt.score} / 100</dd>` : ''}<dt>Level reached</dt><dd>${esc(pt.level || '—')}</dd>
-        ${pt.notes ? `<dt>Notes</dt><dd>${esc(pt.notes)}</dd>` : ''}</dl>
+        ${pt.notes ? `<dt>Team notes</dt><dd>${esc(pt.notes)}</dd>` : ''}</dl>
+        ${pt.card_status ? `<div class="rc-head"><h3>Report card</h3>${pt.card_status === 'approved' ? `<span class="pill green">Shared with the family ✓</span>` : '<span class="pill amber">Waiting for the Manager\'s approval</span>'}</div>
+          ${reportCardHtml(pt, d)}
+          ${pt.card_status === 'waiting' && pt.shared ? '<p class="small muted">The family still sees the earlier approved version until this one is approved.</p>' : ''}
+          ${pt.card_status === 'approved' && pt.approved_by_name ? `<p class="small muted">Approved by ${esc(pt.approved_by_name)}.</p>` : ''}` : ''}
         ${filesHtml(d.files)}
-        <div class="row"><button class="btn small" type="button" data-mode="result">Edit result</button></div>`;
+        <div class="row">${pt.card_status === 'waiting' && can('manager') ? '<button class="btn small primary" type="button" data-approve>Approve &amp; share with the family</button>' : ''}<button class="btn small" type="button" data-mode="result">${pt.card_status ? 'Edit' : 'Edit result'}</button></div>`;
     } else if (!showForm) {
       body = `<p class="small">Scheduled for <b>${esc(fmtDT(pt.scheduled_at))}</b> with ${esc(pt.teacher_name || '—')}.</p>
         <div class="row"><button class="btn small primary" type="button" data-mode="result">Add the result</button><button class="btn small" type="button" data-mode="schedule">Change</button></div>`;
@@ -48,7 +70,13 @@ export async function mountGraduation(el, enrollmentId, { onChange } = {}) {
           <div class="field"><label for="pt-dd-${e.id}">Date done *</label><input id="pt-dd-${e.id}" name="done_on" type="date" value="${esc((pt && pt.done_on) || (sch && sch.slice(0, 10) <= todayLocal() ? sch.slice(0, 10) : todayLocal()))}" max="${todayLocal()}"></div>
           <div class="field"><label for="pt-s-${e.id}">Score (out of 100)</label><input id="pt-s-${e.id}" name="score" type="number" min="0" max="100" inputmode="numeric" value="${pt && pt.score != null ? pt.score : ''}"></div>
           <div class="field"><label for="pt-l-${e.id}">Level reached *</label><select id="pt-l-${e.id}" name="level">${options(d.levels, (pt && pt.level) || '', 'Choose…')}</select></div></div>
-          <div class="field"><label for="pt-n-${e.id}">Notes</label><textarea id="pt-n-${e.id}" name="notes" rows="2" maxlength="2000">${esc((pt && pt.notes) || '')}</textarea></div>
+          <div class="rc-sec">Rate the student · tap the stars <span class="muted">(optional)</span></div>
+          <div class="rt">${d.skills.map(([k, l]) => starRow(k, l, pt && pt.ratings ? pt.ratings[k] : null)).join('')}</div>
+          <div class="field"><label for="pt-st-${e.id}">Strengths</label><textarea id="pt-st-${e.id}" name="strengths" rows="2" maxlength="2000" placeholder="What ${esc(e.student_name.split(' ')[0])} does well">${esc((pt && pt.strengths) || '')}</textarea></div>
+          <div class="field"><label for="pt-wn-${e.id}">Work on next</label><textarea id="pt-wn-${e.id}" name="work_next" rows="2" maxlength="2000" placeholder="One or two things to practise, and how">${esc((pt && pt.work_next) || '')}</textarea></div>
+          <div class="field"><label for="pt-ns-${e.id}">Recommended next step</label><select id="pt-ns-${e.id}" name="next_step">${options(d.next_steps, (pt && pt.next_step) || '', 'Choose…')}</select>
+            <div class="hint">The report card replaces the separate end-of-course report. The family sees it after the Manager approves.</div></div>
+          <div class="field"><label for="pt-n-${e.id}">Notes for the team only</label><textarea id="pt-n-${e.id}" name="notes" rows="2" maxlength="2000" placeholder="Not shown to the family">${esc((pt && pt.notes) || '')}</textarea></div>
           <div class="field"><label for="pt-f-${e.id}">Post-test paper or photo</label><input id="pt-f-${e.id}" type="file" accept="image/*,application/pdf" multiple data-files>
             <div class="hint">PDF, JPG or PNG, up to ${MAX_FILES} files.</div></div>
           <ul class="file-list" data-pending></ul>${filesHtml(d.files, { removable: true })}`}
@@ -71,14 +99,16 @@ export async function mountGraduation(el, enrollmentId, { onChange } = {}) {
         toast('Post-test scheduled');
       } else {
         if (!f.level) throw new Error('Choose the level reached');
-        d = await api('PUT', `/api/enrollments/${enrollmentId}/post-test`, { mode: 'result', done_on: f.done_on, score: f.score, level: f.level, notes: f.notes });
+        const ratings = Object.fromEntries(d.skills.map(([k]) => [k, f['r_' + k] ? Number(f['r_' + k]) : null]).filter(([, v]) => v));
+        d = await api('PUT', `/api/enrollments/${enrollmentId}/post-test`, { mode: 'result', done_on: f.done_on, score: f.score, level: f.level, notes: f.notes,
+          ratings, strengths: f.strengths, work_next: f.work_next, next_step: f.next_step });
         let failed = 0;
         for (const p of [...pending]) {
           try { await api('POST', `/api/enrollments/${enrollmentId}/post-test/files`, { filename: p.name, mime: p.type, data: await toBase64(p.blob) }); pending.splice(pending.indexOf(p), 1); }
           catch (x) { failed++; toast(`${p.name}: ${x.message}`, 'error'); }
         }
         d = await get(`/api/enrollments/${enrollmentId}/graduation`);
-        toast(failed ? 'Result saved; some files did not upload' : 'Post-test result saved');
+        toast(failed ? 'Result saved; some files did not upload' : d.post_test && d.post_test.card_status === 'waiting' ? 'Saved. The Manager approves the report card before the family sees it.' : 'Post-test result saved');
       }
       mode = null; pending = []; draw(); changed();
     } catch (x) { err.textContent = x.message; btn.disabled = false; }
@@ -112,6 +142,13 @@ export async function mountGraduation(el, enrollmentId, { onChange } = {}) {
       if (!(await confirmBox({ title: 'Undo the graduation?', message: 'The course goes back to Active. The post-test stays.', confirmLabel: 'Undo' }))) return;
       try { d = await api('POST', `/api/enrollments/${enrollmentId}/ungraduate`, { reason: 'Undone from the student profile' }); draw(); changed(); }
       catch (x) { toast(x.message, 'error'); }
+      return;
+    }
+    if (b.dataset.clear) { el.querySelectorAll(`[name="${b.dataset.clear}"]`).forEach(x => { x.checked = false; }); b.remove(); return; }
+    if (b.hasAttribute('data-approve')) {
+      b.disabled = true;
+      try { d = await api('POST', `/api/enrollments/${enrollmentId}/report-card/approve`, {}); toast('Report card approved: the family can see it now'); draw(); changed(); }
+      catch (x) { toast(x.message, 'error'); b.disabled = false; }
       return;
     }
     if (b.dataset.mode) { mode = b.dataset.mode; draw(); return; }
