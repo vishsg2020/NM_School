@@ -2,6 +2,11 @@
 // Shared setup for the acceptance tests (test/acceptance/*.js): one database, one server, the signed-in clients,
 // and the values tests hand on to later tests (ctx). Loaded by test/acceptance.test.js.
 process.env.TODAY_OVERRIDE = '2026-10-15';
+// The tests never use the real outside services, even when the build has their keys (Netlify passes the site's
+// environment to the build): no real emails, payment links, pushes or NM Office calls. Tests set fake ones themselves.
+for (const k of ['RESEND_API_KEY', 'EMAIL_FROM', 'RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET',
+  'NM_OFFICE_URL', 'NM_OFFICE_API_KEY', 'NM_OFFICE_WEBHOOK_SECRET', 'NM_OFFICE_SSO_KEY',
+  'VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'VAPID_SUBJECT', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_ACCOUNT_HINT']) delete process.env[k];
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
