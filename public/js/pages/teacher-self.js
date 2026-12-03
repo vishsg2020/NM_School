@@ -1,50 +1,59 @@
 // Teachers' own pages: My hours (ask to add or remove a weekly time; the Manager approves) and Suggestions.
 // And the Manager's Teacher suggestions (reply and set a status; the teacher sees it).
+import { groupHours, daysText, span, hhmm } from '../hours-picker.js';
 import { api, get, esc, pill, drawer, closeDrawer, onSubmit, toast, fmtTime, fmtStamp, options, stateBox } from '../core.js';
 
 const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const ORDER = [1, 2, 3, 4, 5, 6, 0];
-const span = w => `${DAY[w.weekday]} ${fmtTime(w.start_time)}–${fmtTime(w.end_time)}`;
 const hrs = m => `${+(m / 60).toFixed(1)} h`;
 const STATUS_TONE = { Waiting: 'amber', Approved: 'green', Declined: 'red', Withdrawn: '', New: 'amber', Seen: '', Planned: 'green', Done: 'green', 'Not now': '' };
 
 export async function renderMyHours(page) {
   const d = await get('/api/my/hours');
   const waiting = d.requests.filter(r => r.status === 'Waiting');
-  const removing = h => waiting.find(r => r.kind === 'remove' && r.weekday === h.weekday && r.start_time === h.start_time && r.end_time === h.end_time);
   const regular = d.teacher.employment_type === 'Regular';
+  // Days with the same times shown together ("Mon – Fri"); each time row covers all those days.
+  const groups = groupHours(d.hours).map(g => ({ ...g, rows: g.times.map(([s, e]) => {
+    const st = hhmm(s); const en = hhmm(e);
+    const hs = d.hours.filter(h => g.days.includes(h.weekday) && h.start_time === st && h.end_time === en);
+    return { s, e, ids: hs.map(h => h.id), booked: hs.filter(h => h.booked).map(h => h.weekday), asked: waiting.find(r => r.kind === 'remove' && r.start_time === st && r.days.some(x => g.days.includes(x))) };
+  }) }));
   page.innerHTML = `<div class="page-head"><div><h1>My hours</h1><div class="sub">Your weekly teaching times (IST). Ask to add or remove a time; the Manager approves it.</div></div>
       <div class="actions"><button class="btn primary" type="button" id="mh-add">+ Ask to add a time</button></div></div>
-    <section class="panel"><div class="mh-days">${ORDER.filter(wd => d.per_day[wd] || waiting.some(r => r.weekday === wd)).map(wd => `<div class="mh-day">
-      <div class="mh-dayhead"><b>${DAY[wd]}</b> <span class="small muted">${hrs(d.per_day[wd])}</span></div>
-      ${d.hours.filter(h => h.weekday === wd).map(h => `<div class="mh-row"><span>${esc(fmtTime(h.start_time))}–${esc(fmtTime(h.end_time))} <span class="small muted">· ${h.booked ? `${h.booked} class${h.booked === 1 ? '' : 'es'} booked` : 'free'}</span></span>
-        ${removing(h) ? pill('Removal asked · waiting', 'amber').__raw : h.booked ? '<span class="small muted">🔒 has classes</span>' : `<button class="btn small" type="button" data-rm="${h.id}">Ask to remove</button>`}</div>`).join('')}
-      ${waiting.filter(r => r.kind === 'add' && r.weekday === wd).map(r => `<div class="mh-row"><span>${pill('Asked to add', 'amber').__raw} ${esc(fmtTime(r.start_time))}–${esc(fmtTime(r.end_time))}</span><button class="btn small" type="button" data-wd="${r.id}">Withdraw</button></div>`).join('')}
+    <section class="panel"><div class="mh-days">${groups.map((g, gi) => `<div class="mh-day">
+      <div class="mh-dayhead"><b>${esc(daysText(g.days))}</b> <span class="small muted">${hrs(g.times.reduce((a, [s, e]) => a + e - s, 0))}${g.days.length > 1 ? ' a day' : ''}</span></div>
+      ${g.rows.map((r, ri) => `<div class="mh-row"><span>${esc(span(r.s, r.e))} <span class="small muted">· ${r.booked.length ? `booked ${esc(daysText(r.booked))}` : 'free'}</span></span>
+        ${r.asked ? pill('Removal asked · waiting', 'amber').__raw : r.booked.length ? '<span class="small muted">🔒 has classes</span>' : `<button class="btn small" type="button" data-rm="${gi}|${ri}">Ask to remove</button>`}</div>`).join('')}
     </div>`).join('') || '<p class="muted">No hours yet. Ask to add your teaching times.</p>'}</div>
-    <p class="small muted">Remove shows only for times with no classes booked from today on. To free a booked time, talk to the Manager (the classes have to move first).${regular ? ` Regular teachers keep at least ${d.regular_min_hours} hours on each working day.` : ''}</p></section>
-    ${d.requests.filter(r => r.status !== 'Waiting').length ? `<section class="panel"><h2>Recent answers</h2>${d.requests.filter(r => r.status !== 'Waiting').map(r => `<div class="mh-row"><span>${pill(r.status, STATUS_TONE[r.status]).__raw} ${r.kind === 'add' ? 'Add' : 'Remove'} ${esc(span(r))}${r.note ? ` <span class="small muted">· “${esc(r.note)}”</span>` : ''}</span></div>`).join('')}</section>` : ''}`;
+    ${waiting.filter(r => r.kind === 'add').map(r => `<div class="mh-row"><span>${pill('Asked to add', 'amber').__raw} ${esc(r.label)}</span><button class="btn small" type="button" data-wd="${esc(r.batch)}">Withdraw</button></div>`).join('')}
+    <p class="small muted">Remove shows only for times with no classes booked from today on. To free a booked time, talk to the Manager (the classes have to move first).${regular ? ` Regular teachers keep at least ${d.regular_min_hours} hours on each teaching day.` : ''}</p></section>
+    ${d.requests.filter(r => r.status !== 'Waiting').length ? `<section class="panel"><h2>Recent answers</h2>${d.requests.filter(r => r.status !== 'Waiting').map(r => `<div class="mh-row"><span>${pill(r.status, STATUS_TONE[r.status]).__raw} ${r.kind === 'add' ? 'Add' : 'Remove'} ${esc(r.label)}${r.note ? ` <span class="small muted">· “${esc(r.note)}”</span>` : ''}</span></div>`).join('')}</section>` : ''}`;
   const again = () => renderMyHours(page);
+  const teachDays = [...new Set(d.hours.map(h => h.weekday))];
   page.querySelector('#mh-add').addEventListener('click', () => {
-    const times = []; for (let m = 5 * 60; m <= 23 * 60 + 30; m += 30) times.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+    const times = []; for (let m = 5 * 60; m <= 23 * 60 + 30; m += 30) times.push(hhmm(m));
     drawer({ title: 'Ask to add a time',
       body: `<form id="mh-form" novalidate>
-        <div class="field"><label for="mh-day">Day</label><select id="mh-day" name="weekday">${options(ORDER.map(wd => [wd, DAY[wd]]), 1)}</select></div>
-        <div class="grid2"><div class="field"><label for="mh-s">From</label><select id="mh-s" name="start_time">${options(times.map(x => [x, fmtTime(x)]), '17:00')}</select></div>
-          <div class="field"><label for="mh-e">To</label><select id="mh-e" name="end_time">${options(times.map(x => [x, fmtTime(x)]), '18:00')}</select></div></div>
+        <fieldset><legend>Days</legend><div class="chips" role="group" aria-label="Days">${ORDER.map(wd => `<label class="chip"><input type="checkbox" name="wd" value="${wd}" ${teachDays.includes(wd) ? 'checked' : ''}><span>${DAY[wd]}</span></label>`).join('')}</div></fieldset>
+        <div class="grid2"><div class="field"><label for="mh-s">From</label><select id="mh-s" name="start_time">${options(times.map(x => [x, fmtTime(x)]), '07:00')}</select></div>
+          <div class="field"><label for="mh-e">To</label><select id="mh-e" name="end_time">${options(times.map(x => [x, fmtTime(x)]), '08:00')}</select></div></div>
         <div class="field"><label for="mh-r">Reason (optional)</label><input id="mh-r" name="reason" maxlength="300"></div></form>`,
       foot: '<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="mh-form">Send</button>',
-      onMount: dd => onSubmit(dd.querySelector('#mh-form'), async v => { await api('POST', '/api/my/hour-requests', { kind: 'add', ...v }); closeDrawer(); toast('Sent to the Manager'); again(); }),
+      onMount: dd => { const f = dd.querySelector('#mh-form'); onSubmit(f, async v => {
+        const weekdays = [...f.querySelectorAll('[name=wd]:checked')].map(x => Number(x.value));
+        await api('POST', '/api/my/hour-requests', { kind: 'add', weekdays, start_time: v.start_time, end_time: v.end_time, reason: v.reason }); closeDrawer(); toast('Sent to the Manager'); again();
+      }); },
     });
   });
   page.querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', () => {
-    const h = d.hours.find(x => x.id === Number(b.dataset.rm));
-    drawer({ title: `Remove ${span(h)}?`,
+    const [gi, ri] = b.dataset.rm.split('|').map(Number); const g = groups[gi]; const r = g.rows[ri];
+    drawer({ title: `Remove ${daysText(g.days)} ${span(r.s, r.e)}?`,
       body: `<form id="mh-form" novalidate><p>The Manager approves it; until then the time stays.</p><div class="field"><label for="mh-r">Reason (optional)</label><input id="mh-r" name="reason" maxlength="300"></div></form>`,
       foot: '<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="mh-form">Ask to remove</button>',
-      onMount: dd => onSubmit(dd.querySelector('#mh-form'), async v => { await api('POST', '/api/my/hour-requests', { kind: 'remove', hour_id: h.id, reason: v.reason }); closeDrawer(); toast('Sent to the Manager'); again(); }),
+      onMount: dd => onSubmit(dd.querySelector('#mh-form'), async v => { await api('POST', '/api/my/hour-requests', { kind: 'remove', hour_ids: r.ids, reason: v.reason }); closeDrawer(); toast('Sent to the Manager'); again(); }),
     });
   }));
-  page.querySelectorAll('[data-wd]').forEach(b => b.addEventListener('click', async () => { await api('DELETE', `/api/my/hour-requests/${b.dataset.wd}`); toast('Withdrawn'); again(); }));
+  page.querySelectorAll('[data-wd]').forEach(b => b.addEventListener('click', async () => { await api('DELETE', `/api/my/hour-requests/${encodeURIComponent(b.dataset.wd)}`); toast('Withdrawn'); again(); }));
 }
 
 const TOPICS = ['Classes & materials', 'Families', 'This app', 'Other'];

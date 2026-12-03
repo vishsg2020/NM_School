@@ -1,5 +1,6 @@
 import { api, get, esc, html, raw, pill, table, drawer, closeDrawer, onSubmit, options, toast, fmtTime, fmtDate, WEEKDAYS, confirmBox, ApiError, canEdit, can, copyText } from '../core.js';
 import { shrinkImage, guessType, toBase64 } from '../files.js';
+import { mountHours, summaryLines } from '../hours-picker.js';
 
 // The teacher's last setup check (camera, microphone, sound, internet, light): once a day, before the first Start class.
 const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
@@ -13,6 +14,7 @@ function setupCell(t) {
 }
 
 const LEVELS = ['Starter', 'Reader', 'Writer', 'Malayalam Master'];
+const hoursCell = list => (list.length ? summaryLines(list).map(esc).join('<br>') : '<span class="muted">Not set</span>');
 const summarize = list => {
   if (!list.length) return '<span class="muted">Not set</span>';
   const byDay = new Map();
@@ -85,16 +87,15 @@ async function hourRequests(el, reload) {
   if (!el || !can('manager')) return;
   let list; try { list = await get('/api/hour-requests'); } catch { return; }
   if (!list.length) { el.innerHTML = ''; return; }
-  const DAYN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   el.innerHTML = `<section class="panel"><h2>Hour changes to approve (${list.length})</h2><div class="hr-list">${list.map(r => `<div class="hr-row">
-      <div><b>${esc(r.teacher_name)}</b> · ${r.kind === 'add' ? 'add' : 'remove'} <b>${DAYN[r.weekday]} ${esc(fmtTime(r.start_time))}–${esc(fmtTime(r.end_time))}</b>
+      <div><b>${esc(r.teacher_name)}</b> · ${r.kind === 'add' ? 'add' : 'remove'} <b>${esc(r.label)}</b>
         <span class="sub">${r.kind === 'remove' ? (r.booked ? `<span class="warn-text">${r.booked} class(es) booked since they asked</span>` : 'No classes booked') : esc(r.employment_type)}${r.reason ? ` · “${esc(r.reason)}”` : ''}</span></div>
-      <div class="row"><button class="btn small primary" type="button" data-hr="${r.id}" data-ok="1">Approve</button><button class="btn small" type="button" data-hr="${r.id}" data-ok="0">Decline</button></div></div>`).join('')}</div>
+      <div class="row"><button class="btn small primary" type="button" data-hr="${esc(r.batch)}" data-ok="1">Approve</button><button class="btn small" type="button" data-hr="${esc(r.batch)}" data-ok="0">Decline</button></div></div>`).join('')}</div>
     <p class="small muted">Approving changes the teacher's working hours at once; they are told in the bell.</p></section>`;
   el.addEventListener('click', async e => {
     const b = e.target.closest('[data-hr]'); if (!b) return;
     b.disabled = true;
-    try { await api('POST', `/api/hour-requests/${b.dataset.hr}/decide`, { approve: b.dataset.ok === '1' }); toast(b.dataset.ok === '1' ? 'Approved' : 'Declined'); reload(); }
+    try { await api('POST', `/api/hour-requests/${encodeURIComponent(b.dataset.hr)}/decide`, { approve: b.dataset.ok === '1' }); toast(b.dataset.ok === '1' ? 'Approved' : 'Declined'); reload(); }
     catch (err) { toast(err.message, 'error'); b.disabled = false; }
   });
 }
@@ -136,7 +137,7 @@ export async function render(page, { query = {} } = {}) {
     page.querySelector('#t-list').innerHTML = table([
       { label: 'Teacher', cell: t => `<strong>${esc(t.name)}</strong><span class="sub">${t.phone ? esc(t.phone) + ' · ' : ''}${esc(t.employment_type)}</span>` },
       { label: 'Formats & levels', cell: t => [t.supports_1to1 && '1:1', t.supports_3to1 && '3:1 / 10:1'].filter(Boolean).join(', ') + `<span class="sub">${esc(t.levels ? t.levels.split(',').join(', ') : 'All levels')}</span>` },
-      { label: 'Can teach', cell: t => (t.can_teach ? esc(t.can_teach) : t.hours.length ? summarize(t.hours) : '<span class="muted">Not set</span>') },
+      { label: 'Can teach', cell: t => (t.can_teach ? esc(t.can_teach) : t.hours.length ? hoursCell(t.hours) : '<span class="muted">Not set</span>') },
       { label: 'Registration', cell: regCell },
       { label: 'Checked', cell: t => checkedPill(t.checked) },
       { label: 'Notes', cell: t => esc(t.notes || '') },
@@ -145,7 +146,7 @@ export async function render(page, { query = {} } = {}) {
   } else page.querySelector('#t-list').innerHTML = table([
     { label: 'Teacher', cell: t => `<strong>${esc(t.name)}</strong><span class="sub">${esc(t.employment_type)}${t.phone ? ' · ' + esc(t.phone) : ''}</span>` },
     { label: 'Formats', cell: t => [t.supports_1to1 && '1:1', t.supports_3to1 && '3:1 / 10:1'].filter(Boolean).join(', ') + `<span class="sub">${esc(t.levels ? t.levels.split(',').join(', ') : 'All levels')}</span>` },
-    { label: 'Working hours', cell: t => summarize(t.hours) },
+    { label: 'Working hours', cell: t => hoursCell(t.hours) },
     { label: 'Availability slots', cell: t => summarize(t.slots) },
     { label: 'This month', cell: t => `${t.sessions_this_month} sessions${t.monthly_capacity != null ? ` of ${t.monthly_capacity}` : ''}<span class="sub">${t.active_enrollments} active students</span>` },
     { label: 'Login & registration', cell: regCell },
@@ -212,11 +213,11 @@ function teacherForm(t, after, stage = 'teaching') {
         <div class="hint">For the Teacher pay statement. Leave blank to use the default in Settings.</div></div>
       <div class="field"><label for="t-cap">Monthly class capacity (sessions)</label><input id="t-cap" name="monthly_capacity" type="number" min="0" max="2000" value="${t?.monthly_capacity}">
         <div class="hint">Leave blank for no limit.</div></div>
-      <fieldset><legend>Working hours</legend><div id="hours">${raw((t?.hours || []).map(h => windowRow(h, false)).join(''))}</div>
-        <div class="row"><button class="btn small" type="button" data-add="hours">Add hours</button><button class="btn small" type="button" id="std-week">Fill Mon–Sat, 9 AM–3 PM</button></div><div class="field"></div></fieldset>
-      <fieldset><legend>Availability slots</legend><p class="small muted">Must sit inside working hours. Leave empty to allow any time within working hours.</p>
+      <fieldset><legend>Working hours (IST)</legend><div id="t-hp" class="hp"></div><div class="field"></div></fieldset>
+      <details class="slots-fold" ${t?.slots?.length ? 'open' : ''}><summary><b>Availability slots</b> <span class="small muted">(optional: windows inside the working hours, e.g. groups only)</span></summary>
+        <p class="small muted">Must sit inside working hours. Leave empty to allow any time within working hours.</p>
         <div id="slots">${raw((t?.slots || []).map(s => windowRow(s, true)).join(''))}</div>
-        <button class="btn small" type="button" data-add="slots">Add slot</button><div class="field"></div></fieldset>
+        <button class="btn small" type="button" data-add="slots">Add slot</button><div class="field"></div></details>
       <fieldset><legend>Shown to parents (student page)</legend>
         <div class="ident">
           <div><label class="avatar" for="t-photo" id="t-avatar">${raw(t?.has_photo ? `<img src="/api/teachers/${t.id}/photo?v=${Date.now()}" alt="Teacher photo">` : '<span>Photo<br>(optional)</span>')}</label>
@@ -240,9 +241,11 @@ function teacherForm(t, after, stage = 'teaching') {
         if (add) d.querySelector('#' + add.dataset.add).insertAdjacentHTML('beforeend', windowRow({}, add.dataset.add === 'slots'));
         if (e.target.closest('[data-remove]')) e.target.closest('.windows-row').remove();
       });
-      d.querySelector('#std-week').addEventListener('click', () => {
-        d.querySelector('#hours').innerHTML = [1, 2, 3, 4, 5, 6].map(w => windowRow({ weekday: w, start_time: '09:00', end_time: '15:00' }, false)).join('');
-      });
+      // Working hours: the teaching days and one set of times (or different times on some days). Regular under 6 hours a day: a warning only.
+      let hp = null;
+      const mountHp = hours => { const old = d.querySelector('#t-hp'); const el = old.cloneNode(false); old.replaceWith(el); hp = mountHours(el, { hours, regular: form.querySelector('#t-type').value === 'Regular', preset: [[1, 2, 3, 4, 5, 6], 540, 900] }); };
+      mountHp(t?.hours || []);
+      form.querySelector('#t-type').addEventListener('change', () => mountHp(hp.hours()));
       const collect = sel => [...d.querySelectorAll(sel + ' .windows-row')].map(r => Object.fromEntries([...r.querySelectorAll('[data-k]')].map(i => [i.dataset.k, i.value])));
       let photo = null;
       d.querySelector('#t-photo').addEventListener('change', async ev => {
@@ -259,7 +262,7 @@ function teacherForm(t, after, stage = 'teaching') {
         if (!v.name.trim()) throw Object.assign(new Error('Name is required'), { data: { field: 'Name *' } });
         const levels = [...d.querySelectorAll('[data-level]')].filter(x => x.checked).map(x => x.dataset.level);
         if (!levels.length) throw new Error('Tick at least one level taught');
-        const body = { ...v, levels, hours: collect('#hours'), slots: collect('#slots') };
+        const body = { ...v, levels, hours: hp.hours(), slots: collect('#slots') };
         if (editing) {
           if (t.active && !v.active) {
             const impact = await get(`/api/teachers/${t.id}/impact`);

@@ -3,17 +3,12 @@
 // when the teacher taps Next, so they can stop and come back with the same code within 7 days.
 import { practiceBand, notePractice } from './practice-band.js';
 import { esc } from './shared.js';
+import { mountHours } from './hours-picker.js';
 practiceBand();
 
 const box = document.getElementById('tj');
 const sub = document.getElementById('tj-sub');
-const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const ORDER = [1, 2, 3, 4, 5, 6, 0];
 const STEPS = [['about', 'About you'], ['teach', 'What you teach'], ['hours', 'Your hours'], ['website', 'For our website'], ['finish', 'Documents & login']];
-const mins = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
-const hhmm = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-const t12 = t => { const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
-const hrs = m => `${+(m / 60).toFixed(1)} h`;
 
 async function call(method, url, body) {
   const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'nm-app' }, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
@@ -157,58 +152,18 @@ function show(i) {
   } else finishStep();
 }
 
-// ---- Hours: tap morning / afternoon / evening, or add exact times for a day ----
+// ---- Hours: the teaching days and one set of times (or different times on some days) ----
 function hoursStep() {
-  const t = me.teacher; const P = me.choices.periods; const regular = t.employment_type === 'Regular';
-  let hours = t.hours.map(h => ({ weekday: h.weekday, s: mins(h.start_time), e: mins(h.end_time) }));
-  const tidy = () => {
-    const out = [];
-    for (const r of [...hours].sort((a, b) => a.weekday - b.weekday || a.s - b.s)) {
-      const last = out[out.length - 1];
-      if (last && last.weekday === r.weekday && r.s <= last.e) last.e = Math.max(last.e, r.e); else out.push({ ...r });
-    }
-    hours = out;
-  };
-  const dayMin = wd => hours.filter(h => h.weekday === wd).reduce((a, h) => a + h.e - h.s, 0);
-  const has = (wd, [s, e]) => hours.some(h => h.weekday === wd && h.s <= mins(s) && mins(e) <= h.e);
-  const cut = (wd, s, e) => {
-    hours = hours.flatMap(h => (h.weekday !== wd || h.e <= s || e <= h.s ? [h] : [...(h.s < s ? [{ weekday: wd, s: h.s, e: s }] : []), ...(e < h.e ? [{ weekday: wd, s: e, e: h.e }] : [])]));
-  };
-  const times = []; for (let m = 5 * 60; m <= 23 * 60 + 30; m += 30) times.push(hhmm(m));
-  const f = frame(2, `<p class="small muted">Times in IST. Tap the times you are free every week, or add exact times for a day (like 7–8 AM and 2–3 PM). Evenings and weekends in India are busiest (Gulf, UK and US families).</p>
-    <div id="tj-grid"></div><div id="tj-sum" class="tj-sum" role="status"></div>`);
-  let open = null;
-  const draw = () => {
-    tidy();
-    const g = f.querySelector('#tj-grid');
-    g.innerHTML = `<div class="tj-grid"><span></span>${Object.entries(P).map(([k, [s, e]]) => `<b class="small">${k[0].toUpperCase() + k.slice(1)}<br>${Number(s.slice(0, 2)) % 12 || 12}–${Number(e.slice(0, 2)) % 12 || 12}</b>`).join('')}<span></span>
-      ${ORDER.map(wd => `<b>${DAY[wd]}</b>${Object.entries(P).map(([k, p]) => `<button type="button" class="tj-cell ${has(wd, p) ? 'on' : ''}" data-wd="${wd}" data-p="${k}" aria-pressed="${has(wd, p)}" aria-label="${DAY[wd]} ${k}">${has(wd, p) ? '✓' : ''}</button>`).join('')}
-        <button type="button" class="tj-more" data-open="${wd}" aria-expanded="${open === wd}" aria-label="Exact times on ${DAY[wd]}">${dayMin(wd) ? hrs(dayMin(wd)) : '+'}</button>
-        ${open === wd ? `<div class="tj-exact"><div class="tj-chips">${hours.filter(h => h.weekday === wd).map(h => `<button type="button" class="tj-chip-x" data-cut="${wd}|${h.s}|${h.e}" aria-label="Remove ${t12(hhmm(h.s))}–${t12(hhmm(h.e))}">${t12(hhmm(h.s))}–${t12(hhmm(h.e))} ✕</button>`).join('') || '<span class="small muted">No times yet.</span>'}</div>
-          <div class="tj-addrow"><label class="small" for="tj-from">From</label><select id="tj-from">${times.map(x => `<option value="${x}" ${x === '07:00' ? 'selected' : ''}>${t12(x)}</option>`).join('')}</select>
-          <label class="small" for="tj-to">To</label><select id="tj-to">${times.map(x => `<option value="${x}" ${x === '08:00' ? 'selected' : ''}>${t12(x)}</option>`).join('')}</select>
-          <button type="button" class="btn small" id="tj-add">+ Add this time</button></div></div>` : ''}`).join('')}</div>`;
-    const total = hours.reduce((a, h) => a + h.e - h.s, 0); const days = ORDER.filter(wd => dayMin(wd) > 0);
-    const short = regular ? days.filter(wd => dayMin(wd) < me.choices.regular_min_hours * 60) : [];
-    f.querySelector('#tj-sum').innerHTML = `<b>${hrs(total)} a week · ${days.length} day${days.length === 1 ? '' : 's'}</b>
-      ${regular ? `<div class="small">Regular teachers: at least ${me.choices.regular_min_hours} hours on each working day (morning and evening can be split).${short.length ? ` <span class="tj-short">${short.map(wd => `${DAY[wd]} has ${hrs(dayMin(wd))}`).join(', ')}: add more.</span>` : ''}</div>` : ''}`;
-    f.querySelector('#tj-sum').classList.toggle('warn', !!short.length || (regular && !days.length));
-  };
-  f.querySelector('#tj-grid').addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.p) { const wd = Number(b.dataset.wd); const [s, en] = P[b.dataset.p]; if (has(wd, [s, en])) cut(wd, mins(s), mins(en)); else hours.push({ weekday: wd, s: mins(s), e: mins(en) }); }
-    else if (b.dataset.open) { const wd = Number(b.dataset.open); open = open === wd ? null : wd; }
-    else if (b.dataset.cut) { const [wd, s, en] = b.dataset.cut.split('|').map(Number); cut(wd, s, en); }
-    else if (b.id === 'tj-add') {
-      const s = mins(f.querySelector('#tj-from').value); const en = mins(f.querySelector('#tj-to').value);
-      if (en <= s) { f.querySelector('#tj-err').textContent = 'The end time must be after the start time.'; return; }
-      f.querySelector('#tj-err').textContent = ''; hours.push({ weekday: open, s, e: en });
-    }
-    draw();
-  });
-  draw();
+  const t = me.teacher; const regular = t.employment_type === 'Regular';
+  const f = frame(2, `<p class="small muted">Times in IST. Most teachers keep the same times every teaching day. Evenings and weekends in India are busiest (Gulf, UK and US families).</p>
+    <div id="tj-hours" class="hp"></div>`);
+  const next = f.querySelector('#tj-next');
+  let hp = null;
+  hp = mountHours(f.querySelector('#tj-hours'), { hours: t.hours, regular, minHours: me.choices.regular_min_hours,
+    onChange: () => { if (hp) next.disabled = regular && (!hp.hours().length || hp.shortDays().length > 0); } });
+  next.disabled = regular && (!hp.hours().length || hp.shortDays().length > 0);
   onNext(f, async () => {
-    me.teacher = (await call('PUT', '/api/teacher-join/step/hours', { hours: hours.map(h => ({ weekday: h.weekday, start_time: hhmm(h.s), end_time: hhmm(h.e) })) })).teacher; show(3);
+    me.teacher = (await call('PUT', '/api/teacher-join/step/hours', { hours: hp.hours() })).teacher; show(3);
   });
 }
 

@@ -105,26 +105,33 @@ test('Teacher registration: link and code, five steps, Pipeline review, website 
     const add = await R.post('/api/my/hour-requests', { kind: 'add', weekday: 6, start_time: '07:00', end_time: '13:00', reason: 'Saturdays free now' });
     assert.equal(add.status, 201);
     assert.equal((await M.get('/api/teacher-attention')).data.hour_requests >= 1, true);
-    assert.equal((await S.post(`/api/hour-requests/${add.data.id}/decide`, { approve: true })).status, 403);
-    assert.equal((await M.post(`/api/hour-requests/${add.data.id}/decide`, { approve: true })).status, 200);
+    assert.equal((await S.post(`/api/hour-requests/${add.data.batch}/decide`, { approve: true })).status, 403);
+    assert.equal((await M.post(`/api/hour-requests/${add.data.batch}/decide`, { approve: true })).status, 200);
     assert.ok(await db.get(`SELECT 1 AS x FROM teacher_hours WHERE teacher_id = ? AND weekday = 6 AND start_time = '07:00' AND end_time = '13:00'`, [tid]));
-    assert.equal((await M.post(`/api/hour-requests/${add.data.id}/decide`, { approve: true })).status, 400, 'decided once');
+    assert.equal((await M.post(`/api/hour-requests/${add.data.batch}/decide`, { approve: true })).status, 400, 'decided once');
     // Freelance: no minimum. A removal is checked again when approved.
     await db.run(`UPDATE teachers SET employment_type = 'Freelance' WHERE id = ?`, [tid]);
     const rm = await R.post('/api/my/hour-requests', { kind: 'remove', hour_id: evening.id, reason: 'Evening college' });
     assert.equal(rm.status, 201);
     assert.equal((await R.post('/api/my/hour-requests', { kind: 'remove', hour_id: evening.id })).status, 400, 'asked already');
     const late = await db.get(`INSERT INTO classes (enrollment_id, teacher_id, format, scheduled_at, duration_min, created_by) VALUES (?, ?, '1:1', '2026-10-26T18:00', 40, ?) RETURNING id`, [e.id, tid, ctx.managerId]);
-    assert.equal((await M.get('/api/hour-requests')).data.find(x => x.id === rm.data.id).booked, 1);
-    r = await M.post(`/api/hour-requests/${rm.data.id}/decide`, { approve: true });
+    assert.equal((await M.get('/api/hour-requests')).data.find(x => x.batch === rm.data.batch).booked, 1);
+    r = await M.post(`/api/hour-requests/${rm.data.batch}/decide`, { approve: true });
     assert.equal(r.status, 400, 'booked since they asked');
     await db.run('DELETE FROM classes WHERE id = ?', [late.id]);
-    assert.equal((await M.post(`/api/hour-requests/${rm.data.id}/decide`, { approve: true, note: 'OK' })).status, 200);
+    assert.equal((await M.post(`/api/hour-requests/${rm.data.batch}/decide`, { approve: true, note: 'OK' })).status, 200);
     mh = (await R.get('/api/my/hours')).data;
     assert.ok(!mh.hours.some(x => x.weekday === 1 && x.start_time === '17:00'));
-    assert.ok(mh.requests.some(x => x.id === rm.data.id && x.status === 'Approved' && x.note === 'OK'));
+    assert.ok(mh.requests.some(x => x.batch === rm.data.batch && x.status === 'Approved' && x.note === 'OK'));
+    // The same time on several days: one ask, approved together.
+    const multi = await R.post('/api/my/hour-requests', { kind: 'add', weekdays: [3, 4], start_time: '13:00', end_time: '14:00' });
+    assert.equal(multi.status, 201); assert.equal(multi.data.n, 2);
+    const line = (await M.get('/api/hour-requests')).data.find(x => x.batch === multi.data.batch);
+    assert.deepEqual(line.days, [3, 4]); assert.match(line.label, /^Wed, Thu 1:00 PM–2:00 PM$/);
+    assert.equal((await M.post(`/api/hour-requests/${multi.data.batch}/decide`, { approve: true })).status, 200);
+    assert.equal((await db.get(`SELECT COUNT(*)::int AS n FROM teacher_hours WHERE teacher_id = ? AND weekday IN (3, 4) AND start_time = '13:00'`, [tid])).n, 2);
     const wd = await R.post('/api/my/hour-requests', { kind: 'add', weekday: 0, start_time: '09:00', end_time: '10:00' });
-    assert.equal((await R.del(`/api/my/hour-requests/${wd.data.id}`)).status, 200);
+    assert.equal((await R.del(`/api/my/hour-requests/${wd.data.batch}`)).status, 200);
   } finally { await db.run('DELETE FROM classes WHERE id = ?', [cl.id]); }
 
   // Suggestions: sent without a name, answered with a status and reply.

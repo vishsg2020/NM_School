@@ -516,8 +516,9 @@ times, so imported Call Later leads show as due now.
 - The teacher opens **/teacher-join**, types their WhatsApp number and the code, and fills in five steps, each saved on Next
   (they can stop and come back with the same code): **About you** (photo and a few lines parents see, name, date of birth,
   city, time zone, postal address, qualifications, experience), **What you teach** (levels, class types, ages, languages,
-  classes a day), **Your hours** (tap morning 6–12, afternoon 12–5 or evening 5–10 for each day, or add exact times such
-  as 7–8 AM and 2–3 PM; **Regular teachers need at least 6 hours on each working day**, morning and evening can be split),
+  classes a day), **Your hours** (pick the teaching days, then one set of times for all of them: morning 6–12, afternoon 12–5,
+  evening 5–10, or exact times such as 7–8 AM and 5–10 PM; *Different times on some days?* for a day that differs, such
+  as a longer Saturday; **Regular teachers need at least 6 hours on each teaching day**, morning and evening can be split),
   **For our website** (optional: display name, name in Malayalam, website bio, specialities, a line in Malayalam,
   favourite book or poem, a website photo, *Show me on the website*), **Documents & login** (optional ID proof, photo or
   PDF; email and password; terms; an optional suggestion). Everything is optional except name, login and terms.
@@ -528,13 +529,16 @@ times, so imported Call Later leads show as due now.
 - **Website teachers panel**: `GET /api/public/teachers` lists teaching teachers who said yes and whom the Manager approved
   (display name, Malayalam name, bio, specialities, line in Malayalam, favourite work, levels, languages, photo URL; never
   contact details). nallamalayalam.in may read it from the browser (CORS for that site only).
-- **My hours** (teachers' menu): their weekly times with what is booked. **Ask to remove** shows only for a time with no
-  classes booked from today on; **+ Ask to add a time** asks for a new one; Regular teachers can't drop a day under 6 hours.
+- The Manager's **Add / Edit teacher** uses the same hours picker (with *Fill Mon–Sat, 9 AM–3 PM*); a Regular teacher
+  under 6 hours a day is a warning there, not a block. Availability slots are folded under it. The Teachers list shows
+  hours the short way: "Mon–Fri · 7–8 AM, 5–10 PM; Sat · 7 AM–1 PM".
+- **My hours** (teachers' menu): their weekly times grouped the same way, with what is booked. **Ask to remove** (a time on all the days it is on) shows only when
+  no classes are booked in it from today on; **+ Ask to add a time** asks for one or several days at once; Regular teachers can't drop a day under 6 hours.
   The Manager approves or declines in **Hour changes to approve** at the top of Teachers (a red count on the menu); a
   removal is checked again for classes booked since. The teacher is told.
 - **Suggestions** (teachers' menu): write a suggestion, pick a topic, optionally without their name; see the status and
   the Manager's reply. **Teacher suggestions** (Manage, Manager and Admin; red count for New): New / Seen / Planned / Done /
-  Not now, with a reply. Migration 0035.
+  Not now, with a reply. Migrations 0035 and 0036.
 
 ## One class page for every class
 
