@@ -56,12 +56,12 @@ async function renderGeneral(page, { query }) {
       ${raw(g.last_error ? `<div class="notice error">${esc(g.last_error)}</div>` : '')}
       <p class="small muted">The app makes the pre-test and course meetings in this account's Google Calendar, each with a Google Meet link. No email invitations are sent; staff share the link on WhatsApp or email.</p>
       <form id="open-form" novalidate><label class="check"><input type="checkbox" name="on" ${g.open_links ? 'checked' : ''} ${g.connected ? '' : 'disabled'}> <b>Open meeting links:</b> anyone with the link joins straight away (no “Ask to join”, nobody has to let them in)</label></form>
-      <p class="small muted">Needed because the meetings belong to the academy's Google account, which is usually not in the class to let people in. Google may not allow this for every kind of account; if it refuses, the reason shows here.</p>
-      ${raw(g.connected && !g.can_open_links ? '<div class="notice warn small">To use open links, the app needs one more permission: enable the Google Meet REST API (step 3 in the setup below), then click <b>Reconnect Google account</b>.</div>' : '')}
+      <p class="small muted">Needed because the meetings belong to the academy's Google account, which is usually not in the class to let people in. The app makes each open Meet room itself and puts it on the calendar event. If Google refuses, the reason shows here and that meeting asks to join as before.</p>
+      ${raw(g.connected && !g.can_open_links ? '<div class="notice warn small">To make open links, the app needs a new permission: check the Google Meet REST API is enabled (step 3 in the setup below), then click <b>Reconnect Google account</b> and allow “Create Google Meet conferences”.</div>' : '')}
       ${raw(g.open_error ? `<div class="notice error small">Last time a link could not be opened: ${esc(g.open_error)}</div>` : '')}
       <div class="row">
         ${raw(g.client_id && g.has_client_secret ? `<button class="btn ${g.connected && !g.can_open_links ? 'primary' : ''}" type="button" id="connect">${g.connected ? 'Reconnect Google account' : 'Connect Google account'}</button>` : '')}
-        ${raw(g.connected && g.can_open_links ? `<button class="btn" type="button" id="open-all" ${g.open_candidates ? '' : 'disabled'}>Make all existing class links open (${g.open_candidates})</button>` : '')}
+        ${raw(g.connected && g.can_open_links ? `<button class="btn" type="button" id="open-all" ${g.open_candidates ? '' : 'disabled'}>New open links for the links in use (${g.open_candidates})</button>` : '')}
         ${raw(g.connected ? '<button class="btn danger" type="button" id="disconnect">Disconnect</button>' : '')}
       </div>
       <details class="g-setup" ${g.client_id && g.has_client_secret ? '' : 'open'}><summary><b>Set up (once)</b> <span class="small muted">· ${g.client_id && g.has_client_secret ? 'done ✓' : 'not done yet'} · Google Cloud project, Calendar and Meet APIs, client ID</span></summary>
@@ -72,7 +72,7 @@ async function renderGeneral(page, { query }) {
         <li>Open <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener">Google Calendar API</a> for that project and click <b>Enable</b>.</li>
         <li>Open <a href="https://console.cloud.google.com/apis/library/meet.googleapis.com" target="_blank" rel="noopener">Google Meet REST API</a> and click <b>Enable</b> (needed for open meeting links).</li>
         <li>Open <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a> → <b>Get started</b>. App name <code>Nalla Malayalam Language Academy</code>, support email <code>${account}</code>, audience <b>External</b>, contact email <code>${account}</code>. Agree and create.</li>
-        <li>In <b>Data access</b> → <b>Add or remove scopes</b>, add <code>.../auth/calendar.events</code>, <code>.../auth/meetings.space.settings</code>, <code>openid</code> and <code>email</code>. Save.</li>
+        <li>In <b>Data access</b> → <b>Add or remove scopes</b>, add <code>.../auth/calendar.events</code>, <code>.../auth/meetings.space.created</code>, <code>openid</code> and <code>email</code>. Save.</li>
         <li>In <b>Audience</b>, click <b>Publish app</b> so the status is <b>In production</b>. (In “Testing” the connection stops working after 7 days.) Google does not need to review it for this use.</li>
         <li>In <b>Clients</b> → <b>Create client</b>: type <b>Web application</b>. Under <b>Authorized redirect URIs</b> add this address exactly:
           <div class="row"><span class="codeline" id="redir">${g.redirect_uri}</span><button class="btn small" type="button" id="copy-redir">Copy</button></div>
@@ -218,10 +218,13 @@ async function renderGeneral(page, { query }) {
     catch (e) { ev.target.checked = !on; toast(e.message, 'error'); }
   });
   page.querySelector('#open-all')?.addEventListener('click', async ev => {
-    ev.target.disabled = true; ev.target.textContent = 'Opening links…';
+    const ok = await confirmBox({ title: 'Give the links in use new open links?', confirmLabel: 'Make new open links',
+      message: `Links made by Google Calendar can't be opened, so each running course and upcoming demo (${g.open_candidates}) gets a new open link. The app, the family app and the teachers see the new link straight away. Families who saved the old link from WhatsApp should get the new one: use "Copy message for family" on the student page. The old links keep working but ask to join.` });
+    if (!ok) return;
+    ev.target.disabled = true; ev.target.textContent = 'Making new links…';
     try {
       const r = await api('POST', '/api/settings/google/open-existing', {});
-      toast(r.failed ? `${r.done} of ${r.total} links opened. Google said: ${r.error}` : `${r.done} links are open now`, r.failed ? 'error' : undefined); reload();
+      toast(r.failed ? `${r.done} of ${r.total} links made. Google said: ${r.error}` : `${r.done} new open links made`, r.failed ? 'error' : undefined); reload();
     } catch (e) { toast(e.message, 'error'); reload(); }
   });
   page.querySelector('#disconnect')?.addEventListener('click', async () => {

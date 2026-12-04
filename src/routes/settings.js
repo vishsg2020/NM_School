@@ -29,12 +29,14 @@ module.exports = (app, { db , access }) => {
     });
   });
 
-  // Links that are still in use: running or upcoming courses, and pre-tests from today on.
+  // Links that are still in use: running or upcoming courses, and pre-tests from today on. One entry per link (a group shares one).
   async function openable() {
     const day = require('../util').today();
-    const e = await db.all(`SELECT id, meet_link FROM enrollments WHERE meet_link IS NOT NULL AND status IN ('Active', 'Upcoming', 'Paused')`);
-    const c = await db.all(`SELECT id, meet_link FROM candidates WHERE meet_link IS NOT NULL AND status <> 'Cancelled' AND substr(pretest_at,1,10) >= ?`, [day]);
-    return [...new Set([...e, ...c].map(x => x.meet_link).filter(l => google.meetingCode(l)))];
+    const e = await db.all(`SELECT 'enrollments' AS tbl, id, meet_link, meet_event_id FROM enrollments WHERE meet_link IS NOT NULL AND status IN ('Active', 'Upcoming', 'Paused')`);
+    const c = await db.all(`SELECT 'candidates' AS tbl, id, meet_link, meet_event_id FROM candidates WHERE meet_link IS NOT NULL AND status <> 'Cancelled' AND substr(pretest_at,1,10) >= ?`, [day]);
+    const byLink = new Map();
+    for (const r of [...e, ...c].filter(x => google.meetingCode(x.meet_link))) byLink.set(r.meet_link, [...(byLink.get(r.meet_link) || []), r]);
+    return [...byLink.entries()].map(([link, rows]) => ({ link, rows }));
   }
 
   // Open meeting links: anyone with the link joins straight away (the academy's account is usually not in the class).
@@ -46,14 +48,20 @@ module.exports = (app, { db , access }) => {
     await audit(db, req.user, 'setting', 0, 'meet_open_links', { on: google.openLinksOn(s) }, { on });
     res.json({ ok: true, on });
   });
-  // Make every link still in use open (a one-off after switching the setting on).
+  // Give every link still in use a new open link (a one-off after switching the setting on). A room made by Google
+  // Calendar can't be opened by an app, so each course or demo gets a new open room on the same calendar event; the app,
+  // the family app and the teacher's class page show the new link straight away.
   app.post('/api/settings/google/open-existing', admin, async (req, res) => {
     const s = await google.readSettings(db);
     if (!google.isConnected(s)) throw bad('Connect the Google account first');
-    if (!google.canOpenLinks(s)) throw bad('Reconnect the Google account first, so the app may change Meet settings.', { code: 'RECONNECT' });
+    if (!google.canOpenLinks(s)) throw bad('Reconnect the Google account first, so the app may make open meeting links.', { code: 'RECONNECT' });
     const links = await openable(); let done = 0; const failed = [];
-    for (const l of links) {
-      try { await google.openMeetLink(db, s, l); done++; } catch (e) { failed.push(e.message); }
+    for (const { link, rows } of links) {
+      try {
+        const fresh = await google.reopenEvent(db, s, rows[0].meet_event_id);
+        for (const r of rows) await db.run(`UPDATE ${r.tbl === 'enrollments' ? 'enrollments' : 'candidates'} SET meet_link = ? WHERE id = ? AND meet_link = ?`, [fresh, r.id, link]);
+        done++;
+      } catch (e) { failed.push(e.message); }
     }
     await audit(db, req.user, 'setting', 0, 'meet_links_opened', null, { done, failed: failed.length });
     res.json({ total: links.length, done, failed: failed.length, error: failed[0] || null });
@@ -98,7 +106,7 @@ module.exports = (app, { db , access }) => {
     if (req.query.error) return back('error', req.query.error === 'access_denied' ? 'Access was not granted in Google.' : `Google said: ${req.query.error}`);
     try {
       const { refresh_token, email, scopes } = await google.exchangeCode(s, String(req.query.code || ''), pending.redirectUri);
-      await google.saveSettings(db, { google_refresh_token: refresh_token, google_account_email: email, google_scopes: scopes, google_connected_at: new Date().toISOString(), google_last_error: null }, req.user.id);
+      await google.saveSettings(db, { google_refresh_token: refresh_token, google_account_email: email, google_scopes: scopes, google_connected_at: new Date().toISOString(), google_last_error: null, meet_open_error: null }, req.user.id);
       await audit(db, req.user, 'setting', 0, 'google_connected', null, { account: email });
       back('connected');
     } catch (e) {

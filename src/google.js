@@ -12,8 +12,10 @@ const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
 const USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo';
 const CAL = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
-// meetings.space.settings: make the class links open (anyone with the link joins without "Ask to join").
-const MEET_SCOPE = 'https://www.googleapis.com/auth/meetings.space.settings';
+// meetings.space.created: the app makes open Meet rooms (anyone with the link joins without "Ask to join").
+// Open links: the app makes the Meet room itself (Meet REST API) with "anyone with the link joins", then puts it on the
+// calendar event. A room made by Google Calendar can't be changed by an app ("Permission denied on resource MeetingSpace").
+const MEET_SCOPE = 'https://www.googleapis.com/auth/meetings.space.created';
 const SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/calendar.events', MEET_SCOPE];
 const MEET_API = 'https://meet.googleapis.com/v2/spaces';
 const TZ = process.env.APP_TZ || 'Asia/Kolkata';
@@ -121,39 +123,64 @@ function eventBody(c, minutes) {
 }
 const meetLinkOf = ev => ev && (ev.hangoutLink || ev.conferenceData?.entryPoints?.find(p => p.entryPointType === 'video')?.uri) || null;
 
-async function createMeeting(db, s, c, minutes) {
+/** A calendar event with a Meet link: an open room made by the app when the setting is on, else Calendar's own room. */
+async function eventWithMeet(db, s, body, retryText) {
+  const space = await maybeOpenSpace(db, s);
+  if (space) {
+    const withRoom = { ...body, location: space.meetingUri, description: `${body.description}\nJoin: ${space.meetingUri}`, conferenceData: roomData(space) };
+    // Calendar normally shows the room as the event's Meet link; if it won't, the link is still in the place and the notes.
+    const ev = await calendar(db, s, 'POST', `${CAL}?conferenceDataVersion=1&sendUpdates=none`, withRoom)
+      .catch(() => calendar(db, s, 'POST', `${CAL}?sendUpdates=none`, { ...withRoom, conferenceData: undefined }));
+    return { meet_link: space.meetingUri, meet_event_id: ev.id };
+  }
   let ev = await calendar(db, s, 'POST', `${CAL}?conferenceDataVersion=1&sendUpdates=none`, {
-    ...eventBody(c, minutes),
-    conferenceData: { createRequest: { requestId: crypto.randomUUID(), conferenceSolutionKey: { type: 'hangoutsMeet' } } },
+    ...body, conferenceData: { createRequest: { requestId: crypto.randomUUID(), conferenceSolutionKey: { type: 'hangoutsMeet' } } },
   });
   // Google sometimes finishes creating the Meet room a moment later.
   for (let i = 0; i < 3 && !meetLinkOf(ev); i++) {
     await new Promise(r => setTimeout(r, 700));
     ev = await calendar(db, s, 'GET', `${CAL}/${encodeURIComponent(ev.id)}`);
   }
-  if (!meetLinkOf(ev)) throw new Error('Google created the event but no Meet link yet. Try "Create meeting link" again in a minute.');
-  await maybeOpen(db, s, meetLinkOf(ev));
+  if (!meetLinkOf(ev)) throw new Error(retryText);
   return { meet_link: meetLinkOf(ev), meet_event_id: ev.id };
 }
+const roomData = space => ({ conferenceId: space.meetingCode, conferenceSolution: { key: { type: 'hangoutsMeet' } },
+  entryPoints: [{ entryPointType: 'video', uri: space.meetingUri, label: space.meetingUri.replace('https://', '') }] });
+
+function createMeeting(db, s, c, minutes) {
+  return eventWithMeet(db, s, eventBody(c, minutes), 'Google created the event but no Meet link yet. Try "Create meeting link" again in a minute.');
+}
 // ---------- Open meeting links (Google Meet REST API) ----------
-/** The connection allows changing Meet settings (connected or reconnected after this was added). */
+/** The connection allows making Meet rooms (connected or reconnected after this was added). */
 const canOpenLinks = s => String(s.google_scopes || '').includes(MEET_SCOPE);
 const openLinksOn = s => s.meet_open_links === '1';
 const meetingCode = link => { const m = /meet\.google\.com\/([a-z]{3}-[a-z]{4}-[a-z]{3})/i.exec(String(link || '')); return m ? m[1].toLowerCase() : null; };
-/** Anyone with the link joins straight away (no "Ask to join"). Throws Google's message when it can't. */
-async function openMeetLink(db, s, link) {
-  const code = meetingCode(link);
-  if (!code) throw new Error('Not a Google Meet link');
-  return calendar(db, s, 'PATCH', `${MEET_API}/${code}?updateMask=config.accessType`, { config: { accessType: 'OPEN' } });
+/** A new Meet room where anyone with the link joins straight away (no "Ask to join"). Throws Google's message when it can't. */
+async function createOpenSpace(db, s) {
+  const sp = await calendar(db, s, 'POST', MEET_API, { config: { accessType: 'OPEN' } });
+  if (!sp || !sp.meetingUri) throw new Error('Google did not return a Meet link');
+  return sp;
 }
-/** After a new meeting: open it when the setting is on. Never fails the booking; the last problem shows in Settings. */
-async function maybeOpen(db, s, link) {
-  if (!openLinksOn(s) || !link) return;
+/** When the setting is on: an open room, or null (then Calendar makes the room). Never fails a booking; the problem shows in Settings. */
+async function maybeOpenSpace(db, s) {
+  if (!openLinksOn(s)) return null;
   try {
-    if (!canOpenLinks(s)) throw new Error('Reconnect the Google account in Settings so the app may open meeting links.');
-    await openMeetLink(db, s, link);
+    if (!canOpenLinks(s)) throw new Error('Reconnect the Google account in Settings so the app may make open meeting links.');
+    const sp = await createOpenSpace(db, s);
     if (s.meet_open_error) await saveSettings(db, { meet_open_error: null });
-  } catch (e) { await saveSettings(db, { meet_open_error: e.message }).catch(() => {}); }
+    return sp;
+  } catch (e) { await saveSettings(db, { meet_open_error: e.message }).catch(() => {}); return null; }
+}
+/** Swap an existing event's room for a new open one (same event, new link). Returns the new link. */
+async function reopenEvent(db, s, eventId) {
+  const space = await createOpenSpace(db, s);
+  const patch = { location: space.meetingUri, conferenceData: roomData(space) };
+  if (eventId) {
+    await calendar(db, s, 'PATCH', `${CAL}/${encodeURIComponent(eventId)}?conferenceDataVersion=1&sendUpdates=none`, patch)
+      .catch(() => calendar(db, s, 'PATCH', `${CAL}/${encodeURIComponent(eventId)}?sendUpdates=none`, { location: space.meetingUri }))
+      .catch(() => null); // the new link works even if the calendar entry can't be changed
+  }
+  return space.meetingUri;
 }
 
 // ---------- Course (regular classes) meeting: one weekly recurring event, one Meet link for the whole course ----------
@@ -169,18 +196,8 @@ function courseEventBody(e, minutes) {
     ...(days.length ? { recurrence: [`RRULE:FREQ=WEEKLY;BYDAY=${days.join(',')};UNTIL=${until}`] } : {}),
   };
 }
-async function createCourseMeeting(db, s, e, minutes) {
-  let ev = await calendar(db, s, 'POST', `${CAL}?conferenceDataVersion=1&sendUpdates=none`, {
-    ...courseEventBody(e, minutes),
-    conferenceData: { createRequest: { requestId: crypto.randomUUID(), conferenceSolutionKey: { type: 'hangoutsMeet' } } },
-  });
-  for (let i = 0; i < 3 && !meetLinkOf(ev); i++) {
-    await new Promise(r => setTimeout(r, 700));
-    ev = await calendar(db, s, 'GET', `${CAL}/${encodeURIComponent(ev.id)}`);
-  }
-  if (!meetLinkOf(ev)) throw new Error('Google created the event but no Meet link yet. Try again in a minute.');
-  await maybeOpen(db, s, meetLinkOf(ev));
-  return { meet_link: meetLinkOf(ev), meet_event_id: ev.id };
+function createCourseMeeting(db, s, e, minutes) {
+  return eventWithMeet(db, s, courseEventBody(e, minutes), 'Google created the event but no Meet link yet. Try again in a minute.');
 }
 
 /** A renewed course keeps its Meet link: the recurring event now runs to the new end date (on the new weekly days). */
@@ -194,6 +211,6 @@ const moveMeeting = (db, s, c, minutes) => calendar(db, s, 'PATCH', `${CAL}/${en
 const deleteMeeting = (db, s, eventId) => calendar(db, s, 'DELETE', `${CAL}/${encodeURIComponent(eventId)}?sendUpdates=none`);
 
 module.exports = {
-  SCOPES, MEET_SCOPE, SUGGESTED_ACCOUNT, canOpenLinks, openLinksOn, meetingCode, openMeetLink, setFetch, readSettings, saveSettings, isConnected, authUrl, exchangeCode, revoke,
+  SCOPES, MEET_SCOPE, SUGGESTED_ACCOUNT, canOpenLinks, openLinksOn, meetingCode, createOpenSpace, reopenEvent, setFetch, readSettings, saveSettings, isConnected, authUrl, exchangeCode, revoke,
   createMeeting, moveMeeting, deleteMeeting, createCourseMeeting, extendCourseMeeting,
 };
