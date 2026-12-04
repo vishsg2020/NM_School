@@ -37,6 +37,24 @@ async function findFamily(db, phoneNorm, lock = '') {
   const rows = await db.all(`SELECT * FROM families WHERE right(phone_norm, 9) = ? ${lock}`, [tail(phoneNorm)]);
   return rows.find(f => same(f.phone_norm, phoneNorm)) || null;
 }
+const MAX_PHONES = 3;        // signed-in phones per family; the oldest is signed out when a 4th signs in
+const PHONE_LINK_DAYS = 2;   // a link made in the family app for another phone
+// Country calling codes, longest first, to show "+971 •• ••• ••••" without the rest of the number.
+const CC = ['971', '968', '974', '973', '965', '966', '353', '880', '977', '234', '254', '212', '852', '886', '351', '358',
+  '91', '65', '60', '44', '49', '64', '61', '33', '31', '41', '27', '94', '92', '86', '81', '82', '39', '34', '46', '47', '45', '48', '43', '32', '30', '90', '20', '62', '63', '66', '84', '1', '7'];
+/** The number with only its country code showing: '+971 •• ••• ••••'. Never shows the last digits. */
+function masked(phone) {
+  const d = canon(phone);
+  const cc = CC.find(c => d.startsWith(c) && d.length - c.length >= 6) || '';
+  const n = d.length - cc.length; const groups = [];
+  for (let left = n; left > 0;) { const g = groups.length === 0 ? Math.min(4, left) : Math.min(3, left); groups.unshift('•'.repeat(g)); left -= g; }
+  return `${cc ? '+' + cc + ' ' : ''}${groups.join(' ')}`;
+}
+/** A short name for the phone from its browser, for "Signed in on…". */
+function deviceOf(req) {
+  const ua = String(req.headers['user-agent'] || '');
+  return /iPhone/i.test(ua) ? 'iPhone' : /iPad/i.test(ua) ? 'iPad' : /Android/i.test(ua) ? 'Android phone' : /Mac OS|Windows|Linux/i.test(ua) ? 'Computer' : 'Phone';
+}
 const newCode = () => familyCode(Array.from(crypto.randomBytes(8), b => ALPHABET[b % ALPHABET.length]).join(''));
 const plusDays = n => new Date(Date.now() + n * 864e5).toISOString();
 
@@ -205,7 +223,13 @@ module.exports.publicRoutes = (app, { db }) => {
   async function loadFamily(req) {
     const t = req.cookies && req.cookies[COOKIE];
     if (!t) return null;
-    return db.get(`SELECT f.* FROM family_sessions s JOIN families f ON f.id = s.family_id WHERE s.token_hash = ? AND s.expires_at > ?`, [hash(t), new Date().toISOString()]);
+    const f = await db.get(`SELECT f.*, s.token_hash AS session_hash, s.last_seen_at AS session_seen FROM family_sessions s JOIN families f ON f.id = s.family_id
+      WHERE s.token_hash = ? AND s.expires_at > ?`, [hash(t), new Date().toISOString()]);
+    // When this phone was last used (once an hour is enough).
+    if (f && (!f.session_seen || f.session_seen < new Date(Date.now() - 3600e3).toISOString())) {
+      await db.run('UPDATE family_sessions SET last_seen_at = ? WHERE token_hash = ?', [new Date().toISOString(), f.session_hash]).catch(() => {});
+    }
+    return f;
   }
   const fam = async (req, _res, next) => {
     try { req.family = await loadFamily(req); if (!req.family) throw new HttpError(401, 'Please sign in'); next(); } catch (e) { next(e); }
@@ -226,9 +250,25 @@ module.exports.publicRoutes = (app, { db }) => {
   // Feature use from the family pages (counted as the role "Family", never per family).
   app.post('/api/family/usage', fam, async (req, res) => { res.json({ ok: true, n: await require('../feature-use').ingest(db, 'family', req.body) }); });
 
+  // What the sign-in page shows for a link: the child's name and the number with only its country code. A phone that is
+  // already signed in to this family opens the family page instead (tapping the same link again is fine).
+  app.get('/api/family/link', async (req, res) => {
+    const code = String(req.query.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16);
+    const c = code ? await db.get(`SELECT fc.*, f.phone_norm, f.phone FROM family_codes fc JOIN families f ON f.id = fc.family_id WHERE fc.code_hash = ?`, [hash(code)]) : null;
+    if (!c) return res.json({ state: 'unknown' });
+    const me = await loadFamily(req).catch(() => null);
+    if (me && me.id === c.family_id) return res.json({ state: 'signed_in' });
+    const kids = await kidsOf(db, { phone_norm: c.phone_norm });
+    const state = c.used_at ? 'used' : c.expires_at < new Date().toISOString() || c.tries >= MAX_TRIES ? 'expired' : 'ok';
+    res.json({ state, number: masked(c.phone_norm), children: kids.map(k => k.first_name || k.student_name.split(' ')[0]) });
+  });
+
   app.post('/api/family/signin', async (req, res) => {
     const code = String(req.body.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16);
-    const phone = str(req.body.phone, { required: true, name: 'WhatsApp number', max: 30 });
+    // The last 4 digits of the WhatsApp number (the page shows only its country code), or the whole number.
+    const last4 = String(req.body.last4 || '').replace(/\D/g, '');
+    const phone = last4 ? null : str(req.body.phone, { required: true, name: 'WhatsApp number', max: 30 });
+    if (req.body.last4 !== undefined && last4.length !== 4) throw bad('Type the last 4 digits of your WhatsApp number', { field: 'Last 4 digits' });
     const key = `family|${req.ip}`;
     const fails = await db.get(`SELECT count FROM login_failures WHERE key = ? AND first_at > now() - interval '15 minutes'`, [key]);
     if (fails && fails.count >= 10) throw new HttpError(429, 'Too many tries. Please wait 15 minutes, or ask us on WhatsApp for a new link.');
@@ -240,13 +280,21 @@ module.exports.publicRoutes = (app, { db }) => {
       if (c) await db.run('UPDATE family_codes SET tries = tries + 1 WHERE id = ?', [c.id]);
       throw bad(msg);
     };
+    // Already signed in to this family on this phone: nothing to do.
+    const me = await loadFamily(req).catch(() => null);
+    if (c && me && me.id === c.family_id) return res.json({ ok: true, already: true });
     if (!c || c.used_at || c.expires_at < new Date().toISOString() || c.tries >= MAX_TRIES) await fail('This sign-in link has expired or was already used. Ask us on WhatsApp for a new one: +91 96452 09001');
-    if (!same(phone, c.phone_norm)) await fail('That WhatsApp number does not match this link. Type the number we message you on, with the country code.');
+    if (last4 ? !canon(c.phone_norm).endsWith(last4) : !same(phone, c.phone_norm)) {
+      await fail(last4 ? "Those aren't the last 4 digits of the WhatsApp number we message you on. Please check and try again." : 'That WhatsApp number does not match this link. Type the number we message you on, with the country code.');
+    }
     const token = linkToken(crypto.randomBytes(32).toString('base64url')); // a practice sign-in stays on the practice copy
     await db.tx(async t => {
       const r = await t.run('UPDATE family_codes SET used_at = ? WHERE id = ? AND used_at IS NULL', [new Date().toISOString(), c.id]);
       if (!r.rowCount) throw bad('This sign-in link was already used. Ask us on WhatsApp for a new one.');
-      await t.run('INSERT INTO family_sessions (token_hash, family_id, expires_at) VALUES (?, ?, ?)', [hash(token), c.family_id, plusDays(SESSION_DAYS)]);
+      await t.run('INSERT INTO family_sessions (token_hash, family_id, expires_at, device, last_seen_at) VALUES (?, ?, ?, ?, ?)', [hash(token), c.family_id, plusDays(SESSION_DAYS), deviceOf(req), new Date().toISOString()]);
+      // At most MAX_PHONES phones: the one used longest ago is signed out.
+      await t.run(`DELETE FROM family_sessions WHERE family_id = ? AND token_hash NOT IN (SELECT token_hash FROM family_sessions WHERE family_id = ?
+        ORDER BY COALESCE(last_seen_at, created_at) DESC LIMIT ${MAX_PHONES})`, [c.family_id, c.family_id]);
       await t.run('UPDATE families SET last_login_at = ? WHERE id = ?', [new Date().toISOString(), c.family_id]);
       await t.run('DELETE FROM family_sessions WHERE expires_at < ?', [new Date().toISOString()]);
     });
@@ -259,6 +307,27 @@ module.exports.publicRoutes = (app, { db }) => {
     if (t) await db.run('DELETE FROM family_sessions WHERE token_hash = ?', [hash(t)]);
     res.clearCookie(COOKIE, { path: '/' });
     res.json({ ok: true });
+  });
+
+  // Signed-in phones, and a link to sign in on another phone (made by the family; works once, for PHONE_LINK_DAYS).
+  app.get('/api/family/phones', fam, async (req, res) => {
+    const rows = await db.all(`SELECT token_hash, device, created_at, last_seen_at FROM family_sessions WHERE family_id = ? AND expires_at > ?
+      ORDER BY COALESCE(last_seen_at, created_at) DESC`, [req.family.id, new Date().toISOString()]);
+    res.json({ max: MAX_PHONES, last4: canon(req.family.phone_norm).slice(-4),
+      phones: rows.map(r => ({ device: r.device || 'Phone', since: r.created_at, last_seen: r.last_seen_at || r.created_at, this_phone: r.token_hash === req.family.session_hash })) });
+  });
+  app.post('/api/family/phones/link', fam, async (req, res) => {
+    const made = await db.get(`SELECT COUNT(*)::int AS n FROM family_codes WHERE family_id = ? AND made_by_family = 1 AND created_at > ?`, [req.family.id, new Date(Date.now() - 864e5).toISOString()]);
+    if (made.n >= 5) throw bad('You have made 5 links today. Please use one of those, or ask us on WhatsApp.');
+    const code = newCode();
+    await db.run('INSERT INTO family_codes (family_id, code_hash, expires_at, made_by_family) VALUES (?, ?, ?, 1)', [req.family.id, hash(code), plusDays(PHONE_LINK_DAYS)]);
+    const url = `${baseUrl(req)}/family?code=${code}`;
+    res.json({ url, days: PHONE_LINK_DAYS,
+      message: `Nalla Malayalam Language Academy family app: open this link on your phone and type the last 4 digits of our WhatsApp number to sign in. ${url}\n(It works once, for ${PHONE_LINK_DAYS} days.)` });
+  });
+  app.post('/api/family/phones/sign-out-others', fam, async (req, res) => {
+    const r = await db.run('DELETE FROM family_sessions WHERE family_id = ? AND token_hash <> ?', [req.family.id, req.family.session_hash]);
+    res.json({ ok: true, signed_out: r.rowCount });
   });
 
   // Home: each child with their current course (its student page token), the class to rate, and the teacher's notes.

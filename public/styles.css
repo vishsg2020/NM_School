@@ -1474,3 +1474,10 @@ body:has(.drawer-foot) .toast-zone { bottom: calc(78px + env(safe-area-inset-bot
   .cell-actions .rowcta { max-width: 230px; margin-left: auto; }
   .cell-actions .rowcta .btn { white-space: normal; }
 }
+/* Family sign-in: the number shows only its country code; four boxes for its last 4 digits */
+.fam-mask { font: 600 22px/1.3 var(--sans); letter-spacing: 1px; margin: 4px 0 14px; }
+.fam-d4 { display: flex; gap: 10px; }
+.fam-d4 input { width: 52px; height: 56px; text-align: center; font: 600 24px var(--sans); padding: 0; }
+.fam-ok { color: var(--green); margin: 4px 0 12px; }
+.fam-used p { margin: 10px 0; }
+.fam-ph-acts { display: grid; gap: 8px; margin: 10px 0; }

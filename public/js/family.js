@@ -1,4 +1,4 @@
-// Family login: sign in with the WhatsApp number and the code from our link; registration form; home for each child.
+// Family login: sign in with the code from our link and the last 4 digits of the WhatsApp number; registration form; home for each child.
 import { practiceBand, notePractice } from './practice-band.js';
 practiceBand(); // a link made during Demo time: yellow "Practice link" band
 import { mountStudentPage, payNow } from './student-page.js';
@@ -38,32 +38,96 @@ function downtime() {
 }
 
 // ---------- Sign in ----------
-function signIn(msg) {
+const WA_US = '<a href="https://wa.me/919645209001">+91 96452 09001</a>';
+/** From a link: the number shows only its country code and the family types its last 4 digits. Without a link: number + code. */
+async function signIn(msg) {
   document.body.classList.remove('fam-has-bar');
   tracker.page(null);
   const code = new URLSearchParams(location.search).get('code') || '';
   outBtn.classList.add('hidden'); sub.textContent = 'Family sign-in';
+  let link = null;
+  if (code) {
+    try { link = await call('GET', '/api/family/link?code=' + encodeURIComponent(code)); } catch (e) { if (e.downtime) return; link = null; }
+    // This phone is already signed in to this family: tapping the link again just opens the family page.
+    if (link && link.state === 'signed_in') { history.replaceState(null, '', '/family'); return start(); }
+    if (link && (link.state === 'used' || link.state === 'expired')) {
+      box.innerHTML = `<div class="fam-used"><h2 class="fam-h">${link.state === 'used' ? 'This link was used already' : 'This link has expired'}</h2>
+        <p>${link.state === 'used' ? 'Each link signs in one phone.' : 'Links work for a few days only.'} To use the app on this phone:</p>
+        <p><b>On a phone that is signed in:</b> Me → <b>Sign in on another phone</b>, and send the link to this phone.</p>
+        <p><b>Or</b> ask us for a new link:</p>
+        <a class="btn primary fb-send" href="https://wa.me/919645209001" target="_blank" rel="noopener">WhatsApp us · +91 96452 09001</a></div>`;
+      return;
+    }
+  }
+  const quick = link && link.state === 'ok';
+  const who = quick && link.children.length ? `${link.children.join(' and ')}'s family · ` : '';
   box.innerHTML = `<form id="si" novalidate>
     <h2 class="fam-h">Sign in</h2>
-    <p class="muted">For families of Nalla Malayalam Language Academy.</p>
+    <p class="muted">${esc(who)}Nalla Malayalam Language Academy</p>
     ${msg ? `<p class="fb-note">${esc(msg)}</p>` : ''}
-    <div class="field"><label for="si-ph">WhatsApp number</label><input id="si-ph" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="With country code, e.g. +971 50 123 4567" required></div>
+    ${quick ? `<div class="field"><span class="label">Your WhatsApp number</span><div class="fam-mask">${esc(link.number)}</div>
+        <label for="si-d0">Type its last 4 digits</label>
+        <div class="fam-d4" role="group" aria-label="Last 4 digits">${[0, 1, 2, 3].map(i => `<input id="si-d${i}" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="Digit ${i + 1}">`).join('')}</div></div>
+      <input type="hidden" name="code" value="${esc(code)}"><p class="fam-ok small">✓ Code from the link filled in</p>`
+    : `<div class="field"><label for="si-ph">WhatsApp number</label><input id="si-ph" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="With country code, e.g. +971 50 123 4567" required></div>
     <div class="field"><label for="si-code">Sign-in code</label><input id="si-code" name="code" class="fam-code" value="${esc(code.replace(/(.{4})(?=.)/g, '$1 '))}" autocomplete="one-time-code" autocapitalize="characters" required>
-      <p class="small muted">${code ? 'Filled in from the link we sent you.' : 'Open the link we sent you on WhatsApp, or type the code from it.'}</p></div>
+      <p class="small muted">Open the link we sent you on WhatsApp, or type the code from it.</p></div>`}
     <button class="btn primary fb-send" type="submit">Sign in</button>
     <p class="fb-err" id="si-err" role="alert"></p>
-    <p class="small muted">You stay signed in on this phone. On a new phone, ask us on WhatsApp for a new link: <a href="https://wa.me/919645209001">+91 96452 09001</a>.</p>
+    <p class="small muted">You stay signed in on this phone. Tapping the link again later just opens your page. Questions? WhatsApp ${WA_US}.</p>
   </form>`;
   const f = box.querySelector('#si');
+  const digits = [...f.querySelectorAll('.fam-d4 input')];
+  // One digit per box: typing moves on, backspace moves back, pasting 4 digits fills them all.
+  digits.forEach((d, i) => {
+    d.addEventListener('input', () => {
+      const v = d.value.replace(/\D/g, '');
+      if (v.length > 1) { v.slice(0, 4 - i).split('').forEach((x, k) => { digits[i + k].value = x; }); digits[Math.min(3, i + v.length - 1)].focus(); }
+      else { d.value = v; if (v && i < 3) digits[i + 1].focus(); }
+      if (digits.every(x => x.value)) f.requestSubmit();
+    });
+    d.addEventListener('keydown', e => { if (e.key === 'Backspace' && !d.value && i > 0) { digits[i - 1].focus(); digits[i - 1].value = ''; } });
+  });
   f.addEventListener('submit', async ev => {
     ev.preventDefault();
-    const btn = f.querySelector('button'); btn.disabled = true; f.querySelector('#si-err').textContent = '';
+    const btn = f.querySelector('button'); f.querySelector('#si-err').textContent = '';
+    const last4 = digits.map(x => x.value).join('');
+    if (quick && last4.length < 4) { f.querySelector('#si-err').textContent = 'Type the last 4 digits of your WhatsApp number'; digits.find(x => !x.value).focus(); return; }
+    btn.disabled = true;
     try {
-      await call('POST', '/api/family/signin', { phone: f.phone.value, code: f.code.value });
+      await call('POST', '/api/family/signin', quick ? { code: f.code.value, last4 } : { phone: f.phone.value, code: f.code.value });
       history.replaceState(null, '', '/family'); start();
-    } catch (e) { if (e.downtime) return; f.querySelector('#si-err').textContent = e.message; btn.disabled = false; }
+    } catch (e) {
+      if (e.downtime) return;
+      f.querySelector('#si-err').textContent = e.message; btn.disabled = false;
+      if (quick) { digits.forEach(x => { x.value = ''; }); digits[0].focus(); }
+    }
   });
-  (f.code.value ? f.phone : f.code).focus();
+  if (quick) digits[0].focus(); else (f.code.value ? f.phone : f.code).focus();
+}
+
+/** Me → Sign in on another phone: the phones signed in, and a link for one more. */
+async function otherPhones(el) {
+  el.innerHTML = '<p class="small muted">Loading…</p>';
+  let d; try { d = await call('GET', '/api/family/phones'); } catch (e) { el.innerHTML = `<p class="fb-err">${esc(e.message)}</p>`; return; }
+  const ago = at => `${day(at.slice(0, 10))}`;
+  el.innerHTML = `<p>Send a link to the other phone (for example the other parent). It works once, for 2 days.
+      On that phone: open the link and type the last 4 digits of <b>this</b> WhatsApp number (…${esc(d.last4)}).</p>
+    <div class="fam-ph-acts"><button class="btn primary fb-send" type="button" id="ph-wa">Send on WhatsApp</button><button class="btn fb-send" type="button" id="ph-copy">Copy link</button></div>
+    <p class="fb-err" id="ph-err" role="alert"></p>
+    <p class="small"><b>Signed in (${d.phones.length} of ${d.max}):</b> ${d.phones.map(p => `${esc(p.device)}${p.this_phone ? ' (this phone)' : ` · last used ${esc(ago(p.last_seen))}`}`).join(' · ')}</p>
+    ${d.phones.length > 1 ? '<button class="btn fb-send" type="button" id="ph-out">Sign out the other phones</button>' : ''}
+    <p class="small muted">Up to ${d.max} phones: when another one signs in, the phone used longest ago is signed out.</p>`;
+  const err = el.querySelector('#ph-err');
+  const make = async () => { err.textContent = ''; try { return await call('POST', '/api/family/phones/link'); } catch (e) { err.textContent = e.message; return null; } };
+  el.querySelector('#ph-wa').addEventListener('click', async () => { const l = await make(); if (l) window.open(`https://wa.me/?text=${encodeURIComponent(l.message)}`, '_blank', 'noopener'); });
+  el.querySelector('#ph-copy').addEventListener('click', async ev => {
+    const l = await make(); if (!l) return;
+    try { await navigator.clipboard.writeText(l.message); ev.target.textContent = 'Copied ✓'; } catch { err.textContent = l.url; }
+  });
+  el.querySelector('#ph-out')?.addEventListener('click', async () => {
+    try { await call('POST', '/api/family/phones/sign-out-others'); otherPhones(el); } catch (e) { err.textContent = e.message; }
+  });
 }
 
 // ---------- Registration / profile form ----------
@@ -428,6 +492,8 @@ async function home(me, kidId) {
         <div class="fam-me-list">
           <button class="fam-me-row" type="button" id="fam-edit"><span>👤</span><span><b>${esc(kid.name)}'s profile and your details</b><span class="small muted">Name, contact, address, event news</span></span></button>
           <button class="fam-me-row" type="button" id="fam-fees"><span>💳</span><span><b>Fees</b><span class="small muted">What is due, Pay now and receipts</span></span>${dueTag(spData)}</button>
+          <button class="fam-me-row" type="button" id="fam-phones"><span>📱</span><span><b>Sign in on another phone</b><span class="small muted">Get a link for a second phone</span></span></button>
+          <section class="fam-pset hidden" id="fam-ph"><div id="fam-ph-in"></div></section>
           <button class="fam-me-row" type="button" id="fam-bell"><span>🔔</span><span><b>Notifications</b><span class="small muted">What this phone is told about</span></span></button>
           <section class="fam-pset hidden" id="fam-pset"><div id="fam-pset-in"></div></section>
           <a class="fam-me-row" href="https://wa.me/919645209001" target="_blank" rel="noopener"><span>💬</span><span><b>WhatsApp us</b><span class="small muted">+91 96452 09001</span></span></a>
@@ -437,6 +503,9 @@ async function home(me, kidId) {
       el.querySelector('#fam-edit').addEventListener('click', () => profileForm(kid, { registering: false, done: () => start(kid.id) }));
       el.querySelector('#fam-signout').addEventListener('click', () => outBtn.click());
       el.querySelector('#fam-fees').addEventListener('click', () => go('fees'));
+      el.querySelector('#fam-phones').addEventListener('click', () => {
+        const p = el.querySelector('#fam-ph'); if (p.classList.toggle('hidden') === false) otherPhones(el.querySelector('#fam-ph-in'));
+      });
       el.querySelector('#fam-bell').addEventListener('click', () => {
         const p = el.querySelector('#fam-pset'); const open = p.classList.toggle('hidden') === false;
         if (open) mountPushSettings(el.querySelector('#fam-pset-in'), { call, base: '/api/family/push' });
@@ -464,5 +533,5 @@ async function start(kidId) {
 }
 
 outBtn.addEventListener('click', async () => { await turnOff(call, '/api/family/push').catch(() => {}); await call('POST', '/api/family/signout').catch(() => {}); signIn('You are signed out.'); });
-// A new link always signs in again (even if this phone is signed in as another family).
+// A link: the sign-in page (or straight to the family page when this phone is already signed in to that family).
 if (new URLSearchParams(location.search).get('code')) signIn(); else start();
