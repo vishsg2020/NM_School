@@ -5,7 +5,7 @@ export const TEACHERS = [
   "id": "ajay",
   "ml": "അജയ് സാർ",
   "en": "Ajay Sir",
-  "role": "Director, Nalla Malayalam",
+  "role": "Director, Nalla Malayalam Language Academy",
   "notes": [
    {
     "src": "S25",

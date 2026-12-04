@@ -6,7 +6,7 @@
 @font-face { font-family: Plex; src: url(fonts/ibm-plex-sans-latin-600-normal.woff2) format('woff2'); font-weight: 600; font-display: swap; }
 
 :root {
-  /* Nalla Malayalam brand green (logo) — for the logo, highlights and large colour areas.
+  /* Nalla Malayalam Language Academy brand green (logo) — for the logo, highlights and large colour areas.
      Text never sits in white on it (2.3:1); text-bearing greens use the darker shades below. */
   --brand: #6ABD45;
   --brand-ink: #16380D;      /* text on brand green: 5.6:1 */

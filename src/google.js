@@ -113,8 +113,8 @@ async function calendar(db, s, method, url, body) {
 
 function eventBody(c, minutes) {
   return {
-    summary: `Nalla Malayalam pre-test: ${c.student_name} (${c.lead_id})`,
-    description: 'Malayalam pre-test assessment with Nalla Malayalam.',
+    summary: `Nalla Malayalam Language Academy pre-test: ${c.student_name} (${c.lead_id})`,
+    description: 'Malayalam pre-test assessment with Nalla Malayalam Language Academy.',
     start: { dateTime: `${c.pretest_at}:00`, timeZone: TZ },
     end: { dateTime: `${addMinutes(c.pretest_at, minutes)}:00`, timeZone: TZ },
   };
@@ -163,7 +163,7 @@ function courseEventBody(e, minutes) {
   const start = `${e.start_date}T${e.slot_time}`;
   const until = (e.end_date || e.start_date).replace(/-/g, '') + 'T235959Z';
   return {
-    summary: `Nalla Malayalam class: ${e.title}`,
+    summary: `Nalla Malayalam Language Academy class: ${e.title}`,
     description: 'Malayalam classes with Nalla Malayalam Language Academy. The same Meet link is used for every class.',
     start: { dateTime: `${start}:00`, timeZone: TZ }, end: { dateTime: `${addMinutes(start, minutes)}:00`, timeZone: TZ },
     ...(days.length ? { recurrence: [`RRULE:FREQ=WEEKLY;BYDAY=${days.join(',')};UNTIL=${until}`] } : {}),

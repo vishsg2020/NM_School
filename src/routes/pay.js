@@ -78,7 +78,7 @@ module.exports = (app, { db , access }) => {
     const month = pickMonth(req.query.month);
     const s = await statement(db, month);
     const ExcelJS = require('exceljs');
-    const wb = new ExcelJS.Workbook(); wb.creator = 'Nalla Malayalam';
+    const wb = new ExcelJS.Workbook(); wb.creator = 'Nalla Malayalam Language Academy';
     const money = '"₹"#,##0';
     const sum = wb.addWorksheet('Summary');
     sum.columns = [

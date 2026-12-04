@@ -71,14 +71,14 @@ async function buildWorkbook(db, data, month, user) {
   ]);
 
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Nalla Malayalam school app';
+  wb.creator = 'Nalla Malayalam Language Academy school app';
   wb.created = new Date();
   wb.title = `Monthly report ${monthName(month)}`;
 
   // 1. Summary
   const ws = wb.addWorksheet('Summary');
   ws.columns = [{ width: 40 }, { width: 22 }];
-  ws.addRow(['Nalla Malayalam — Monthly report']).font = { bold: true, size: 16, color: { argb: GREEN } };
+  ws.addRow(['Nalla Malayalam Language Academy — Monthly report']).font = { bold: true, size: 16, color: { argb: GREEN } };
   ws.addRow([monthName(month)]).font = { bold: true, size: 13 };
   const ist = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
   ws.addRow([`Downloaded ${ist} IST by ${user.name}. "Now" figures are as of ${data.today}.`]).font = { italic: true, color: { argb: 'FF5F6B65' } };

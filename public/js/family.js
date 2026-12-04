@@ -95,7 +95,7 @@ async function profileForm(kid, { registering, done }) {
     <div class="grid2"><div class="field"><label for="pf-location">City, country</label><input id="pf-location" name="location" class="${pre(p.location)}" value="${esc(p.location)}" maxlength="80"></div>
       <div class="field"><label for="pf-family_tz">Time zone</label><select id="pf-family_tz" name="family_tz" class="${pre(p.family_tz)}">${zoneOptions(p.family_tz)}</select></div></div>
     <div class="field"><label for="pf-address">Postal address (for the book set)</label><textarea id="pf-address" name="address" class="${pre(p.address)}" maxlength="300" rows="2">${esc(p.address)}</textarea></div>
-    <fieldset class="fam-fs"><legend>Tell you about Nalla Malayalam events and workshops?</legend>
+    <fieldset class="fam-fs"><legend>Tell you about Nalla Malayalam Language Academy events and workshops?</legend>
       <div class="fam-chips">${chips('events_optin', [['yes', 'Yes'], ['no', 'No']], p.events_optin)}</div>
       <div class="fam-chips ${p.events_optin === 'yes' ? '' : 'hidden'}" id="pf-ch">${chips('events_channels', [['whatsapp', 'WhatsApp'], ['email', 'Email'], ['call', 'Call']], p.events_channels.length ? p.events_channels : ['whatsapp'], 'checkbox')}</div></fieldset>
     ${p.course ? `<h3 class="fam-sec">Course <span class="muted">(set by us)</span></h3><p class="fb-note">${esc(p.course.course)} · ${p.course.class_mode === '1:1' ? 'One to one' : 'Batch of ' + esc(p.course.class_mode.split(':')[0])} · ${p.course.total_classes} classes<br>Teacher ${esc(p.course.teacher)}</p>` : ''}

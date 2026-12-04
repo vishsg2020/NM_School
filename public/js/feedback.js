@@ -40,9 +40,9 @@ function wireStars(form) {
 
 (async () => {
   let f;
-  try { f = await api('GET'); } catch { done('Link not found', 'Please check the link you received, or contact Nalla Malayalam.'); return; }
+  try { f = await api('GET'); } catch { done('Link not found', 'Please check the link you received, or contact Nalla Malayalam Language Academy.'); return; }
   if (f.state === 'submitted') { done('Thank you! 🙏', 'Your feedback has already been received.'); return; }
-  if (f.state === 'expired') { done('This link has expired', 'Please ask Nalla Malayalam for a new link if you would like to share feedback.'); return; }
+  if (f.state === 'expired') { done('This link has expired', 'Please ask Nalla Malayalam Language Academy for a new link if you would like to share feedback.'); return; }
 
   if (f.kind === 'class') {
     sub.textContent = "How was today's class?";
@@ -56,7 +56,7 @@ function wireStars(form) {
         <textarea id="c" name="comment" maxlength="1000" placeholder="Your comments"></textarea>
         <div class="fb-err" role="alert"></div>
         <button class="btn primary fb-send" type="submit">Send feedback</button>
-        <p class="fb-foot">Shared only with Nalla Malayalam staff.</p>
+        <p class="fb-foot">Shared only with Nalla Malayalam Language Academy staff.</p>
       </form>`;
   } else {
     sub.textContent = `Course feedback · ${f.course} · ${f.total_classes} classes`;
@@ -65,7 +65,7 @@ function wireStars(form) {
         ${stars('teacher_rating', `Teacher (${f.teacher})`)}
         ${stars('content_rating', 'Course content')}
         ${stars('progress_rating', f.student ? `${f.student}'s progress` : 'Progress')}
-        <fieldset class="fb-nps"><legend>How likely are you to recommend Nalla Malayalam to a friend?</legend>
+        <fieldset class="fb-nps"><legend>How likely are you to recommend Nalla Malayalam Language Academy to a friend?</legend>
           <div class="nps-row">${Array.from({ length: 11 }, (_, n) => `<label><input type="radio" name="nps" value="${n}"><span>${n}</span></label>`).join('')}</div>
           <div class="nps-ends"><span>Not likely</span><span>Very likely</span></div></fieldset>
         <fieldset class="fb-tags"><legend>Would you like to continue?</legend>
@@ -74,7 +74,7 @@ function wireStars(form) {
         <textarea id="c" name="comment" maxlength="1000"></textarea>
         <div class="fb-err" role="alert"></div>
         <button class="btn primary fb-send" type="submit">Send feedback</button>
-        <p class="fb-foot">Shared only with Nalla Malayalam staff.</p>
+        <p class="fb-foot">Shared only with Nalla Malayalam Language Academy staff.</p>
       </form>`;
   }
   const form = document.getElementById('f');

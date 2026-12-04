@@ -150,7 +150,7 @@ function renderLogin(message) {
   app.innerHTML = html`<div class="login-wrap">
     <div class="login-art">
       <img class="login-logo" src="img/logo-white.png" alt="" width="640" height="784">
-      <h1 class="sr-only">Nalla Malayalam</h1>
+      <h1 class="sr-only">Nalla Malayalam Language Academy</h1>
       <p>Pre-tests, admissions, classes and fees for the online school, in one place.</p>
     </div>
     <main class="login-form">
@@ -184,11 +184,11 @@ function renderShell() {
   }).join('');
   app.innerHTML = `
     <div class="topbar"><button type="button" id="menu-btn" aria-expanded="false" aria-controls="side">Menu</button>
-      <img class="brand-mark" src="img/mark-green.png" alt="" width="160" height="164"><strong>Nalla Malayalam</strong>
+      <img class="brand-mark" src="img/mark-green.png" alt="" width="160" height="164"><strong>Nalla Malayalam Language Academy</strong>
       <span class="spacer"></span><button type="button" class="bell" data-bell aria-label="Notifications"><span aria-hidden="true">🔔</span><span class="bell-label">Notifications</span><span class="bell-n hidden" data-bell-count></span></button></div>
     <div class="shell">
       <nav class="side" id="side" aria-label="Main">
-        <a class="brand" href="#/dashboard" aria-label="Nalla Malayalam, go to dashboard">
+        <a class="brand" href="#/dashboard" aria-label="Nalla Malayalam Language Academy, go to dashboard">
           <img class="brand-logo" src="img/logo-green.png" alt="" width="480" height="588">
           <span class="brand-sub">Nalla Malayalam Language Academy</span></a>
         <div class="side-bell"><button type="button" class="bell" data-bell aria-label="Notifications"><span aria-hidden="true">🔔</span><span class="bell-label">Notifications</span><span class="bell-n hidden" data-bell-count></span></button></div>

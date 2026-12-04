@@ -68,17 +68,17 @@ async function renderGeneral(page, { query }) {
     
       <p class="small muted">Do this once, signed in to Google as <strong>${account}</strong>. It is free.</p>
       <ol class="steps">
-        <li>Open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud Console → New project</a>. Name it, e.g. <code>Nalla Malayalam app</code>, and create it.</li>
+        <li>Open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud Console → New project</a>. Name it, e.g. <code>Nalla Malayalam Language Academy app</code>, and create it.</li>
         <li>Open <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener">Google Calendar API</a> for that project and click <b>Enable</b>.</li>
         <li>Open <a href="https://console.cloud.google.com/apis/library/meet.googleapis.com" target="_blank" rel="noopener">Google Meet REST API</a> and click <b>Enable</b> (needed for open meeting links).</li>
-        <li>Open <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a> → <b>Get started</b>. App name <code>Nalla Malayalam</code>, support email <code>${account}</code>, audience <b>External</b>, contact email <code>${account}</code>. Agree and create.</li>
+        <li>Open <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a> → <b>Get started</b>. App name <code>Nalla Malayalam Language Academy</code>, support email <code>${account}</code>, audience <b>External</b>, contact email <code>${account}</code>. Agree and create.</li>
         <li>In <b>Data access</b> → <b>Add or remove scopes</b>, add <code>.../auth/calendar.events</code>, <code>.../auth/meetings.space.settings</code>, <code>openid</code> and <code>email</code>. Save.</li>
         <li>In <b>Audience</b>, click <b>Publish app</b> so the status is <b>In production</b>. (In “Testing” the connection stops working after 7 days.) Google does not need to review it for this use.</li>
         <li>In <b>Clients</b> → <b>Create client</b>: type <b>Web application</b>. Under <b>Authorized redirect URIs</b> add this address exactly:
           <div class="row"><span class="codeline" id="redir">${g.redirect_uri}</span><button class="btn small" type="button" id="copy-redir">Copy</button></div>
           <span class="small muted">Add the same path for every address the app is opened from (stage and production) so each can connect.</span></li>
         <li>Click <b>Create</b>, then copy the <b>Client ID</b> and <b>Client secret</b> into the form below and save.</li>
-        <li>Click <b>Connect Google account</b> above and sign in as <strong>${account}</strong>. Google will say the app is unverified: click <b>Advanced</b> → <b>Go to Nalla Malayalam</b>, then allow calendar and Meet settings access.</li>
+        <li>Click <b>Connect Google account</b> above and sign in as <strong>${account}</strong>. Google will say the app is unverified: click <b>Advanced</b> → <b>Go to Nalla Malayalam Language Academy</b>, then allow calendar and Meet settings access.</li>
       </ol>
       <form id="g-form" novalidate>
         <div class="grid2">
@@ -93,7 +93,7 @@ async function renderGeneral(page, { query }) {
     <section class="panel"><h2>Email notifications</h2>
       <form id="em-form" novalidate><label class="check"><input type="checkbox" name="enabled" ${em.enabled ? 'checked' : ''}> Send emails as well as in-app notifications</label></form>
       <p class="small muted">Used for urgent onboarding alerts (to Admin and Manager), flagged or removed students (to Admin), and study material to send (to the Manager). In-app notifications always work.</p>
-      ${raw(em.configured ? `<p class="small">Sending from <b>${esc(em.from)}</b>.</p>` : '<div class="notice warn">Not set up yet. Create a free account at resend.com, verify your domain, then add <b>RESEND_API_KEY</b> and <b>EMAIL_FROM</b> (e.g. <code>Nalla Malayalam &lt;alerts@yourdomain&gt;</code>) in Netlify → Environment variables, and redeploy.</div>')}
+      ${raw(em.configured ? `<p class="small">Sending from <b>${esc(em.from)}</b>.</p>` : '<div class="notice warn">Not set up yet. Create a free account at resend.com, verify your domain, then add <b>RESEND_API_KEY</b> and <b>EMAIL_FROM</b> (e.g. <code>Nalla Malayalam Language Academy &lt;alerts@yourdomain&gt;</code>) in Netlify → Environment variables, and redeploy.</div>')}
       <div class="row"><button class="btn small" type="button" id="em-test" ${em.configured ? '' : 'disabled'}>Send a test email to me</button></div>
     </section>
 

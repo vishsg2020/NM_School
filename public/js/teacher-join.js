@@ -1,4 +1,4 @@
-// Teacher registration (/teacher-join): the WhatsApp number and the code from the Nalla Malayalam team, then five short
+// Teacher registration (/teacher-join): the WhatsApp number and the code from the Nalla Malayalam Language Academy team, then five short
 // steps: about you, what you teach, your hours, for our website (optional), documents and login. Each step is saved
 // when the teacher taps Next, so they can stop and come back with the same code within 7 days.
 import { practiceBand, notePractice } from './practice-band.js';
@@ -30,7 +30,7 @@ function join(msg) {
   const code = new URLSearchParams(location.search).get('code') || '';
   sub.textContent = 'Teacher registration';
   box.innerHTML = `<h2 class="fam-h">Join as a teacher</h2>
-    <p class="small muted">Type your WhatsApp number and the code the Nalla Malayalam team sent you.</p>
+    <p class="small muted">Type your WhatsApp number and the code the Nalla Malayalam Language Academy team sent you.</p>
     ${msg ? `<p class="fb-err">${esc(msg)}</p>` : ''}
     <form id="tj-join" novalidate>
       <div class="field"><label for="tj-ph">Your WhatsApp number</label><input id="tj-ph" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="With country code, e.g. +91 98470 12345" required></div>
@@ -143,7 +143,7 @@ function show(i) {
       <fieldset><legend>Specialities</legend>${chips('specialities', c.specialities, split(t.specialities))}</fieldset>
       <div class="field"><label for="tj-motto_ml">A line in Malayalam (your motto or a favourite line)</label><input id="tj-motto_ml" name="motto_ml" maxlength="200" lang="ml" value="${val(t.motto_ml)}"></div>
       <div class="field"><label for="tj-favourite_work">Favourite Malayalam book or poem</label><input id="tj-favourite_work" name="favourite_work" maxlength="120" value="${val(t.favourite_work)}"></div>
-      <label class="check"><input type="checkbox" name="show_on_website" ${t.show_on_website ? 'checked' : ''}> Show me on the Nalla Malayalam website</label>`);
+      <label class="check"><input type="checkbox" name="show_on_website" ${t.show_on_website ? 'checked' : ''}> Show me on the Nalla Malayalam Language Academy website</label>`);
     photoPicker(box, 'web_photo', t.has_web_photo, 1400);
     onNext(f, async () => {
       me.teacher = (await call('PUT', '/api/teacher-join/step/website', { ...Object.fromEntries(['display_name', 'name_ml', 'web_bio', 'motto_ml', 'favourite_work'].map(k => [k, f[k].value])),
@@ -170,7 +170,7 @@ function hoursStep() {
 function finishStep() {
   const t = me.teacher;
   const f = frame(4, `<fieldset><legend>ID proof (optional)</legend>
-      <p class="small muted">Aadhaar, passport or driving licence: a photo or PDF. Only the Nalla Malayalam Manager and Admin can see it.</p>
+      <p class="small muted">Aadhaar, passport or driving licence: a photo or PDF. Only the Nalla Malayalam Language Academy Manager and Admin can see it.</p>
       <div class="tj-doc" id="tj-doc">${t.has_id_proof ? '✓ Uploaded' : 'Not uploaded'}</div>
       <label class="btn small" for="tj-file-id">Choose a file</label><input id="tj-file-id" class="sr-only" type="file" accept="image/*,application/pdf"></fieldset>
     ${t.has_login ? '<p class="small">You already have a login for the app: sign in with it as usual.</p>' : `
@@ -179,7 +179,7 @@ function finishStep() {
       <div class="field"><label for="tj-pw">Password *</label><input id="tj-pw" name="password" type="password" autocomplete="new-password" minlength="10" required><div class="hint">At least 10 characters.</div></div>
       <div class="field"><label for="tj-pw2">Password again *</label><input id="tj-pw2" name="password2" type="password" autocomplete="new-password" required></div></fieldset>`}
     <div class="field"><label for="tj-sugg">Any suggestion for us? (optional)</label><textarea id="tj-sugg" name="suggestion" rows="2" maxlength="1000" placeholder="Anything that would help you or the children."></textarea></div>
-    <label class="check"><input type="checkbox" name="terms"> I agree to the Nalla Malayalam teacher terms and the child-safety rules *</label>
+    <label class="check"><input type="checkbox" name="terms"> I agree to the Nalla Malayalam Language Academy teacher terms and the child-safety rules *</label>
     <label class="check"><input type="checkbox" name="parents_consent" checked> Parents may see my photo and “about me”</label>`);
   const inp = f.querySelector('#tj-file-id'); const doc = f.querySelector('#tj-doc');
   inp.addEventListener('change', async () => {
@@ -204,7 +204,7 @@ function done(active) {
   const first = me.teacher.name.split(' ')[0];
   box.innerHTML = `<div class="tj-done" aria-hidden="true">🎉</div><h2 class="fam-h tj-center">Thank you, ${esc(first)}!</h2>
     <p class="tj-center">${active ? 'Your registration is saved. You can sign in to the app now with your email and password.'
-    : 'Your registration is with the Nalla Malayalam team. We will WhatsApp you about the next step (a short interview and a demo class). You can sign in to the app once the team starts you teaching.'}</p>
+    : 'Your registration is with the Nalla Malayalam Language Academy team. We will WhatsApp you about the next step (a short interview and a demo class). You can sign in to the app once the team starts you teaching.'}</p>
     <p class="tj-center"><a class="btn primary" href="/">Go to the app</a></p>`;
   window.scrollTo(0, 0);
 }

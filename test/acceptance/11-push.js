@@ -54,7 +54,7 @@ test('Push notifications: devices, choices, events, timed class pushes, once onl
     assert.deepEqual((await db.all(`SELECT kind FROM push_off WHERE owner = ?`, [PUSH.userOwner((await db.get(`SELECT id FROM users WHERE email = 't1@x.in'`)).id)])).map(x => x.kind), ['class_update']);
     // Send me a test.
     r = await T1.post('/api/push/test', {});
-    assert.equal(r.status, 200); assert.equal(to('t1').at(-1).title, 'Nalla Malayalam: test notification');
+    assert.equal(r.status, 200); assert.equal(to('t1').at(-1).title, 'Nalla Malayalam Language Academy: test notification');
 
     // A family signs in and turns notifications on.
     const e = await db.get(`SELECT e.id, e.student_id, c.phone FROM enrollments e JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id

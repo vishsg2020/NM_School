@@ -37,7 +37,7 @@ export async function mountStudentPage(box, token, { setSub = () => {}, extraTop
     if (!r.ok) throw new Error();
     s = await r.json();
   } catch {
-    box.innerHTML = '<div class="fb-done"><div class="fb-big">Page not found</div><p>Please check the link, or ask Nalla Malayalam for a new one.</p></div>';
+    box.innerHTML = '<div class="fb-done"><div class="fb-big">Page not found</div><p>Please check the link, or ask Nalla Malayalam Language Academy for a new one.</p></div>';
     return null;
   }
   setSub(`${s.student} · ${s.course} · ${s.class_mode}`);
@@ -56,9 +56,9 @@ export async function mountStudentPage(box, token, { setSub = () => {}, extraTop
         <div class="ac-code" id="ac-code">${esc(c.code)}</div>
         ${c.valid_until ? `<div class="small">Use it by ${esc(dateText(c.valid_until))}</div>` : ''}
         <div class="ac-btns"><button type="button" class="ac-btn" id="ac-copy">Copy code</button><a class="ac-btn primary" href="${esc(c.shop_url)}" target="_blank" rel="noopener">Shop KVS Bundles ↗</a></div></section>` : ''}
-      ${ac.community_url ? `<section class="ac-card"><b>Join the Nalla Malayalam family</b><p class="small">Our WhatsApp community: stories, tips and news for parents.</p>
+      ${ac.community_url ? `<section class="ac-card"><b>Join the Nalla Malayalam Language Academy family</b><p class="small">Our WhatsApp community: stories, tips and news for parents.</p>
         <a class="ac-wa" href="${esc(ac.community_url)}" target="_blank" rel="noopener">Join the WhatsApp community</a></section>` : ''}
-      ${ac.ask_events ? `<section class="ac-card"><b>Events and workshops</b><p class="small">Would you like to hear about Nalla Malayalam events and workshops?</p>
+      ${ac.ask_events ? `<section class="ac-card"><b>Events and workshops</b><p class="small">Would you like to hear about Nalla Malayalam Language Academy events and workshops?</p>
         <form id="ac-ev" novalidate>
           <label class="ac-row"><input type="radio" name="optin" value="yes" ${yes ? 'checked' : ''}> Yes, tell me</label>
           <label class="ac-row"><input type="radio" name="optin" value="no" ${ev.optin === 'no' ? 'checked' : ''}> No, thank you</label>

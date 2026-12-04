@@ -178,7 +178,7 @@ module.exports = (app, { db, access }) => {
     const url = `${baseUrl(req)}/family?code=${code}`;
     const first = s.first_name || s.student_name.split(' ')[0];
     const message = s.registered_at
-      ? `Hi! Here is your Nalla Malayalam family sign-in link for ${first}'s classes: ${url}\nOpen it and type this WhatsApp number to sign in. The link works once and for ${CODE_DAYS} days.\n– Nalla Malayalam Language Academy`
+      ? `Hi! Here is your Nalla Malayalam Language Academy family sign-in link for ${first}'s classes: ${url}\nOpen it and type this WhatsApp number to sign in. The link works once and for ${CODE_DAYS} days.\n– Nalla Malayalam Language Academy`
       : `Welcome to Nalla Malayalam Language Academy! 🙏\nPlease open this link to check ${first}'s details and finish registration (2 minutes): ${url}\nType this WhatsApp number to sign in. After that you can see classes, fees and the teacher's notes any time.\n– Nalla Malayalam Language Academy`;
     res.json({ url, code, phone: s.phone, message, expires_days: CODE_DAYS });
   });

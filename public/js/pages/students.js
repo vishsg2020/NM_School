@@ -28,7 +28,7 @@ export async function renderList(page, { query }) {
     </form>
     ${raw(linked.note)}
     ${raw(f.admitted ? `<p class="notice info">Showing students admitted in ${esc(f.admitted)}.</p>` : '')}
-    ${raw(f.status === 'events' ? '<p class="notice info">Families who asked to hear about Nalla Malayalam events and workshops (on their student page after a course). <a class="btn small" href="/api/event-contacts.xlsx">Download list (Excel)</a></p>' : '')}
+    ${raw(f.status === 'events' ? '<p class="notice info">Families who asked to hear about Nalla Malayalam Language Academy events and workshops (on their student page after a course). <a class="btn small" href="/api/event-contacts.xlsx">Download list (Excel)</a></p>' : '')}
     ${raw(f.status === 'risk' ? '<p class="notice info">Students with 2 or more signs (missed classes, fee overdue, a low rating, not renewing, paused long), or flagged. A call usually sorts it out. Change the signs in Settings.</p>' : '')}
     ${raw(f.status === 'finishing' ? '<p class="notice info">Active courses with 3 or fewer classes left and no renewal yet. Use <b>Renew</b> to set up the next course before this one ends.</p>' : '')}
     <div class="row list-tools"><p class="result-count" id="s-count" aria-live="polite"></p><span class="spacer"></span><span id="s-wa"></span></div>
@@ -293,7 +293,7 @@ export async function renderProfile(page, { id, query = {} }) {
     if (act === 'course-fb') {
       api('POST', `/api/enrollments/${e.id}/feedback-link`).then(r => {
         if (r.submitted_at) { toast('The parent has already sent the course feedback'); return; }
-        return copyText(`Hi! ${s.student_name.split(' ')[0]} has completed the ${e.course} course with Nalla Malayalam. Thank you! We'd love your feedback on the course and the teacher: ${feedbackUrl(r.token)}`, 'Course feedback message copied — paste it in WhatsApp');
+        return copyText(`Hi! ${s.student_name.split(' ')[0]} has completed the ${e.course} course with Nalla Malayalam Language Academy. Thank you! We'd love your feedback on the course and the teacher: ${feedbackUrl(r.token)}`, 'Course feedback message copied — paste it in WhatsApp');
       }).catch(err => toast(err.message, 'error'));
     }
     if (act === 'hist') get(`/api/enrollments/${e.id}`).then(full => drawer({ title: 'Enrollment history', body: historyList(full.history) }));

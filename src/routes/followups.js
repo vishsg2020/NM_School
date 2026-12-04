@@ -5,7 +5,7 @@ const { bad, notFound, str, idParam, isValidDate } = require('../util');
 
 // {parent} {student} {course} {stage} {amount} {due} {payment_details} are filled in for each payment.
 const DEFAULT_TEMPLATE = [
-  'Hello {parent}! This is a gentle reminder from Nalla Malayalam 🙏',
+  'Hello {parent}! This is a gentle reminder from Nalla Malayalam Language Academy 🙏',
   'The {stage} fee of {amount} for {student}\'s {course} course {due}.',
   '{payment_details}',
   'Please share the payment screenshot once paid. Thank you!',

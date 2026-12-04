@@ -1,4 +1,4 @@
-# Nalla Malayalam — School Management System
+# Nalla Malayalam Language Academy — School Management System
 
 A web app for running the online school: pre-test candidates, assessments, admissions, Advance/Final fees, teacher configuration, class scheduling, class activity and reports. It has five roles: **Admin**, **Manager**, **Sales Team**, **Teacher** and **Report Viewer**; the Admin sets what each role can do (Settings → Roles & access).
 

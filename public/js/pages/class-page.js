@@ -158,7 +158,7 @@ export async function renderClassPage(page, { id, classId = null }) {
             <div id="cp-ntbox" hidden><textarea id="cp-nt" rows="2" maxlength="4000" data-f="notes" aria-label="Private note">${esc(f.notes)}</textarea></div></div></div></div>
       </div>
       <aside class="cp-preview" aria-label="What the family sees"><div class="small"><b>What the family sees</b></div>
-        <div class="cp-phone"><div class="cp-pv-top">Nalla Malayalam · Family</div><div class="cp-pv-card" id="cp-pv"></div><div class="cp-pv-rate" id="cp-pv-rate">How was today's class? ☆☆☆☆☆</div></div>
+        <div class="cp-phone"><div class="cp-pv-top">Nalla Malayalam Language Academy · Family</div><div class="cp-pv-card" id="cp-pv"></div><div class="cp-pv-rate" id="cp-pv-rate">How was today's class? ☆☆☆☆☆</div></div>
         <p class="hint">Private notes and your ratings never show here.</p></aside></div>
       <div class="cp-savebar"><span class="muted small" id="cp-sum"></span><button class="btn primary" type="button" data-save>Save class</button></div>`;
     syncLog();

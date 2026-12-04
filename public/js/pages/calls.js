@@ -46,7 +46,7 @@ function when(iso, source) {
   const ist = new Date(Date.parse(iso) + 330 * 60000).toISOString();
   return source === 'import' && ist.slice(11, 16) === '00:00' ? fmtDate(ist.slice(0, 10)) : fmtStamp(iso);
 }
-const waLink = l => `https://wa.me/${waNumber(l.phone)}?text=${encodeURIComponent(`Hello${l.name ? ' ' + l.name : ''}! This is Nalla Malayalam. `)}`;
+const waLink = l => `https://wa.me/${waNumber(l.phone)}?text=${encodeURIComponent(`Hello${l.name ? ' ' + l.name : ''}! This is Nalla Malayalam Language Academy. `)}`;
 
 // ---------- Calls page ----------
 export async function render(page, { query }) {

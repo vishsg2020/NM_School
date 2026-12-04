@@ -248,7 +248,7 @@ async function setPrefs(db, ownerKey, who, body) {
 }
 async function sendTest(db, ownerKey, url) {
   if (!config()) throw new HttpError(409, 'Push notifications are not set up on the server yet');
-  const n = await sendTo(db, ownerKey, { title: 'Nalla Malayalam: test notification', body: 'Notifications are working on this device. 🙏', url, tag: 'test', kind: 'test' }, 300);
+  const n = await sendTo(db, ownerKey, { title: 'Nalla Malayalam Language Academy: test notification', body: 'Notifications are working on this device. 🙏', url, tag: 'test', kind: 'test' }, 300);
   if (!n) throw new HttpError(409, 'No device received it. Turn notifications on again on this device.');
   return n;
 }
