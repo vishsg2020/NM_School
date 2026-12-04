@@ -13,7 +13,7 @@ const { hashPassword } = require('../auth');
 const { notify } = require('../notify');
 const tz = require('../tz');
 const H = require('../teacher-hours');
-const { canon } = require('./family');
+const { canon, masked } = require('./family');
 
 const COOKIE = 'nm_treg';
 const CODE_DAYS = 7;
@@ -32,6 +32,7 @@ const PER_DAY = ['1–3 classes a day', '4–6 classes a day', '7–9 classes a 
 const SPECIALITIES = ['Phonics & reading', 'Writing', 'Story-telling', 'Songs & rhymes', 'Conversation', 'Grammar', 'Exam preparation', 'Little learners', 'Adult learners'];
 const WEB_FIELDS = ['display_name', 'name_ml', 'web_bio', 'specialities', 'motto_ml', 'favourite_work', 'show_on_website'];
 const BLOBS = ['photo', 'web_photo', 'id_proof'];
+const STEP_NO = { about: 1, teach: 2, hours: 3, website: 4 }; // steps saved so far, to carry on where they stopped
 
 const listOf = (v, allowed, name) => {
   const a = [...new Set((Array.isArray(v) ? v : String(v || '').split(',')).map(x => String(x).trim()).filter(Boolean))];
@@ -149,9 +150,25 @@ module.exports.publicRoutes = (app, { db }) => {
     try { req.treg = await current(req); if (!req.treg) throw new HttpError(401, 'Your registration link has expired. Ask us on WhatsApp for a new code: +91 96452 09001'); next(); } catch (e) { next(e); }
   };
 
+  // What the link page shows before signing in: the number with only its country code, and where the teacher stands.
+  app.get('/api/teacher-join/link', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const code = String(req.query.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16);
+    const c = code ? await db.get(`SELECT tc.*, t.phone, t.name, t.registered_at FROM teacher_codes tc JOIN teachers t ON t.id = tc.teacher_id WHERE tc.code_hash = ?`, [hash(code)]) : null;
+    if (!c) return res.json({ state: 'unknown' });
+    const first = String(c.name || '').split(' ')[0];
+    if (c.used_at || c.registered_at) return res.json({ state: 'finished', name: first });
+    if (c.expires_at < new Date().toISOString() || c.tries >= MAX_TRIES) return res.json({ state: 'expired', name: first });
+    const mine = await current(req);
+    if (mine && mine.id === c.id) return res.json({ state: 'signed_in', name: first, steps_done: c.steps_done || 0 });
+    res.json({ state: 'ok', name: first, number: masked(c.phone) });
+  });
+
   app.post('/api/teacher-join/start', async (req, res) => {
     const code = String(req.body.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16);
-    const phone = str(req.body.phone, { required: true, name: 'WhatsApp number', max: 30 });
+    const last4 = req.body.last4 !== undefined ? String(req.body.last4).replace(/\D/g, '') : null;
+    if (last4 !== null && last4.length !== 4) throw bad('Type the last 4 digits of your WhatsApp number', { field: 'Last 4 digits' });
+    const phone = last4 !== null ? null : str(req.body.phone, { required: true, name: 'WhatsApp number', max: 30 });
     const key = `treg|${req.ip}`;
     const fails = await db.get(`SELECT count FROM login_failures WHERE key = ? AND first_at > now() - interval '15 minutes'`, [key]);
     if (fails && fails.count >= 10) throw new HttpError(429, 'Too many tries. Please wait 15 minutes, or ask us on WhatsApp for a new code.');
@@ -163,9 +180,16 @@ module.exports.publicRoutes = (app, { db }) => {
       if (c) await db.run('UPDATE teacher_codes SET tries = tries + 1 WHERE id = ?', [c.id]);
       throw bad(msg);
     };
+    // The same link again on this phone: carry on.
+    const mine = await current(req);
+    if (c && mine && mine.id === c.id) return res.json({ ok: true, already: true });
+    if (c && c.used_at) await fail('This registration is already finished. Sign in at the app, or ask us on WhatsApp.');
     if (!c || c.expires_at < new Date().toISOString() || c.tries >= MAX_TRIES) await fail('This code has expired or is not right. Ask us on WhatsApp for a new one: +91 96452 09001');
-    if (c.used_at) await fail('This registration is already finished. Sign in at the app, or ask us on WhatsApp.');
-    if (canon(phone) !== canon(c.phone)) await fail('That WhatsApp number does not match this code. Type the number we message you on, with the country code.');
+    if (last4 !== null ? !canon(c.phone).endsWith(last4) : canon(phone) !== canon(c.phone)) {
+      await fail(last4 !== null ? "Those aren't the last 4 digits of your WhatsApp number. Please check and try again."
+        : 'That WhatsApp number does not match this code. Type the number we message you on, with the country code.');
+    }
+    // Opening it on a new phone moves the registration there (the other phone is signed out of it).
     const token = linkToken(crypto.randomBytes(32).toString('base64url'));
     await db.run('UPDATE teacher_codes SET session_hash = ?, opened_at = COALESCE(opened_at, ?), tries = 0 WHERE id = ?', [hash(token), new Date().toISOString(), c.id]);
     res.cookie(COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: SECURE, maxAge: Math.max(0, Date.parse(c.expires_at) - Date.now()), path: '/' });
@@ -174,7 +198,7 @@ module.exports.publicRoutes = (app, { db }) => {
 
   app.get('/api/teacher-join/me', reg, async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.json({ teacher: await teacherView(db, req.treg.teacher_id), expires_at: req.treg.expires_at,
+    res.json({ teacher: await teacherView(db, req.treg.teacher_id), expires_at: req.treg.expires_at, steps_done: req.treg.steps_done || 0,
       choices: { levels: LEVELS, ages: AGES, languages: LANGUAGES, experience: EXPERIENCE, per_day: PER_DAY, specialities: SPECIALITIES, zones: tz.ZONES.map(z => z[0]), periods: H.PERIODS, regular_min_hours: H.REGULAR_MIN / 60 } });
   });
 
@@ -225,6 +249,7 @@ module.exports.publicRoutes = (app, { db }) => {
         const sets = Object.keys(v).map(k => `${k} = @${k}`).join(', ');
         await tx.run(`UPDATE teachers SET ${sets}, updated_at = now_iso() WHERE id = @id`, { ...v, id });
       }
+      await tx.run('UPDATE teacher_codes SET steps_done = GREATEST(COALESCE(steps_done, 0), ?) WHERE id = ?', [STEP_NO[step], req.treg.id]);
       await audit(tx, null, 'teacher', id, `registration_${step}`, null, step === 'hours' ? { hours: (b.hours || []).length } : v);
     });
     res.json({ ok: true, teacher: await teacherView(db, id) });

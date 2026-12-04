@@ -37,6 +37,7 @@ function createApp(realDb) {
   // Test-paper uploads arrive as base64 JSON (4 MB file -> ~5.4 MB); everything else stays small.
   app.use('/api/candidates/:id/files', express.json({ limit: '6mb' }));
   app.use('/api/teachers/:id/photo', express.json({ limit: '3mb' }));
+  app.use('/api/family/students/:sid/photo', express.json({ limit: '3mb' })); // the child's photo from the family app
   app.use('/api/calls/import', express.json({ limit: '6mb' })); // sheet .xlsx as base64
   app.use('/api/teacher-join/file', express.json({ limit: '6mb' })); // teacher registration: photos and the ID proof
   // NM Office change notices are signed over the raw body.

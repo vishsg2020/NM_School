@@ -31,3 +31,4 @@ require('./acceptance/26-report-card');
 require('./acceptance/27-meet-open');
 require('./acceptance/28-onboarding-outcomes');
 require('./acceptance/29-family-phones');
+require('./acceptance/30-teacher-join-link');

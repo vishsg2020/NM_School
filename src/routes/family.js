@@ -467,4 +467,5 @@ module.exports.publicRoutes = (app, { db }) => {
 
 module.exports.ML_HOME = ML_HOME;
 module.exports.canon = canon;
+module.exports.masked = masked;
 module.exports.syncFamilies = syncFamilies;

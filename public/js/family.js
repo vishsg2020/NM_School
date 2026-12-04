@@ -4,7 +4,7 @@ practiceBand(); // a link made during Demo time: yellow "Practice link" band
 import { mountStudentPage, payNow } from './student-page.js';
 import { mountPushCard, mountPushSettings, turnOff } from './push.js';
 import { zoneOptions } from './tz.js';
-import { esc, MONTHS } from './shared.js';
+import { esc, MONTHS, shrinkPhoto } from './shared.js';
 import { createTracker } from './usage.js';
 import { mountNextClass } from './next-class.js';
 
@@ -176,9 +176,9 @@ async function profileForm(kid, { registering, done }) {
     const file = ev.target.files[0]; if (!file) return;
     const err = f.querySelector('#pf-err'); err.textContent = '';
     try {
-      const data = await shrink(file);
+      const data = await shrinkPhoto(file, 600);
       await call('POST', `/api/family/students/${kid.id}/photo`, { mime: 'image/jpeg', data });
-      const img = f.querySelector('#pf-img'); img.src = `/api/family/students/${kid.id}/photo?t=${Date.now()}`; img.classList.remove('hidden'); f.querySelector('#pf-av').classList.add('hidden');
+      const img = f.querySelector('#pf-img'); img.src = `/api/family/students/${kid.id}/photo?t=${Date.now()}`; img.classList.remove('hidden'); f.querySelector('#pf-av').classList.add('hidden'); f.querySelector('label[for=pf-file]').textContent = 'Change photo';
     } catch (e) { err.textContent = e.message; }
   });
   f.addEventListener('submit', async ev => {
@@ -189,21 +189,6 @@ async function profileForm(kid, { registering, done }) {
     tracker.taskSubmit('pf');
     try { await call('PUT', `/api/family/students/${kid.id}/profile`, v); tracker.taskSaved('pf'); done(true); }
     catch (e) { window.dispatchEvent(new CustomEvent('nm:form-error', { detail: { id: 'pf', field: e.field } })); f.querySelector('#pf-err').textContent = e.message; btn.disabled = false; }
-  });
-}
-
-/** Phone photos are big: resize to 600 px JPEG before upload. */
-function shrink(file) {
-  return new Promise((ok, no) => {
-    const img = new Image(); const url = URL.createObjectURL(file);
-    img.onload = () => {
-      const k = Math.min(1, 600 / Math.max(img.width, img.height));
-      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
-      ok(c.toDataURL('image/jpeg', 0.85).split(',')[1]);
-    };
-    img.onerror = () => no(new Error('That photo could not be read. Try a JPG or PNG.'));
-    img.src = url;
   });
 }
 

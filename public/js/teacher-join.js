@@ -2,7 +2,7 @@
 // steps: about you, what you teach, your hours, for our website (optional), documents and login. Each step is saved
 // when the teacher taps Next, so they can stop and come back with the same code within 7 days.
 import { practiceBand, notePractice } from './practice-band.js';
-import { esc } from './shared.js';
+import { esc, shrinkPhoto } from './shared.js';
 import { mountHours } from './hours-picker.js';
 practiceBand();
 
@@ -20,31 +20,80 @@ async function call(method, url, body) {
 
 let me = null; let step = 0;
 
-async function start() {
+async function start(fresh) {
   try { me = await call('GET', '/api/teacher-join/me'); } catch (e) { if (e.status === 401) return join(); box.innerHTML = `<p class="fb-err">${esc(e.message)}</p>`; return; }
   sub.textContent = `Teacher registration · ${me.teacher.name}`;
-  show(0);
+  const done = Math.min(me.steps_done || 0, STEPS.length - 1);
+  if (!done || fresh) return show(done);
+  // Opened again after saving some steps: carry on where they stopped.
+  const first = String(me.teacher.name).split(' ')[0];
+  box.innerHTML = `<h2 class="fam-h">Welcome back, ${esc(first)}</h2>
+    <p>You finished ${done} of ${STEPS.length} steps. Carry on where you stopped.</p>
+    <div class="tj-steps" aria-hidden="true">${STEPS.map((_, k) => `<span class="${k < done ? 'on' : ''}"></span>`).join('')}</div>
+    <button class="btn primary tj-wide tj-gap" type="button" id="tj-go">Continue: ${esc(STEPS[done][1].toLowerCase())}</button>
+    <button class="btn tj-wide tj-gap" type="button" id="tj-top">Look over from step 1</button>`;
+  box.querySelector('#tj-go').addEventListener('click', () => show(done));
+  box.querySelector('#tj-top').addEventListener('click', () => show(0));
 }
 
-function join(msg) {
+const WA = '<a href="https://wa.me/919645209001" target="_blank" rel="noopener">+91 96452 09001</a>';
+async function join(msg) {
   const code = new URLSearchParams(location.search).get('code') || '';
   sub.textContent = 'Teacher registration';
+  let link = null;
+  if (code) { try { link = await call('GET', '/api/teacher-join/link?code=' + encodeURIComponent(code)); } catch { link = null; } }
+  // This phone already has the registration open: carry on.
+  if (link && link.state === 'signed_in') { history.replaceState(null, '', location.pathname); return start(); }
+  if (link && link.state === 'finished') {
+    box.innerHTML = `<div class="fam-used"><h2 class="fam-h">Your registration is finished</h2>
+      <p>Thank you${link.name ? ', ' + esc(link.name) : ''}. The Nalla Malayalam Language Academy team is checking your details.</p>
+      <p>Your login works once the Manager starts you teaching. Use the email and password you chose.</p>
+      <a class="btn primary tj-wide" href="/">Open the app and sign in</a>
+      <p class="small muted">Questions? WhatsApp ${WA}</p></div>`;
+    return;
+  }
+  if (link && link.state === 'expired') {
+    box.innerHTML = `<div class="fam-used"><h2 class="fam-h">This link has expired</h2>
+      <p>Registration links work for 7 days. What you saved is kept: ask us for a new link and carry on from there.</p>
+      <a class="btn primary tj-wide" href="https://wa.me/919645209001" target="_blank" rel="noopener">WhatsApp us · +91 96452 09001</a></div>`;
+    return;
+  }
+  const quick = link && link.state === 'ok';
   box.innerHTML = `<h2 class="fam-h">Join as a teacher</h2>
-    <p class="small muted">Type your WhatsApp number and the code the Nalla Malayalam Language Academy team sent you.</p>
+    <p class="muted">${quick && link.name ? `Namaskaram ${esc(link.name)} · ` : ''}Nalla Malayalam Language Academy</p>
     ${msg ? `<p class="fb-err">${esc(msg)}</p>` : ''}
     <form id="tj-join" novalidate>
+      ${quick ? `<div class="field"><span class="label">Your WhatsApp number</span><div class="fam-mask">${esc(link.number)}</div>
+          <label for="tj-d0">Type its last 4 digits</label>
+          <div class="fam-d4" role="group" aria-label="Last 4 digits">${[0, 1, 2, 3].map(i => `<input id="tj-d${i}" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="Digit ${i + 1}">`).join('')}</div></div>
+        <input type="hidden" name="code" value="${esc(code)}"><p class="fam-ok small">✓ Registration code from the link filled in</p>`
+      : `<p class="small muted">Type your WhatsApp number and the code the Nalla Malayalam Language Academy team sent you.</p>
       <div class="field"><label for="tj-ph">Your WhatsApp number</label><input id="tj-ph" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="With country code, e.g. +91 98470 12345" required></div>
-      <div class="field"><label for="tj-code">Registration code</label><input id="tj-code" name="code" class="fam-code" value="${esc(code.replace(/(.{4})(?=.)/g, '$1 '))}" autocomplete="one-time-code" autocapitalize="characters" required></div>
+      <div class="field"><label for="tj-code">Registration code</label><input id="tj-code" name="code" class="fam-code" value="${esc(code.replace(/(.{4})(?=.)/g, '$1 '))}" autocomplete="one-time-code" autocapitalize="characters" required></div>`}
       <p class="fb-err" id="tj-err" role="alert"></p>
       <button class="btn primary tj-wide" type="submit">Continue</button>
     </form>
-    <p class="small muted">No code, or it has expired? WhatsApp us: <a href="https://wa.me/919645209001">+91 96452 09001</a></p>`;
+    <p class="small muted">No code, or it has expired? WhatsApp us: ${WA}</p>`;
   const f = box.querySelector('#tj-join');
-  f.addEventListener('submit', async e => {
-    e.preventDefault(); const b = f.querySelector('button'); b.disabled = true;
-    try { await call('POST', '/api/teacher-join/start', { phone: f.phone.value, code: f.code.value }); history.replaceState(null, '', location.pathname); await start(); }
-    catch (err) { box.querySelector('#tj-err').textContent = err.message; b.disabled = false; }
+  const digits = [...f.querySelectorAll('.fam-d4 input')];
+  digits.forEach((d, i) => {
+    d.addEventListener('input', () => {
+      const v = d.value.replace(/\D/g, '');
+      if (v.length > 1) { v.slice(0, 4 - i).split('').forEach((x, k) => { digits[i + k].value = x; }); digits[Math.min(3, i + v.length - 1)].focus(); }
+      else { d.value = v; if (v && i < 3) digits[i + 1].focus(); }
+      if (digits.every(x => x.value)) f.requestSubmit();
+    });
+    d.addEventListener('keydown', e => { if (e.key === 'Backspace' && !d.value && i > 0) { digits[i - 1].focus(); digits[i - 1].value = ''; } });
   });
+  f.addEventListener('submit', async e => {
+    e.preventDefault(); const b = f.querySelector('button'); const err = box.querySelector('#tj-err'); err.textContent = '';
+    const last4 = digits.map(x => x.value).join('');
+    if (quick && last4.length < 4) { err.textContent = 'Type the last 4 digits of your WhatsApp number'; digits.find(x => !x.value).focus(); return; }
+    b.disabled = true;
+    try { await call('POST', '/api/teacher-join/start', quick ? { code: f.code.value, last4 } : { phone: f.phone.value, code: f.code.value }); history.replaceState(null, '', location.pathname); await start(); }
+    catch (er) { err.textContent = er.message; b.disabled = false; if (quick) { digits.forEach(x => { x.value = ''; }); digits[0].focus(); } }
+  });
+  if (quick) digits[0].focus();
 }
 
 const chips = (name, list, chosen) => `<div class="tj-chips" role="group">${list.map(v => `<label class="tj-chip"><input type="checkbox" name="${name}" value="${esc(v)}" ${chosen.includes(v) ? 'checked' : ''}><span>${esc(v)}</span></label>`).join('')}</div>`;
@@ -74,20 +123,6 @@ function onNext(f, save) {
 }
 const checked = (f, n) => [...f.querySelectorAll(`[name="${n}"]:checked`)].map(x => x.value);
 
-/** Photos: shrink to a JPEG before sending. */
-function shrink(file, max) {
-  return new Promise((ok, no) => {
-    const img = new Image(); const url = URL.createObjectURL(file);
-    img.onload = () => {
-      const k = Math.min(1, max / Math.max(img.width, img.height));
-      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
-      ok(c.toDataURL('image/jpeg', 0.85).split(',')[1]);
-    };
-    img.onerror = () => no(new Error('That photo could not be read. Try a JPG or PNG.'));
-    img.src = url;
-  });
-}
 const raw64 = file => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(file); });
 function photoPicker(root, kind, has, max) {
   const lbl = root.querySelector(`#tj-av-${kind}`); const inp = root.querySelector(`#tj-file-${kind}`);
@@ -96,7 +131,7 @@ function photoPicker(root, kind, has, max) {
   inp.addEventListener('change', async () => {
     const file = inp.files[0]; if (!file) return;
     lbl.innerHTML = '<span>Saving…</span>';
-    try { await call('PUT', `/api/teacher-join/file/${kind}`, { mime: 'image/jpeg', data: await shrink(file, max) }); draw(true); }
+    try { await call('PUT', `/api/teacher-join/file/${kind}`, { mime: 'image/jpeg', data: await shrinkPhoto(file, max) }); draw(true); }
     catch (e) { lbl.innerHTML = `<span>${esc(e.message)}</span>`; }
   });
 }
