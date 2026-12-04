@@ -333,16 +333,17 @@ test('PT-03 Student Onboarding: processes, Needs attention, colours, alerts, ste
   try {
     at('2026-10-15T04:30:00Z'); // 10:00 IST
     const base = { last_name: 'Onb', age: 30, phone: '+91 90000 7', sales_rep_id: salesId };
-    // Direct admission needs an admission date and time; Group demo an inform-by date
+    // Direct admission needs the first class date (a time sent with it is dropped: the time is set in the admission); Group demo an inform-by date
     let r = await S.post('/api/candidates', { ...base, first_name: 'Dee', phone: base.phone + '0001', onboarding: 'direct' });
     assert.equal(r.status, 400);
-    r = await S.post('/api/candidates', { ...base, first_name: 'Dee', phone: base.phone + '0001', onboarding: 'direct', target_at: '2026-10-15T18:00', address: 'Flat 4B, Dubai' });
+    r = await S.post('/api/candidates', { ...base, first_name: 'Dee', phone: base.phone + '0001', onboarding: 'direct', target_at: '2026-10-16T18:00', address: 'Flat 4B, Dubai' });
     assert.equal(r.status, 201, JSON.stringify(r.data)); const direct = r.data;
+    assert.equal(direct.target_at, '2026-10-16', 'date only');
     assert.equal(direct.status, 'Direct Admission'); assert.equal(direct.address, 'Flat 4B, Dubai'); assert.equal(direct.pretest_at, null);
     // (the test clock is pinned; the record's creation time follows it)
     const pin = async id => db.run(`UPDATE candidates SET created_at = '2026-10-15T04:30:00.000Z' WHERE id = ?`, [id]);
     await pin(direct.id);
-    assert.equal((await S.get(`/api/candidates/${direct.id}`)).data.urgency.level, 'amber'); // 8 h to go: within 24 h
+    assert.equal((await S.get(`/api/candidates/${direct.id}`)).data.urgency.level, 'amber'); // 14 h before the first class day: within 24 h
     r = await S.post('/api/candidates', { ...base, first_name: 'Gee', phone: base.phone + '0002', onboarding: 'group' });
     assert.equal(r.status, 400);
     r = await S.post('/api/candidates', { ...base, first_name: 'Gee', phone: base.phone + '0002', onboarding: 'group', target_at: '2026-10-17' });
@@ -388,7 +389,7 @@ test('PT-03 Student Onboarding: processes, Needs attention, colours, alerts, ste
     assert.equal(r.data.urgency, null, 'arranged: leaves Needs attention');
     assert.ok(!(await M.get('/api/candidates?attention=1')).data.some(c => c.id === demo.id));
     // Close to the date with no arrangement → red
-    at('2026-10-15T11:00:00Z'); // 16:30 IST, admission at 18:00
+    at('2026-10-15T17:00:00Z'); // 22:30 IST, the first class day starts at midnight
     await M.post(`/api/candidates/${direct.id}/step`, { step: 'teacher_contacted' });
     assert.match((await M.get(`/api/candidates/${direct.id}`)).data.urgency.reason, /Less than 2 hours/);
 

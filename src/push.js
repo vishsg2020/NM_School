@@ -21,6 +21,7 @@ const KINDS = {
   class_not_started: { roles: ['admin', 'manager'], label: "A teacher hasn't started a class (5+ minutes)" },
   onboarding_urgent: { roles: ['admin', 'manager'], label: "Urgent: a new student's setup is late" },
   group_demo_due: { roles: ['sales'], label: 'Tell a family about the group demo' },
+  call_again: { roles: ['admin', 'manager', 'sales'], label: 'Call a family again (on the date you set)' },
   report_card: { roles: ['admin', 'manager', 'teacher'], label: 'Report cards to approve, and approved ones' },
   handover: { roles: ['admin', 'manager', 'teacher'], label: 'Teacher handover: a note to write or read' },
   award: { roles: ['admin', 'manager', 'sales', 'teacher'], label: 'You got an award or a thank-you from a family' },

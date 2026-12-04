@@ -4,7 +4,7 @@ import { openAdmission } from './admissions.js';
 import { familyAfter, shortName } from '../tz.js';
 import { wantPanel, wireWantPanel } from '../suggest.js';
 import { openShare, canShare } from '../share.js';
-import { PROCESS, processPill, dueText, attentionCard, wireSteps, whatsappPanel, wireWhatsapp, doneLine, leftText } from '../onboarding.js';
+import { PROCESS, processPill, dueText, attentionCard, wireSteps, whatsappPanel, wireWhatsapp, doneLine, leftText, callAgainLine, outcomeMenu, wireOutcomes, isPast, whenText, reminderMessage, waHref } from '../onboarding.js';
 import { STATUSES, CONFIRM, candidateForm, wireMeetButtons, meetPanel, ADULT_AGE } from './candidate-form.js';
 import { MAX_FILES, MAX_FILE_BYTES, kb, guessType, shrinkImage, toBase64, filesHtml } from '../files.js';
 import { historyList } from '../history.js';
@@ -103,13 +103,20 @@ export async function renderQueue(page, { query }) {
         ${rows.length ? rows.map(attentionCard).join('') : '<p class="small ok-line">✓ Nothing needs action right now.</p>'}`;
     } catch (e) { att.innerHTML = stateBox('error', 'Could not load', e.message); }
   }
-  if (att) { wireSteps(att, () => { loadAttention(); load(); }); loadAttention(); }
-  wireSteps(list, () => { loadAttention(); load(); });
+  const both = () => { loadAttention(); load(); };
+  if (att) {
+    wireSteps(att, both); loadAttention();
+    att.addEventListener('click', async e => { const b = e.target.closest('[data-edit]'); if (b) candidateForm(await get('/api/candidates/' + b.dataset.edit), both); });
+  }
+  wireSteps(list, both);
+  wireOutcomes(list, b => lastRows.find(x => String(x.id) === b.closest('[data-row]')?.dataset.row), both);
   list.addEventListener('click', async e => {
     const cp = e.target.closest('[data-copy-row]');
     if (cp) { const row = lastRows.find(x => String(x.id) === cp.dataset.copyRow); if (row) copyText(row.meet_link, 'Meeting link copied'); return; }
     const b = e.target.closest('[data-edit]');
     if (b) { const c = await get('/api/candidates/' + b.dataset.edit); candidateForm(c, load); }
+    const su = e.target.closest('[data-setup]');
+    if (su) { const c = await get('/api/candidates/' + su.dataset.setup); setupAdmission(c); }
     const dr = e.target.closest('[data-del-row]');
     if (dr) { dr.closest('details').open = false; const row = lastRows.find(x => String(x.id) === dr.dataset.delRow); if (row) deleteForm(row, () => { loadAttention && loadAttention(); load(); }); }
   });
@@ -120,22 +127,40 @@ export async function renderQueue(page, { query }) {
 function renderTable(rows, filtered, { assign = false } = {}) {
   const isTeacher = can('teacher');
   return table([
-    { label: 'Lead ID', cell: r => `<span class="nowrap">${esc(r.lead_id)}</span>` },
-    { label: 'Student', cell: r => `<a href="#/candidate/${r.id}">${esc(r.student_name)}</a><span class="sub">${esc([r.parent_name, r.age ? `age ${r.age}` : '', r.location].filter(Boolean).join(' · '))}</span>` },
-    ...(isTeacher ? [] : [{ label: 'Process', cell: r => processPill(r) }]),
-    { label: 'Date', cell: r => `<span class="nowrap">${esc(dueText(r))}</span>` + (r.onboarding === 'demo' ? `<span class="sub">${pill(r.time_confirmation).__raw}</span>` : '')
+    { label: 'Student', cell: r => `<a href="#/candidate/${r.id}">${esc(r.student_name)}</a><span class="sub">${esc([r.lead_id, r.parent_name, r.age ? `age ${r.age}` : ''].filter(Boolean).join(' · '))}</span>`
+      + (isTeacher ? '' : `<span class="sub">${processPill(r)}</span>`) },
+    { label: 'Date', cell: r => `<span>${esc(dueText(r))}</span>` + (r.onboarding === 'demo' ? `<span class="sub">${pill(r.time_confirmation).__raw}</span>` : '')
       + (r.urgency && r.urgency.level !== 'green' ? `<span class="sub urg-text-${r.urgency.level}">${esc(leftText(r.urgency.minutes_left) || r.urgency.reason)}</span>` : '') },
     { label: 'Teacher', cell: r => (r.onboarding !== 'demo' ? '<span class="muted">—</span>' : r.teacher_name ? esc(r.teacher_name) + (r.teacher_active ? '' : ' <span class="muted">(inactive)</span>') : pill('Unassigned', 'amber').__raw) },
     { label: 'Status', cell: r => pill(r.status).__raw + (r.admission_status ? `<span class="sub">Result: ${esc(r.admission_status)}</span>` : '')
-      + (r.status === 'Follow-up' && r.followup_date ? `<span class="sub ${r.followup_date <= todayLocal() ? 'due' : ''}">Follow up ${esc(fmtFollowup(r))}</span>` : '') },
-    ...(isTeacher ? [] : [{ label: 'Sales rep', cell: r => esc(r.sales_rep_name) }, { label: 'WhatsApp group', cell: r => (r.whatsapp_group_at ? '✓ created' : '<span class="muted">—</span>') }]),
-    { label: 'Actions', cls: 'cell-actions', cell: r => (r.meet_link ? `<button class="btn small" type="button" data-copy-row="${r.id}" title="Copy Google Meet link">Copy link</button> ` : '') + (isTeacher
+      + (callAgainLine(r) ? `<span class="sub">${callAgainLine(r)}</span>` : '') },
+    ...(isTeacher ? [] : [{ label: 'Sales rep', cell: r => esc(r.sales_rep_name) }]),
+    { label: 'Actions', cls: 'cell-actions', cell: r => `<div class="rowcta" data-row="${r.id}">` + (isTeacher
       ? `<a class="btn small ${r.result_id ? '' : 'primary'}" href="#/candidate/${r.id}">${r.result_id ? 'View result' : 'Record result'}</a>`
-      : `<button class="btn small ${assign && can('manager') ? 'primary' : ''}" type="button" data-edit="${r.id}">${assign && can('manager') ? 'Assign teacher' : 'Edit'}</button> <a class="btn small" href="#/candidate/${r.id}">Open</a>`
-        + (canDelete(r) ? ` <details class="rowmenu"><summary class="btn small" aria-label="More for ${esc(r.student_name)}">⋯</summary><div class="rowmenu-list"><button type="button" class="danger-text" data-del-row="${r.id}">Delete candidate</button></div></details>` : '')) },
+      : rowButtons(r, assign)
+        + ` <details class="rowmenu"><summary class="btn small" aria-label="More for ${esc(r.student_name)}">⋯</summary><div class="rowmenu-list"><button type="button" data-edit="${r.id}">Edit</button>`
+        + (r.meet_link ? `<button type="button" data-copy-row="${r.id}">Copy Meet link</button>` : '')
+        + (canDelete(r) ? `<button type="button" class="danger-text" data-del-row="${r.id}">Delete candidate</button>` : '') + '</div></details>') + '</div>' },
   ], rows, filtered
     ? { empty: 'No candidates match these filters', emptyHint: ' Try clearing a filter.' }
     : { empty: isTeacher ? 'No demos assigned to you yet' : 'No candidates yet', emptyHint: isTeacher ? '' : ' Add the first candidate to start the list.' });
+}
+
+/** The row's buttons change with the stage: one main button, then Open. */
+function rowButtons(r, assign) {
+  const mgr = can('manager'); const open = `<a class="btn small" href="#/candidate/${r.id}">Open</a>`;
+  const P = (label, attrs) => `<button class="btn small primary" type="button" ${attrs}>${label}</button> `;
+  if (r.status === 'Cancelled') return open;
+  if (Number(r.enrollment_count)) return r.student_id && mgr ? `<a class="btn small" href="#/student/${r.student_id}">Open student</a>` : open;
+  if (r.onboarding === 'group') return `${outcomeMenu('webinar', 'After the webinar', { primary: true, small: true })} ${open}`;
+  if (r.onboarding === 'direct') return (mgr ? P('Set up admission', `data-setup="${r.id}"`) : '') + `${outcomeMenu('notready', 'Not ready yet', { small: true })} ${open}`;
+  if (r.admission_status === 'Confirmed') return (mgr ? P('Set up admission', `data-setup="${r.id}"`) : '') + `${outcomeMenu('notready', 'Not ready yet', { small: true })} ${open}`;
+  if (r.admission_status === 'Follow-up') return `${outcomeMenu('notready', 'Not ready yet', { small: true })} ${open}`;
+  if (r.admission_status) return open;
+  if (!r.pretest_at) return P('Add the demo time', `data-edit="${r.id}"`) + `${outcomeMenu('before', 'Other', { small: true })} ${open}`;
+  if (!r.pretest_teacher_id) return (mgr ? P(assign ? 'Assign teacher' : 'Book the demo', `data-edit="${r.id}"`) : '') + `${outcomeMenu('before', 'Other', { small: true })} ${open}`;
+  if (!isPast(r.pretest_at)) return `<a class="btn small primary" target="_blank" rel="noopener" href="${esc(waHref(r, reminderMessage(r)))}">Send reminder</a> ${open}`;
+  return `<a class="btn small primary" href="#/candidate/${r.id}">Did it happen?</a> ${outcomeMenu('missed', "Didn't happen", { small: true })}`;
 }
 
 const STEPS = ['Call', 'Candidate', 'Demo', 'Admission', 'Classes'];
@@ -162,30 +187,45 @@ function journeyHtml(c) {
 /** The one thing to do next. Returns { title, text, buttons: html }. */
 function nextStep(c, { isMgr, canSetup }) {
   const r = c.result; const j = journeyState(c);
+  const staff = can('manager', 'sales');
   const share = canShare() ? '<button class="btn" type="button" data-share>Share fees / stories</button>' : '';
   const when = at => `${fmtDT(at)} IST${familyAfter(at, c.family_tz)}`;
-  if (c.status === 'Cancelled') return { title: 'Cancelled', text: 'Not joining. Edit the candidate to reopen.', buttons: '' };
+  const menu = (kind, label, o) => (staff ? outcomeMenu(kind, label, o) : '');
+  const call = callAgainLine(c) ? `<div>${callAgainLine(c)}</div>` : '';
+  if (c.status === 'Cancelled') return { title: 'Cancelled', text: (c.outcome === 'not_interested' && c.outcome_reason ? `Not interested: ${esc(c.outcome_reason)}${c.outcome_note ? ' · ' + esc(c.outcome_note) : ''}. ` : 'Not joining. ') + 'Edit → untick Cancelled to reopen.', buttons: '' };
   if (j.at === 5) return { title: 'Classes booked ✓', text: 'The admission is done and the classes are on the calendar.', buttons: c.student_id ? `<a class="btn primary" href="#/student/${c.student_id}">Open student</a>` : '' };
   if (j.at === 3) {
-    const text = c.onboarding === 'direct' ? 'Direct admission: no demo. The first class is the evaluation.' : `Demo: ${r.recommended_course} recommended${r.teacher_name ? ' by ' + r.teacher_name : ''}.`;
-    return canSetup ? { title: 'Set up admission', text: text + ' One form: course, teacher, days, fee and first payment. Classes are booked when you save.', buttons: '<button class="btn primary" type="button" id="setup">Set up admission</button>' + share }
-      : { title: 'Ready for admission', text: text + ' The Manager sets up the admission.', buttons: share };
+    const text = c.onboarding === 'direct' ? `Direct admission: no demo. ${c.target_at ? `First class ${esc(whenText(c.target_at))}; it` : 'The first class'} is the evaluation.` : `Demo: ${esc(r.recommended_course)} recommended${r.teacher_name ? ' by ' + esc(r.teacher_name) : ''}.`;
+    const not = menu('notready', 'Not ready yet');
+    return canSetup ? { title: 'Set up admission', text: text + ' One form: course, teacher, days and time, fee and first payment.' + call, buttons: '<button class="btn primary" type="button" id="setup">Set up admission</button>' + not + share }
+      : { title: 'Ready for admission', text: text + ' The Manager sets up the admission.' + call, buttons: not + share };
   }
   if (c.onboarding === 'group') {
-    return { title: c.target_at ? `Tell the family by ${fmtDate(c.target_at)}` : 'Group demo suggested', text: c.group_plan_id ? `Planned ${c.plan_format} group with ${c.plan_teacher_name}.` : 'Add the child to a planned group in Class time wanted, or on Free class times.', buttons: share };
+    return { title: `Group demo webinar${c.target_at ? ` · tell the family by ${fmtDate(c.target_at)}` : ''}`, text: 'A webinar: no result. When the family asks for classes, move them on with one tap.' + call,
+      buttons: share + menu('webinar', 'After the webinar', { primary: true }) };
   }
-  if (r && r.admission_status === 'Follow-up') return { title: 'Follow up with the family', text: r.followup_date ? fmtFollowup(r) + (r.followup_note ? ` · ${r.followup_note}` : '') : 'The family wants time to decide.', buttons: share };
-  if (r && r.admission_status === 'Not Interested') return { title: 'Not interested', text: r.objection || 'The family decided not to join.', buttons: '' };
-  if (!c.pretest_at) return { title: 'Set the demo time', text: 'Agree a time with the family, then add it.', buttons: can('manager', 'sales') ? '<button class="btn primary" type="button" data-edit-c>Add the demo time</button>' + share : '' };
+  if (r && r.admission_status === 'Follow-up') {
+    return { title: 'Not ready yet', text: `Demo: ${esc(r.recommended_course)} recommended.${r.objection ? ' ' + esc(r.objection) + '.' : ''}` + call,
+      buttons: (staff ? '<button class="btn primary" type="button" data-oc-ready>Family is ready: go to admission</button>' : '') + menu('notready', 'Not ready yet') + share };
+  }
+  if (r && r.admission_status === 'Not Interested') return { title: 'Not interested', text: esc(r.objection || 'The family decided not to join.'), buttons: '' };
+  if (!c.pretest_at) return { title: 'Set the demo time', text: 'Agree a time with the family, then add it.' + call, buttons: staff ? '<button class="btn primary" type="button" data-edit-c>Add the demo time</button>' + menu('before', 'Other') + share : '' };
   if (!c.pretest_teacher_id) {
     return isMgr ? { title: `Book the demo: ${when(c.pretest_at)}`, text: 'Finding a free teacher…', buttons: '', suggest: true }
-      : { title: `Demo ${when(c.pretest_at)}`, text: 'Waiting for the Manager to assign a demo teacher.', buttons: share };
+      : { title: `Demo ${when(c.pretest_at)}`, text: 'Waiting for the Manager to book a demo teacher.' + call, buttons: menu('before', 'Other') + share };
   }
   if (!r) {
     const mine = can('teacher') && c.pretest_teacher_id === state.me.teacher_id;
-    if (isMgr && !c.arranged_at) return { title: `Confirm the demo with ${c.teacher_name}`, text: when(c.pretest_at), buttons: `<button class="btn primary" type="button" data-step="arranged" data-id="${c.id}">✓ Demo arranged</button>` };
-    if (mine || isMgr) return { title: 'Record the demo result', text: `${c.teacher_name} · ${when(c.pretest_at)}`, buttons: '<button class="btn primary" type="button" data-go-result>Record the result</button>' };
-    return { title: `Demo with ${c.teacher_name}`, text: `${when(c.pretest_at)}. ${c.teacher_name} records the result after the demo.`, buttons: share };
+    if (!isPast(c.pretest_at)) {
+      // Booked with a teacher at a time = arranged (one step). The result form opens after the demo time.
+      const remind = staff ? `<a class="btn" target="_blank" rel="noopener" href="${esc(waHref(c, reminderMessage(c)))}">Send reminder to family</a>` : '';
+      return { title: `Demo with ${esc(c.teacher_name)} · ${when(c.pretest_at)}`,
+        text: `Arranged ✓ (teacher${c.meet_link ? ' and Meet link' : ''} booked) · ${mine ? 'record the result after the demo' : 'the result form opens after the demo time'}`,
+        buttons: remind + (staff ? '<button class="btn" type="button" data-edit-c>Change time or teacher</button>' : '') };
+    }
+    return { title: `Did the demo happen? · ${when(c.pretest_at)}`, text: esc(c.teacher_name) + call,
+      buttons: (mine || isMgr ? '<button class="btn primary" type="button" data-go-result>Record the result</button>' : `<span class="small muted">Waiting for ${esc(c.teacher_name)}'s result</span>`)
+        + menu('missed', "Demo didn't happen") };
   }
   return { title: 'Waiting for the demo result', text: '', buttons: share };
 }
@@ -247,12 +287,23 @@ export async function deleteEverythingForm(c) {
   });
 }
 
+/** Set up admission with what is already known: the first class date, the demo teacher, the recommended course. */
+export function setupAdmission(c) {
+  const r = c.result;
+  openAdmission({ student_id: c.onboarding === 'direct' ? null : c.student_id, student_code: c.student_code, candidate_id: c.id, student_name: c.student_name, lead_id: c.lead_id,
+    sales_rep_name: c.sales_rep_name, recommended_course: r ? r.recommended_course : (c.recommended_course || ''), recommended_by: r ? r.teacher_name : '', address: c.address,
+    pref_days: c.pref_days, pref_time: c.pref_time, wanted_mode: c.wanted_mode, family_tz: c.family_tz, plan_format: c.plan_format, plan_teacher_id: c.plan_teacher_id,
+    plan_days: c.plan_days, plan_time: c.plan_time, phone: c.phone, parent_name: c.parent_name,
+    first_date: c.onboarding === 'direct' && c.target_at ? c.target_at.slice(0, 10) : '', demo_teacher_id: r ? r.teacher_id : c.pretest_teacher_id },
+  saved => { window.dispatchEvent(new Event('nm:changed')); go('/student/' + (saved?.student_id || c.student_id)); });
+}
+
 export async function renderCandidate(page, { id }) {
   const c = await get('/api/candidates/' + id);
   const isMgr = can('manager');
   const r = c.result;
   const canEditResult = (isMgr || (can('teacher') && c.pretest_teacher_id === state.me.teacher_id)) && (!r || !r.reviewed_at || isMgr);
-  const canSetup = isMgr && !Number(c.enrollment_count) && ((r && r.admission_status === 'Confirmed' && c.student_id) || (c.onboarding === 'direct' && c.status === 'Direct Admission'));
+  const canSetup = isMgr && !Number(c.enrollment_count) && c.status !== 'Cancelled' && ((r && r.admission_status === 'Confirmed' && c.student_id) || (c.onboarding === 'direct' && c.status === 'Direct Admission'));
   const nx = nextStep(c, { isMgr, canSetup });
   const del = canDelete(c);
   page.innerHTML = html`
@@ -265,8 +316,8 @@ export async function renderCandidate(page, { id }) {
         ${raw(!del && Number(c.enrollment_count) && isAdmin() ? '<button class="btn danger" type="button" id="del-all">Delete test entry…</button>' : '')}
       </div></div>
     ${raw(journeyHtml(c))}
-    <section class="next-step" id="next"><div><div class="small muted">Next step</div><b>${nx.title}</b>
-      <div class="small" id="nx-text">${nx.text}</div>
+    <section class="next-step" id="next"><div><div class="small muted">Next step</div><b>${raw(nx.title)}</b>
+      <div class="small" id="nx-text">${raw(nx.text)}</div>
       ${raw(c.urgency && c.urgency.level !== 'green' && !Number(c.enrollment_count) ? `<div class="urg urg-${c.urgency.level} top-gap"><b>${esc(leftText(c.urgency.minutes_left) || 'Needs action')}</b> · ${esc(c.urgency.reason)}${c.alerted_at ? ' · Admin and Manager were alerted' : ''}</div>` : '')}
       ${raw(doneLine(c) ? `<div class="small muted top-gap">${doneLine(c)}</div>` : '')}</div>
       <div class="row nx-acts" id="nx-acts">${raw(nx.buttons)}</div></section>
@@ -289,16 +340,21 @@ export async function renderCandidate(page, { id }) {
         ${raw(c.email ? `<dt>Email</dt><dd><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></dd>` : '')}
         <dt>Sales rep</dt><dd>${c.sales_rep_name}</dd>
         <dt>Family time zone</dt><dd>${c.family_tz ? shortName(c.family_tz) : 'India'}</dd>
-        <dt>Demo</dt><dd>${c.onboarding !== 'demo' ? '—' : c.pretest_at ? fmtDT(c.pretest_at) + ' IST' + familyAfter(c.pretest_at, c.family_tz) : 'Not set'}</dd>
-        <dt>Time</dt><dd>${raw(pill(c.time_confirmation).__raw)}</dd>
-        <dt>Teacher</dt><dd>${c.teacher_name || 'Not assigned'}</dd>
+        ${raw(c.onboarding === 'demo' ? `<dt>Demo</dt><dd>${c.pretest_at ? esc(fmtDT(c.pretest_at) + ' IST' + familyAfter(c.pretest_at, c.family_tz)) + ' ' + pill(c.time_confirmation).__raw : 'Not set'}</dd>
+          <dt>Demo teacher</dt><dd>${esc(c.teacher_name || 'Not booked yet')}</dd>`
+          : c.onboarding === 'direct' ? `<dt>First class</dt><dd>${esc(whenText(c.target_at) || 'Not set')}</dd>` : `<dt>Tell the family by</dt><dd>${esc(whenText(c.target_at) || 'Not set')}</dd>`)}
         <dt>Notes</dt><dd>${c.notes || '—'}</dd>
       </dl>
-      ${raw(isMgr && c.onboarding !== 'group' && !c.teacher_contacted_at && !Number(c.enrollment_count) ? `<div class="row top-gap"><button class="btn small" type="button" data-step="teacher_contacted" data-id="${c.id}">✓ Teacher contacted</button></div>` : '')}
       </section>
     </div>`;
   const reload = () => renderCandidate(page, { id });
   wireMeetButtons(page, c); wireWhatsapp(page, c, reload); wireSteps(page, reload);
+  wireOutcomes(page, () => c, () => reload());
+  page.querySelector('[data-oc-ready]')?.addEventListener('click', async ev => {
+    ev.target.disabled = true;
+    try { await api('POST', `/api/candidates/${c.id}/outcome`, { kind: 'ready' }); toast('Ready for admission · the Manager is told'); window.dispatchEvent(new Event('nm:changed')); reload(); }
+    catch (e) { toast(e.message, 'error'); ev.target.disabled = false; }
+  });
   page.querySelectorAll('[data-share]').forEach(b => b.addEventListener('click', () => openShare({ phone: c.phone, name: c.parent_name || c.student_name })));
   page.querySelectorAll('[data-edit-c]').forEach(b => b.addEventListener('click', () => candidateForm(c, reload)));
   page.querySelector('[data-go-result]')?.addEventListener('click', () => { const p = page.querySelector('#result-panel'); p.scrollIntoView({ behavior: 'smooth', block: 'start' }); p.querySelector('input, select, textarea')?.focus({ preventScroll: true }); });
@@ -324,36 +380,36 @@ export async function renderCandidate(page, { id }) {
     }).catch(() => { page.querySelector('#nx-text').textContent = 'Assign the demo teacher with Edit.'; });
   }
   page.querySelector('#edit')?.addEventListener('click', () => candidateForm(c, reload));
-  page.querySelector('#setup')?.addEventListener('click', () => openAdmission({ student_id: c.onboarding === 'direct' ? null : c.student_id, student_code: c.student_code, candidate_id: c.id, student_name: c.student_name, lead_id: c.lead_id, sales_rep_name: c.sales_rep_name, recommended_course: r ? r.recommended_course : '', recommended_by: r ? r.teacher_name : '', address: c.address, pref_days: c.pref_days, pref_time: c.pref_time, wanted_mode: c.wanted_mode, family_tz: c.family_tz, plan_format: c.plan_format, plan_teacher_id: c.plan_teacher_id, plan_days: c.plan_days, plan_time: c.plan_time, phone: c.phone, parent_name: c.parent_name }, saved => go('/student/' + (saved?.student_id || c.student_id))));
+  page.querySelector('#setup')?.addEventListener('click', () => setupAdmission(c));
 
   const panel = page.querySelector('#result-panel');
   const showForm = () => resultForm(panel, c, reload);
   if (!r && c.onboarding !== 'demo') { panel.remove(); return; }
   if (!r) {
-    if (!c.pretest_teacher_id) { panel.remove(); return; } // the Next step says to book the demo first
+    // The result form opens after the demo time (the Next step says what to do before that).
+    if (!c.pretest_teacher_id || !isPast(c.pretest_at)) { panel.remove(); return; }
     if (canEditResult) showForm();
     else panel.innerHTML = `<h2>Demo result</h2>${stateBox('empty', 'Not recorded yet', ` ${c.teacher_name} will record the assessment after the demo.`)}`;
     return;
   }
   panel.innerHTML = html`<div class="row"><h2>Demo result</h2><span class="spacer"></span>
-      ${raw(r.reviewed_at ? pill('Reviewed', 'green').__raw : pill('Awaiting review', 'amber').__raw)}</div>
+      ${raw(r.reviewed_at ? pill('Reviewed', 'green').__raw : '')}</div>
     <dl class="facts">
       <dt>Recommended course</dt><dd><strong>${r.recommended_course}</strong></dd>
-      <dt>Admission status</dt><dd>${raw(pill(r.admission_status).__raw)}</dd>
+      <dt>Family</dt><dd>${raw(pill(r.admission_status === 'Follow-up' ? 'Not ready yet' : r.admission_status, r.admission_status === 'Follow-up' ? 'amber' : undefined).__raw)}</dd>
       <dt>Assessment</dt><dd>${r.assessment}</dd>
-      <dt>Recommendation</dt><dd>${r.recommendation || '—'}</dd>
-      <dt>Objection</dt><dd>${r.objection || '—'}</dd>
-      <dt>Notes</dt><dd>${r.notes || '—'}</dd>
-      ${raw(r.admission_status === 'Follow-up' && r.followup_date ? `<dt>Follow up</dt><dd><strong>${esc(fmtFollowup(r))}</strong>${r.followup_note ? `<div class="small">${esc(r.followup_note)}</div>` : ''}</dd>` : '')}
+      ${raw(r.objection ? `<dt>Why (not joining yet)</dt><dd>${esc(r.objection)}</dd>` : '')}
+      ${raw(r.admission_status === 'Follow-up' && r.followup_date ? `<dt>Call again</dt><dd><strong>${esc(fmtFollowup(r))}</strong>${r.followup_note ? `<div class="small">${esc(r.followup_note)}</div>` : ''}</dd>` : '')}
+      <dt>Note for the Manager</dt><dd>${r.recommendation || '—'}</dd>
+      ${raw(r.notes ? `<dt>Notes</dt><dd>${esc(r.notes)}</dd>` : '')}
       <dt>Recorded</dt><dd>${r.teacher_name} · ${fmtStamp(r.submitted_at)}</dd>
       ${raw(r.reviewed_at ? `<dt>Reviewed</dt><dd>${esc(r.reviewed_by_name)} · ${esc(fmtStamp(r.reviewed_at))}</dd>` : '')}
     </dl>
     <div id="result-files"></div>
     <div class="row">
       ${raw(canEditResult ? '<button class="btn" type="button" id="edit-result">Edit result</button>' : '')}
-      ${raw(isMgr ? `<button class="btn" type="button" id="review">${r.reviewed_at ? 'Mark as not reviewed' : 'Mark as reviewed'}</button>` : '')}
-    </div>
-    ${raw(r.admission_status === 'Confirmed' ? `<p class="small muted">Confirmed: a Student record exists. The enrollment is created only when the Manager completes admission setup.</p>` : '')}`;
+      ${raw(isMgr ? `<button class="linkbtn small muted" type="button" id="review">${r.reviewed_at ? 'Mark as not reviewed' : 'Mark as reviewed (optional)'}</button>` : '')}
+    </div>`;
   panel.querySelector('#edit-result')?.addEventListener('click', showForm);
   if (c.file_count) {
     const files = await get(`/api/candidates/${c.id}/files`);
@@ -365,7 +421,6 @@ export async function renderCandidate(page, { id }) {
   });
 }
 
-const CHANNELS = ['WhatsApp', 'Call', 'Email'];
 export const fmtFollowup = r => `${fmtDate(r.followup_date)}${r.followup_time ? ', ' + fmtTime(r.followup_time) : ''}${r.followup_channel ? ' via ' + r.followup_channel : ''}`;
 
 async function resultForm(panel, c, after) {
@@ -391,20 +446,18 @@ async function resultForm(panel, c, after) {
       <details class="rt-opt" ${r.ratings ? 'open' : ''}><summary class="small"><b>Rate the starting level</b> <span class="muted">(optional · shows progress on the report card after the post-test)</span></summary>
         <div class="rt">${raw(PRE_SKILLS.map(([k, l]) => starRow(k, l, preRatings[k] || null)).join(''))}</div></details>
       <div class="grid2">
-        <div class="field"><label for="r-adm">Admission status *</label><select id="r-adm" name="admission_status" required>${raw(options(['Confirmed', 'Follow-up', 'Not Interested'], r.admission_status, 'Select'))}</select>
-          <div class="hint">Confirmed creates the Student record. Admission setup is a separate Manager step.</div></div>
-        <div class="field"><label for="r-obj">Objection</label><input id="r-obj" name="objection" maxlength="2000" value="${r.objection}" placeholder="e.g. timing, fee"></div>
+        <div class="field"><label for="r-adm">The family *</label><select id="r-adm" name="admission_status" required>${raw(options([['Confirmed', 'Confirmed: wants to join'], ['Follow-up', 'Not ready yet'], ['Not Interested', 'Not interested']], r.admission_status, 'Select'))}</select>
+          <div class="hint">Confirmed: the Manager sets up the admission next.</div></div>
+        <div class="field"><label for="r-obj">Why (if not joining yet)</label><input id="r-obj" name="objection" maxlength="2000" value="${r.objection}" placeholder="e.g. timing, fee"></div>
       </div>
-      <fieldset id="fu-box" class="hidden"><legend>Preferred follow-up time</legend>
-        <div class="grid3">
-          <div class="field"><label for="r-fud">Follow-up date *</label><input id="r-fud" name="followup_date" type="date" value="${r.followup_date}"></div>
+      <fieldset id="fu-box" class="hidden"><legend>Not ready yet</legend>
+        <div class="grid2">
+          <div class="field"><label for="r-fud">Call again on *</label><input id="r-fud" name="followup_date" type="date" value="${r.followup_date}"></div>
           <div class="field"><label for="r-fut">Time (IST)</label><input id="r-fut" name="followup_time" type="time" value="${r.followup_time}"></div>
-          <div class="field"><label for="r-fuc">Contact by</label><select id="r-fuc" name="followup_channel">${raw(options(CHANNELS, r.followup_channel, 'Select'))}</select></div>
         </div>
-        <div class="field"><label for="r-fun">Follow-up note</label><input id="r-fun" name="followup_note" maxlength="500" value="${r.followup_note}" placeholder="e.g. parent wants weekend batch options"></div>
+        <p class="small muted">The sales rep gets a reminder on that date, the same as every "Call again".</p>
       </fieldset>
-      <div class="field"><label for="r-rec">Recommendation</label><textarea id="r-rec" name="recommendation" maxlength="2000">${r.recommendation}</textarea></div>
-      <div class="field"><label for="r-notes">Notes</label><textarea id="r-notes" name="notes" maxlength="4000">${r.notes}</textarea></div>
+      <div class="field"><label for="r-rec">Note for the Manager</label><textarea id="r-rec" name="recommendation" rows="2" maxlength="2000" placeholder="e.g. suits 1:1, three times a week">${r.recommendation}</textarea></div>
       <div class="row"><button class="btn primary" type="submit">Save result</button>${raw(c.result ? '<button class="btn" type="button" id="cancel-res">Cancel</button>' : '')}</div>
     </form>`;
   const form = panel.querySelector('#res-form');
@@ -448,10 +501,11 @@ async function resultForm(panel, c, after) {
     if (!v.recommended_course) throw new Error('Choose the recommended course');
     if (!v.assessment.trim()) throw Object.assign(new Error('Assessment is required'), { data: { field: 'Assessment *' } });
     if (!v.admission_status) throw new Error('Choose the admission status');
-    if (v.admission_status === 'Follow-up' && !v.followup_date) throw Object.assign(new Error('Choose the follow-up date'), { data: { field: 'Follow-up date' } });
+    if (v.admission_status === 'Follow-up' && !v.followup_date) throw Object.assign(new Error('Choose the date to call again'), { data: { field: 'Call again on *' } });
     const ratings = Object.fromEntries(PRE_SKILLS.map(([k]) => [k, v['r_' + k] ? Number(v['r_' + k]) : null]).filter(([, x]) => x));
     for (const [k] of PRE_SKILLS) delete v['r_' + k];
-    await api('PUT', `/api/candidates/${c.id}/result`, { ...v, ratings });
+    // Notes and the follow-up channel are no longer asked; an older result keeps what it had.
+    await api('PUT', `/api/candidates/${c.id}/result`, { ...v, ratings, notes: r.notes || '', followup_channel: r.followup_channel || null, followup_note: r.followup_note || '' });
     let failed = 0;
     for (const p of [...pending]) {
       try {

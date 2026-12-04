@@ -134,9 +134,10 @@ export async function callForm(lead, after) {
         : html`<div class="field"><label for="cl-phone">Phone number *</label><input id="cl-phone" name="phone" type="tel" maxlength="30" autocomplete="off" placeholder="+91 98470 00000"></div>
         <div id="cl-found" aria-live="polite"></div>`)}
       <div class="grid2">
-        <div class="field"><label for="cl-name">Name</label><input id="cl-name" name="name" maxlength="100" value="${lead?.name}"></div>
-        <div class="field"><label for="cl-loc">Location</label><input id="cl-loc" name="location" maxlength="100" value="${lead?.location}"></div>
+        <div class="field"><label for="cl-name">Child's name</label><input id="cl-name" name="name" maxlength="100" value="${lead?.name}"></div>
+        <div class="field"><label for="cl-pname">Parent's name</label><input id="cl-pname" name="parent_name" maxlength="100" value="${lead?.parent_name}"></div>
       </div>
+      <div class="field"><label for="cl-loc">Location</label><input id="cl-loc" name="location" maxlength="100" value="${lead?.location}"></div>
       <div class="grid3">
         <div class="field"><label for="cl-age">Student age</label><input id="cl-age" name="age" type="number" min="1" max="120" value="${lead?.age}"></div>
         <div class="field"><label for="cl-gender">Gender</label><select id="cl-gender" name="gender">${raw(options(opts.genders, lead?.gender || '', '—'))}</select></div>
@@ -190,7 +191,7 @@ export async function callForm(lead, after) {
           if (r.lead) {
             const l = r.lead;
             box.innerHTML = `<div class="found"><b>Known number · ${esc(l.lead_code)}${l.name ? ' · ' + esc(l.name) : ''}</b><br>${l.calls} earlier call${l.calls === 1 ? '' : 's'}${l.last_response ? ` · last: ${esc(l.last_response)} on ${esc(when(l.last_called_at, l.last_source))}` : ''} · ${l.rep_name ? 'assigned to ' + esc(l.rep_name) : 'unassigned'} · <a href="#/lead/${l.id}">View history</a></div>`;
-            for (const [k, sel] of [['name', '#cl-name'], ['location', '#cl-loc'], ['age', '#cl-age']]) if (!$(sel).value && l[k] != null) $(sel).value = l[k];
+            for (const [k, sel] of [['name', '#cl-name'], ['parent_name', '#cl-pname'], ['location', '#cl-loc'], ['age', '#cl-age']]) if (!$(sel).value && l[k] != null) $(sel).value = l[k];
             if (!$('#cl-gender').value && l.gender) $('#cl-gender').value = l.gender;
             $('#cl-hot').checked = !!l.hot;
             d.querySelector('#cl-rep-f')?.classList.add('hidden');
@@ -212,7 +213,7 @@ export async function callForm(lead, after) {
         if (opts.to_candidate[v.response] && !saved.candidate_id) {
           const [first, ...rest] = (saved.name || '').split(' ');
           candidateForm(null, () => { toast('Candidate added and linked to the lead'); after && after(); }, {
-            prefill: { onboarding: opts.to_candidate[v.response], first_name: first, last_name: rest.join(' '), phone: saved.phone, age: saved.age, location: saved.location,
+            prefill: { onboarding: opts.to_candidate[v.response], first_name: first, last_name: rest.join(' '), parent_name: saved.parent_name, phone: saved.phone, age: saved.age, location: saved.location,
               gender: saved.gender || '', sales_rep_id: saved.assigned_rep_id, notes: v.notes },
             callLead: saved.id,
           });
@@ -244,7 +245,7 @@ export async function renderLead(page, { id }) {
   page.querySelector('#ld-call').addEventListener('click', () => callForm(l, reload));
   page.querySelector('#ld-cand')?.addEventListener('click', () => {
     const [first, ...rest] = (l.name || '').split(' ');
-    candidateForm(null, reload, { prefill: { first_name: first, last_name: rest.join(' '), phone: l.phone, age: l.age, location: l.location,
+    candidateForm(null, reload, { prefill: { first_name: first, last_name: rest.join(' '), parent_name: l.parent_name, phone: l.phone, age: l.age, location: l.location,
       gender: l.gender || '', sales_rep_id: l.assigned_rep_id }, callLead: l.id });
   });
   page.querySelector('#ld-edit').addEventListener('click', () => leadForm(l, reload));
@@ -258,7 +259,8 @@ async function leadForm(l, after) {
     body: html`<form id="lead-form" novalidate>
       <div class="grid2">
         <div class="field"><label for="le-phone">Phone *</label><input id="le-phone" name="phone" type="tel" maxlength="30" value="${l.phone}"></div>
-        <div class="field"><label for="le-name">Name</label><input id="le-name" name="name" maxlength="100" value="${l.name}"></div>
+        <div class="field"><label for="le-name">Child's name</label><input id="le-name" name="name" maxlength="100" value="${l.name}"></div>
+        <div class="field"><label for="le-pname">Parent's name</label><input id="le-pname" name="parent_name" maxlength="100" value="${l.parent_name}"></div>
         <div class="field"><label for="le-loc">Location</label><input id="le-loc" name="location" maxlength="100" value="${l.location}"></div>
         <div class="field"><label for="le-cat">Category *</label><select id="le-cat" name="category">${raw(options(opts.categories, l.category))}</select></div>
         <div class="field"><label for="le-age">Student age</label><input id="le-age" name="age" type="number" min="1" max="120" value="${l.age}"></div>

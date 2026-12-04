@@ -37,8 +37,8 @@ test('Push notifications: devices, choices, events, timed class pushes, once onl
     r = await T1.get('/api/push/prefs');
     assert.equal(r.data.key, keys.publicKey);
     assert.deepEqual(r.data.kinds.map(k => k.kind), ['class_soon', 'class_update', 'report_card', 'handover', 'award']);
-    assert.deepEqual((await M.get('/api/push/prefs')).data.kinds.map(k => k.kind), ['class_not_started', 'onboarding_urgent', 'report_card', 'handover', 'award']);
-    assert.deepEqual((await S.get('/api/push/prefs')).data.kinds.map(k => k.kind), ['group_demo_due', 'award']);
+    assert.deepEqual((await M.get('/api/push/prefs')).data.kinds.map(k => k.kind), ['class_not_started', 'onboarding_urgent', 'call_again', 'report_card', 'handover', 'award']);
+    assert.deepEqual((await S.get('/api/push/prefs')).data.kinds.map(k => k.kind), ['group_demo_due', 'call_again', 'award']);
     assert.equal((await h.anon.get('/api/push/prefs')).status, 401);
     // Devices.
     assert.equal((await T1.post('/api/push/devices', { subscription: { endpoint: 'http://not-https', keys: { p256dh: 'a', auth: 'b' } } })).status, 400);

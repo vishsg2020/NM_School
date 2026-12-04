@@ -25,7 +25,7 @@ export async function renderPending(page) {
     { label: 'Recommended', cell: r => (r.student_id ? esc(r.recommended_course) : '<span class="tagp tagp-direct">Direct admission</span>') + (r.recommendation && r.student_id ? `<span class="sub">${esc(r.recommendation)}</span>` : '') },
     { label: 'Demo teacher', cell: r => esc(r.pretest_teacher_name || '—') },
     { label: 'Sales rep', cell: r => esc(r.sales_rep_name) },
-    { label: 'Confirmed / admission date', cell: r => esc(r.student_id ? fmtStamp(r.submitted_at) : (r.submitted_at || '').replace('T', ' ')) },
+    { label: 'Confirmed / first class', cell: r => esc(r.student_id ? fmtStamp(r.submitted_at) : r.first_date ? fmtDate(r.first_date) : '—') },
     { label: 'Actions', cls: 'cell-actions', cell: r => `<button class="btn small primary" type="button" data-setup="${r.candidate_id}">Set up admission</button>` },
   ], rows, { empty: 'No students are waiting for admission setup', emptyHint: ' Confirmed pre-test results appear here.' });
   page.querySelector('#list').addEventListener('click', e => {
@@ -54,12 +54,14 @@ export async function openAdmission(s, after, { renew = null } = {}) {
   const key = uid();
   const t = todayLocal();
   const COURSE_NEXT = renew && COURSES.includes(renew.next_level) ? renew.next_level : renew ? renew.course : s.recommended_course;
-  const startDefault = renew ? (renew.end_date && renew.end_date >= t ? addDays(renew.end_date, 1) : t) : t;
-  // Defaults: the renewed course, else a planned group, else what the family asked for, else Mon–Fri (most students take 5 classes a week).
-  const daysDefault = (renew && renew.slot_days ? renew.slot_days : s.plan_days || s.pref_days || '1,2,3,4,5').split(',').map(Number);
+  // Start: the first class date typed in Add candidate (Direct admission), else today.
+  const startDefault = renew ? (renew.end_date && renew.end_date >= t ? addDays(renew.end_date, 1) : t) : s.first_date && s.first_date >= t ? s.first_date : t;
+  // The class days and time are asked here, once: the renewed course, else a planned group, else left empty (no silent default).
+  const daysDefault = String(renew && renew.slot_days ? renew.slot_days : s.plan_days || s.pref_days || '').split(',').filter(x => x !== '').map(Number);
   const mode0 = renew ? renew.class_mode : s.plan_format || s.wanted_mode || '1:1';
-  const teacher0 = renew ? renew.teacher_id : s.plan_teacher_id || '';
-  const time0 = renew?.slot_time || s.plan_time || s.pref_time || '17:00';
+  // Teacher: the renewed course's, else a planned group's, else the demo teacher (they know the child).
+  const teacher0 = renew ? renew.teacher_id : s.plan_teacher_id || s.demo_teacher_id || '';
+  const time0 = renew?.slot_time || s.plan_time || s.pref_time || '';
   const direct = !renew && !s.student_id; // Direct admission (PT-03): no demo; the first class is an evaluation
   const plat = renew?.platform || 'Google Meet';
   const platform0 = plat.startsWith('Other: ') ? { base: 'Other', other: plat.slice(7) } : { base: PLATFORMS.includes(plat) ? plat : 'Google Meet', other: '' };
@@ -122,7 +124,7 @@ export async function openAdmission(s, after, { renew = null } = {}) {
       <div class="field paid-only"><label for="Advance-ref">Reference</label><input id="Advance-ref" name="Advance_reference" maxlength="100" placeholder="UPI / transaction ID"></div>
       <div class="balance" id="a-bal"><span id="a-bal-t"></span> <label for="Final-date">due</label> <input id="Final-date" name="Final_date" type="date" value="${addDays(renew ? startDefault : t, 14)}"></div>
 
-      <details class="more"><summary>More options <span class="muted small">(student ID and photo, class held on, study material, notes, booking)</span></summary>
+      <details class="more"><summary>More options <span class="muted small">(student ID and photo, class held on, study material, notes)</span></summary>
         <fieldset ${raw(renew ? 'class="hidden" disabled' : '')}><legend>Student identity</legend>
           <div class="ident">
             <div><label class="avatar" for="a-photo" id="a-avatar"><span>Student photo<br>(optional)</span></label>
@@ -140,11 +142,11 @@ export async function openAdmission(s, after, { renew = null } = {}) {
         ${raw(renew ? '' : `<label class="check"><input type="checkbox" name="send_material" id="a-mat"> Send study material</label>
         <div class="field hidden" id="a-mat-f"><label for="a-addr">Postal address *</label><textarea id="a-addr" name="material_address" rows="2" maxlength="300" placeholder="House, street, city, PIN / postcode, country">${esc(s.address || '')}</textarea>
           <div class="hint">It goes on the "Study material to send" list and the Manager is notified.</div></div>`)}
-        <label class="check"><input type="checkbox" name="auto_schedule" id="a-auto" checked> ${direct ? 'Book the first (evaluation) class when I save' : 'Book the classes when I save'}</label>
         <div class="field"><label for="a-notes">Notes</label><textarea id="a-notes" name="notes" maxlength="2000"></textarea></div>
       </details>
     </form>`,
-    foot: `<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="adm-form" id="a-save">${renew ? 'Save renewal' : 'Save admission'}</button>`,
+    foot: `<label class="check foot-tick"><input type="checkbox" name="auto_schedule" id="a-auto" form="adm-form" checked> ${direct ? 'Book the first (evaluation) class when I save' : 'Book the classes when I save'}</label>
+      <button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="adm-form" id="a-save">${renew ? 'Save renewal' : 'Save admission'}</button>`,
     onMount: (d, close) => {
       const form = d.querySelector('#adm-form');
       const $ = sel => form.querySelector(sel);
@@ -182,7 +184,7 @@ export async function openAdmission(s, after, { renew = null } = {}) {
         const e = endDate(); const days = slotDays(); const n = Number($('#a-classes').value) || 0;
         $('#a-end').innerHTML = e ? `Ends <strong>${esc(fmtDate(e))}</strong> <span class="muted small">· ${n} classes · ${days.length} a week · about ${Math.ceil(n / days.length)} weeks (holidays add days)</span>`
           : '<span class="muted">Choose days, a start date and the number of classes to see the end date.</span>';
-        d.querySelector('#a-save').textContent = renew ? 'Save renewal' : $('#a-auto').checked ? (direct ? 'Save admission and book the first class' : `Save admission and book ${n || ''} classes`) : 'Save admission';
+        d.querySelector('#a-save').textContent = renew ? 'Save renewal' : d.querySelector('#a-auto').checked ? (direct ? 'Save admission and book the first class' : `Save admission and book ${n || ''} classes`) : 'Save admission';
       };
       let slotSeq = 0; let slotTimer;
       const checkSlot = () => {
@@ -277,7 +279,8 @@ export async function openAdmission(s, after, { renew = null } = {}) {
       ['#a-we', '#a-out', '#a-ptype', '#a-disc', '#a-dkind', '#a-fee'].forEach(x => $(x).addEventListener('input', drawFee));
       $('#a-plat').addEventListener('change', () => $('#a-plat-o-f').classList.toggle('hidden', $('#a-plat').value !== 'Other'));
       $('#a-mat')?.addEventListener('change', () => $('#a-mat-f').classList.toggle('hidden', !$('#a-mat').checked));
-      $('#a-auto').addEventListener('change', drawEnd);
+      const auto = d.querySelector('#a-auto');
+      auto.addEventListener('change', drawEnd);
 
       $('#a-out').checked = mode0 === '1:1' && outsideHours(time0);
       $('#a-we').checked = daysDefault.length > 0 && daysDefault.every(x => x === 0 || x === 6);

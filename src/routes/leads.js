@@ -176,7 +176,8 @@ module.exports = (app, { db , access }) => {
     // Hot lead: set or cleared on each positive call; "Not Interested" clears it; "Not Available" leaves it as it was.
     const hot = call.response === 'Not Interested' ? 0 : call.response === 'Not Available' ? null : (bool(b.hot) ? 1 : 0);
     const details = {};
-    if (b.name !== undefined) details.name = str(b.name, { name: 'Name', max: 100 });
+    if (b.name !== undefined) details.name = str(b.name, { name: "Child's name", max: 100 });
+    if (b.parent_name !== undefined) details.parent_name = str(b.parent_name, { name: "Parent's name", max: 100 });
     if (b.location !== undefined) details.location = str(b.location, { name: 'Location', max: 100 });
     if (b.gender !== undefined) details.gender = oneOf(b.gender || null, GENDERS, { name: 'Gender' });
     if (b.age !== undefined && b.age !== '' && b.age !== null) details.age = int(b.age, { min: 1, max: 120, name: 'Age' });
@@ -207,9 +208,9 @@ module.exports = (app, { db , access }) => {
       leadId = await db.tx(async t => {
         let id = lead.id;
         if (lead.isNew) {
-          const r = await t.get(`INSERT INTO leads (phone, phone_norm, name, location, gender, age, category, assigned_rep_id, created_by)
-            VALUES (@phone, @phone_norm, @name, @location, @gender, @age, @category, @assigned_rep_id, @by) RETURNING id`,
-          { name: null, location: null, gender: null, age: null, ...lead, by: req.user.id });
+          const r = await t.get(`INSERT INTO leads (phone, phone_norm, name, parent_name, location, gender, age, category, assigned_rep_id, created_by)
+            VALUES (@phone, @phone_norm, @name, @parent_name, @location, @gender, @age, @category, @assigned_rep_id, @by) RETURNING id`,
+          { name: null, parent_name: null, location: null, gender: null, age: null, ...lead, by: req.user.id });
           id = r.id;
           await audit(t, req.user, 'lead', id, 'created', null, { phone: lead.phone, ...details, assigned_rep_id: lead.assigned_rep_id });
         } else {
@@ -246,7 +247,8 @@ module.exports = (app, { db , access }) => {
     const before = await db.get('SELECT * FROM leads WHERE id = ?', [idParam(req.params.id)]);
     if (!before || !visible(req.user, before)) throw notFound('Lead');
     const b = req.body; const opts = await callOptions(db); const l = { ...before };
-    if (b.name !== undefined) l.name = str(b.name, { name: 'Name', max: 100 });
+    if (b.name !== undefined) l.name = str(b.name, { name: "Child's name", max: 100 });
+    if (b.parent_name !== undefined) l.parent_name = str(b.parent_name, { name: "Parent's name", max: 100 });
     if (b.location !== undefined) l.location = str(b.location, { name: 'Location', max: 100 });
     if (b.gender !== undefined) l.gender = oneOf(b.gender || null, GENDERS, { name: 'Gender' });
     if (b.age !== undefined) l.age = b.age === '' || b.age === null ? null : int(b.age, { min: 1, max: 120, name: 'Age' });
@@ -261,7 +263,7 @@ module.exports = (app, { db , access }) => {
       if (l.assigned_rep_id) await validRep(l.assigned_rep_id);
     }
     await db.tx(async t => {
-      await t.run(`UPDATE leads SET name=@name, location=@location, gender=@gender, age=@age, category=@category, phone=@phone,
+      await t.run(`UPDATE leads SET name=@name, parent_name=@parent_name, location=@location, gender=@gender, age=@age, category=@category, phone=@phone,
         phone_norm=@phone_norm, assigned_rep_id=@assigned_rep_id, updated_at=now_iso() WHERE id=@id`, l);
       await audit(t, req.user, 'lead', l.id, before.assigned_rep_id !== l.assigned_rep_id ? 'reassigned' : 'updated', before, l, str(b.reason, { max: 500 }));
     });

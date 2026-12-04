@@ -1,5 +1,5 @@
 // Suggested teachers (round 1): used on the candidate page and in Set up admission.
-import { get, api, esc, fmtTime, fmtDate, WEEKDAYS, toast, canEdit, stateBox, todayLocal } from './core.js';
+import { get, api, esc, fmtTime, fmtDate, WEEKDAYS, toast, canEdit, can, stateBox, todayLocal } from './core.js';
 import { familyLabel } from './tz.js';
 
 const daysText = csv => {
@@ -39,16 +39,17 @@ export async function suggestTeachers(box, params, { onUse = null, useLabel = 'U
   box.querySelectorAll('[data-use]').forEach(b => b.addEventListener('click', () => onUse(list.find(t => String(t.id) === b.dataset.use))));
 }
 
-/** "Class time wanted" panel on the candidate page. */
+/**
+ * Candidate page: the free demo teachers until one is booked, and a planned group the child is in. The class days, time
+ * and type are not asked here any more (only in the admission form), so there is no "Class time wanted" panel.
+ */
+const needsDemoTeacher = c => c.onboarding === 'demo' && c.pretest_at && c.pretest_at.slice(0, 10) >= todayLocal() && !c.result && !c.pretest_teacher_id && c.status !== 'Cancelled';
 export function wantPanel(c) {
-  const fam = c.pref_time ? familyLabel(c.pref_time, c.family_tz) : '';
   const plan = c.group_plan_id ? `<div class="notice info"><b>Planned ${esc(c.plan_format)} group</b> · ${esc(c.plan_teacher_name)} · ${esc(daysText(c.plan_days))} ${fmtTime(c.plan_time)} IST
       ${c.plan_others ? `<div class="small">With ${esc(c.plan_others)}</div>` : '<div class="small">No other students yet</div>'}
       ${canEdit('slots') && !c.enrollment_count ? '<button class="btn small top-gap" type="button" id="plan-leave">Take out of this group</button>' : ''}</div>` : '';
-  return `<section class="panel" id="want-panel"><h2>Class time wanted</h2>
-    ${c.pref_time ? `<p><b>${esc(daysText(c.pref_days))} · ${fmtTime(c.pref_time)} IST</b>${fam ? ` <span class="muted">(${esc(fam)})</span>` : ''}${c.wanted_mode ? ` · ${esc(c.wanted_mode)}` : ''}</p>`
-      : '<p class="muted small">Not set. Use Edit candidate to add the days and time the family wants.</p>'}
-    ${plan}<div id="plan-join"></div><div id="want-suggest"></div></section>`;
+  if (!plan && !(needsDemoTeacher(c) && can('manager'))) return '';
+  return `<section class="panel" id="want-panel"><h2>${plan ? 'Planned group' : 'Choose the demo teacher'}</h2>${plan}<div id="want-suggest"></div></section>`;
 }
 
 export async function wireWantPanel(page, c, { isMgr, reload, assignDemo }) {
@@ -71,11 +72,9 @@ export async function wireWantPanel(page, c, { isMgr, reload, assignDemo }) {
     } catch { /* not allowed to see plans */ }
   }
   const box = panel.querySelector('#want-suggest');
-  const course = c.result ? c.result.recommended_course : null;
-  if (c.onboarding === 'demo' && c.pretest_at && c.pretest_at.slice(0, 10) >= todayLocal() && !c.result && isMgr && c.status !== 'Cancelled') {
+  // Until a demo teacher is booked; once one is, the suggestions go away.
+  if (needsDemoTeacher(c) && isMgr) {
     await suggestTeachers(box, { date: c.pretest_at.slice(0, 10), time: c.pretest_at.slice(11, 16), format: '1:1' },
-      { title: 'Suggested demo teachers', useLabel: 'Assign', selected: c.pretest_teacher_id, onUse: assignDemo });
-  } else if (c.pref_time && c.pref_days && !c.enrollment_count && c.status !== 'Cancelled' && !c.group_plan_id) {
-    await suggestTeachers(box, { days: c.pref_days, time: c.pref_time, format: c.wanted_mode || '1:1', course }, { title: 'Suggested teachers for regular classes' });
+      { title: 'Free demo teachers', useLabel: 'Book', selected: c.pretest_teacher_id, onUse: assignDemo });
   }
 }

@@ -14,19 +14,23 @@ const PROCESS = { demo: 'Demo requested', direct: 'Direct admission', group: 'Gr
 
 /** Now, in ms. Tests can pin it with NOW_OVERRIDE (an ISO time). */
 const nowMs = () => (process.env.NOW_OVERRIDE ? Date.parse(process.env.NOW_OVERRIDE) : Date.now());
-/** 'YYYY-MM-DDTHH:MM' in IST → ms. */
-const istMs = s => (s && s.length >= 16 ? Date.parse(`${s.slice(0, 16)}:00+05:30`) : null);
-/** The date the Manager works towards: the demo (pre-test) time or the admission time. */
+/** 'YYYY-MM-DDTHH:MM' in IST → ms. A date alone counts from the start of that day (arrange it before the day). */
+const istMs = s => (s && s.length >= 16 ? Date.parse(`${s.slice(0, 16)}:00+05:30`) : s && s.length === 10 ? Date.parse(`${s}T00:00:00+05:30`) : null);
+/** The date the Manager works towards: the demo (pre-test) time or the first class date (Direct admission). */
 const dueAt = c => (c.onboarding === 'direct' ? c.target_at : c.onboarding === 'demo' ? c.pretest_at : null);
+/** A "Call again on" date still ahead: the sales rep has it in hand until then. */
+const waiting = (c, now = nowMs()) => Boolean(c.call_again_at) && !c.call_reminded_at && istMs(c.call_again_at) > now;
 
 function needsAttention(c) {
-  return (c.onboarding === 'demo' || c.onboarding === 'direct') && !c.arranged_at && !c.student_id
+  // A demo booked with a teacher at a time is arranged (one step), also for candidates booked before that rule.
+  const booked = c.onboarding === 'demo' && c.pretest_teacher_id && c.pretest_at;
+  return (c.onboarding === 'demo' || c.onboarding === 'direct') && !c.arranged_at && !booked && !c.student_id
     && !['Cancelled', 'Completed', 'Needs Review'].includes(c.status);
 }
 
 /** { level, due_at, minutes_left, idle_minutes, reason } or null when the candidate needs nothing from the Manager. */
 function urgency(c, now = nowMs()) {
-  if (!needsAttention(c)) return null;
+  if (!needsAttention(c) || waiting(c, now)) return null;
   const due = istMs(dueAt(c));
   const left = due === null ? null : Math.round((due - now) / 60e3);
   const acted = Boolean(c.teacher_contacted_at);
@@ -77,10 +81,30 @@ async function sendDueAlerts(db, { onAlert } = {}) {
     });
     sent++;
   }
+  sent += await callAgainDue(db, now);
   return sent;
+}
+
+/** "Call again on" that has come: one reminder to the sales rep (and nothing more until a new date is set). */
+async function callAgainDue(db, now = nowMs()) {
+  const day = new Date(now + 330 * 60000).toISOString().slice(0, 10);
+  const rows = await db.all(`SELECT id, student_name, lead_id, sales_rep_id, call_again_at, outcome_reason, outcome_note, outcome FROM candidates
+    WHERE call_again_at IS NOT NULL AND call_reminded_at IS NULL AND status <> 'Cancelled' AND substr(call_again_at, 1, 10) <= ?`, [day]);
+  let n = 0;
+  for (const c of rows.filter(r => istMs(r.call_again_at) <= now)) {
+    await db.tx(async t => {
+      const r = await t.get(`UPDATE candidates SET call_reminded_at = now_iso() WHERE id = ? AND call_reminded_at IS NULL RETURNING id`, [c.id]);
+      if (!r) return;
+      const why = [c.outcome === 'park' ? 'Parked for later' : c.outcome_reason, c.outcome_note].filter(Boolean).join(' · ');
+      await notify(t, [c.sales_rep_id], { kind: 'call_again', title: `Call ${c.student_name}'s family again`,
+        body: `${c.call_again_at.replace('T', ' ')}${why ? ' · ' + why : ''} · ${c.lead_id}`, link: `#/candidate/${c.id}` });
+      n++;
+    });
+  }
+  return n;
 }
 
 /** WhatsApp group helpers (WhatsApp does not let apps create groups for normal accounts). */
 const groupName = c => `NM · ${c.lead_id} · ${c.student_name}`;
 
-module.exports = { PROCESS, urgency, needsAttention, sendDueAlerts, groupName, nowMs, istMs };
+module.exports = { PROCESS, urgency, needsAttention, sendDueAlerts, callAgainDue, groupName, nowMs, istMs };

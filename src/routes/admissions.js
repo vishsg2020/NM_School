@@ -21,7 +21,7 @@ module.exports = (app, { db, access }) => {
       SELECT s.id AS student_id, s.student_code, s.aadhaar_last4, c.id AS candidate_id, c.lead_id, c.student_name, c.parent_name, c.age, c.location,
              r.name AS sales_rep_name, c.sales_rep_id, pr.recommended_course, pr.submitted_at, pr.recommendation,
              t.name AS pretest_teacher_name, c.address,
-             c.pref_days, c.pref_time, c.wanted_mode, c.family_tz, gp.format AS plan_format, gp.teacher_id AS plan_teacher_id, gp.slot_days AS plan_days, gp.slot_time AS plan_time
+             c.pref_days, c.pref_time, c.wanted_mode, c.family_tz, gp.format AS plan_format, gp.teacher_id AS plan_teacher_id, gp.slot_days AS plan_days, gp.slot_time AS plan_time, pr.teacher_id AS demo_teacher_id, NULL AS first_date
       FROM students s JOIN candidates c ON c.id = s.candidate_id
       LEFT JOIN group_plans gp ON gp.id = c.group_plan_id
       JOIN pretest_results pr ON pr.candidate_id = c.id AND pr.admission_status = 'Confirmed'
@@ -32,7 +32,7 @@ module.exports = (app, { db, access }) => {
       -- Direct admissions (PT-03): no demo, no Student yet; the admission creates it.
       SELECT NULL, NULL, NULL, c.id, c.lead_id, c.student_name, c.parent_name, c.age, c.location,
              r.name, c.sales_rep_id, NULL, c.target_at, 'Direct admission', NULL, c.address,
-             c.pref_days, c.pref_time, c.wanted_mode, c.family_tz, gp.format, gp.teacher_id, gp.slot_days, gp.slot_time
+             c.pref_days, c.pref_time, c.wanted_mode, c.family_tz, gp.format, gp.teacher_id, gp.slot_days, gp.slot_time, c.pretest_teacher_id, substr(c.target_at, 1, 10)
       FROM candidates c JOIN users r ON r.id = c.sales_rep_id LEFT JOIN group_plans gp ON gp.id = c.group_plan_id
       WHERE c.onboarding = 'direct' AND c.status = 'Direct Admission'
         AND NOT EXISTS (SELECT 1 FROM students s2 JOIN enrollments e2 ON e2.student_id = s2.id WHERE s2.candidate_id = c.id)

@@ -115,6 +115,23 @@ export async function renderList(page, { query }) {
   await load();
 }
 
+/** Next classes (soonest first) and past classes (latest first), not one mixed list. */
+function classesPanel(s) {
+  const now = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 16); // IST
+  const next = s.classes.filter(c => c.status === 'Scheduled' && c.scheduled_at >= now).sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at));
+  const past = s.classes.filter(c => !next.includes(c)).sort((a, b) => b.scheduled_at.localeCompare(a.scheduled_at));
+  const cols = [
+    { label: 'Class', cell: c => `<a href="#/classes?student=${s.id}&open=${c.id}">${esc(c.class_code)}</a>` },
+    { label: 'When', cell: c => esc(fmtDT(c.scheduled_at)) },
+    { label: 'Status', cell: c => pill(c.status).__raw + (c.attendance ? ' ' + pill(c.attendance).__raw : '') },
+    { label: 'Topics', cell: c => esc(c.topics || '—') },
+  ];
+  return html`<section class="panel"><h2>Next classes</h2>${raw(table(cols, next.slice(0, 5), { empty: 'No classes booked ahead' }))}
+    ${raw(next.length > 5 ? `<p class="small"><a href="#/classes?student=${s.id}">All ${next.length} booked classes →</a></p>` : '')}
+    <h2 class="top-gap">Past classes</h2>${raw(table(cols, past.slice(0, 8), { empty: 'None yet' }))}
+    ${raw(past.length > 8 ? `<p class="small"><a href="#/classes?student=${s.id}">All past classes →</a></p>` : '')}</section>`;
+}
+
 export async function renderProfile(page, { id, query = {} }) {
   // Teachers open a student on the class page (today's class); "Student details" shows this profile.
   if (query.view === 'class' || (query.view !== 'details' && state.me && state.me.teacher_id)) return renderClassPage(page, { id });
@@ -217,12 +234,7 @@ export async function renderProfile(page, { id, query = {} }) {
       ${raw(missedBlock(e, isMgr))}
       ${raw(endOfCourse(e))}
       ${raw(isMgr && courseDone(e) ? `<div class="ac-box hidden" data-ac="${e.id}"></div>` : '')}
-    </section>`).join('') + html`<section class="panel"><h2>Recent classes</h2>${raw(table([
-      { label: 'Class', cell: c => `<a href="#/classes?student=${s.id}&open=${c.id}">${esc(c.class_code)}</a>` },
-      { label: 'When', cell: c => esc(fmtDT(c.scheduled_at)) },
-      { label: 'Status', cell: c => pill(c.status).__raw + (c.attendance ? ' ' + pill(c.attendance).__raw : '') },
-      { label: 'Topics', cell: c => esc(c.topics || '—') },
-    ], s.classes.slice(0, 12), { empty: 'No classes scheduled yet' }))}</section>`;
+    </section>`).join('') + classesPanel(s);
 
   // Below the current course: what the family said, and the family WhatsApp group.
   const firstPanel = wrap.querySelector('[data-enr]');
