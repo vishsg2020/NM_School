@@ -96,7 +96,7 @@ module.exports = (app, { db , access }) => {
   const { perm, requireAdmin: admin } = access;
   // Minimal list for dropdowns (any signed-in role). No contact details.
   app.get('/api/teachers/options', async (_req, res) => {
-    res.json(await db.all(`SELECT id, name, active, supports_1to1, supports_3to1 FROM teachers ORDER BY active DESC, name`));
+    res.json(await db.all(`SELECT id, name, active, supports_1to1, supports_3to1, employment_type FROM teachers ORDER BY active DESC, name`));
   });
 
   app.get('/api/teachers', perm('teachers'), async (req, res) => {

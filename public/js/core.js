@@ -240,10 +240,10 @@ export async function loadLookups() {
   state.teachers = await get('/api/teachers/options');
   state.reps = canView('calls') || canView('reports') ? await get('/api/users/sales-reps') : [];
 }
-export const teacherOptions = (selected, { activeOnly = true, blank = 'Select teacher', mode } = {}) =>
+export const teacherOptions = (selected, { activeOnly = true, blank = 'Select teacher', mode, withType = false } = {}) =>
   options(state.teachers.filter(t => (!activeOnly || t.active || String(t.id) === String(selected)) &&
     (!mode || (mode === '1:1' ? t.supports_1to1 : t.supports_3to1)))
-    .map(t => [t.id, t.name + (t.active ? '' : ' (inactive)')]), selected, blank === null ? undefined : blank);
+    .map(t => [t.id, t.name + (withType && t.employment_type ? ` · ${t.employment_type}` : '') + (t.active ? '' : ' (inactive)')]), selected, blank === null ? undefined : blank);
 
 // ---------- Clipboard ----------
 export async function copyText(text, done = 'Copied') {

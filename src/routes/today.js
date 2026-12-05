@@ -207,6 +207,20 @@ module.exports = (app, { db, access }) => {
           AND ((pr.admission_status = 'Confirmed' AND s.id IS NOT NULL) OR (c.onboarding = 'direct' AND c.status = 'Direct Admission'))`);
       for (const r of rows) add('today', { kind: 'other', label: 'Admission to set up', title: r.student_name,
         sub: r.onboarding === 'direct' ? 'Direct admission' : `Demo confirmed ${dd(String(r.submitted_at || '').slice(0, 10))}`, action: { type: 'candidate', id: r.id, label: 'Set up', primary: true } });
+      // Admin: a Regular teacher on a course of 1-3 days a week, waiting for approval (classes on hold until then).
+      if (user.access_role === 'admin') {
+        const wait = await db.all(`SELECT e.id, e.student_id, e.course, e.class_mode, e.total_classes, e.slot_days, e.slot_time, e.created_at, t.name AS teacher_name,
+            c.student_name, u.name AS asked_by FROM enrollments e JOIN teachers t ON t.id = e.teacher_id JOIN students s ON s.id = e.student_id
+            JOIN candidates c ON c.id = s.candidate_id LEFT JOIN users u ON u.id = e.teacher_ok_asked_by
+          WHERE e.teacher_ok = 'waiting' AND e.status IN ('Active', 'Upcoming') ORDER BY e.id`);
+        const DN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+        for (const r of wait) {
+          const days = String(r.slot_days || '').split(',').filter(x => x !== '').map(Number);
+          add('overdue', { kind: 'other', label: 'Approval needed', title: `${r.student_name} · Regular teacher for ${days.length} day${days.length === 1 ? '' : 's'} a week`,
+            sub: `${r.teacher_name} (Regular) · ${days.map(d => DN[d]).join(', ')} ${r.slot_time ? (([hh, mm]) => `${hh % 12 || 12}:${String(mm).padStart(2, '0')} ${hh < 12 ? 'AM' : 'PM'}`)(r.slot_time.split(':').map(Number)) : ''} · ${r.total_classes} classes · classes on hold${r.asked_by ? ` · sent by ${r.asked_by}` : ''}`,
+            action: { type: 'teacher_ok', id: r.id, student: r.student_id, name: r.student_name } });
+        }
+      }
       // Not on Today (only important items): study material to send and families not yet registered are counted
       // for a line under the board; they stay on the student pages and in Students → Family not registered.
       also.material = (await db.get(`SELECT COUNT(*)::int AS n FROM enrollments e JOIN students s ON s.id = e.student_id WHERE e.material_status = 'Pending' AND s.archived_at IS NULL`)).n;

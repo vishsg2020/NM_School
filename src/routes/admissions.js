@@ -3,13 +3,13 @@
 const { audit, history } = require('../audit');
 const { isUniqueViolation } = require('../db');
 const { COURSES } = require('./candidates');
-const { bad, notFound, conflict, unprocessable, str, int, oneOf, isValidDate, today, idParam, projectDates, addMinutes, inr } = require('../util');
+const { bad, notFound, forbidden, conflict, unprocessable, str, int, oneOf, isValidDate, today, idParam, projectDates, addMinutes, inr } = require('../util');
 const addMonths = (d, m) => { const [y, mo, da] = d.split('-').map(Number); const t = new Date(Date.UTC(y, mo - 1 + m, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(da, last)).padStart(2, '0')}`; };
 const { isGroup, GROUP_CAP } = require('../util');
 const { notify } = require('../notify');
 const { PRETEST_MINUTES } = require('./candidates');
 const { closedDates, refreshEndDate, plannedEndDate } = require('../school-rules');
-const { endDateOf, DAY, DURATION, parseSlot, parseIdentity, readOptions, saveOptions, announceMaterial, MODES, moneySummary, parsePayment, feeMismatchMessage, ENROLL_SELECT, teacherSafe, readPlan, stageOf, MAX_INSTALMENTS } = require('../admission-helpers');
+const { endDateOf, DAY, DURATION, parseSlot, parseIdentity, readOptions, saveOptions, announceMaterial, MODES, moneySummary, parsePayment, feeMismatchMessage, ENROLL_SELECT, teacherSafe, readPlan, stageOf, MAX_INSTALMENTS, teacherOkFor, saveTeacherOk } = require('../admission-helpers');
 
 module.exports = (app, { db, access }) => {
   const { perm } = access;
@@ -118,6 +118,8 @@ module.exports = (app, { db, access }) => {
           await tx.run(`UPDATE students SET ${sets} WHERE id = @id`, { ...identity, id: studentId });
         }
         await saveOptions(tx, r.id, opts);
+        const studentName = (await tx.get('SELECT student_name FROM candidates WHERE id = ?', [st.cand_id]))?.student_name;
+        await saveTeacherOk(tx, r.id, teacherOkFor(t, e.slot_days, req.user), { user: req.user, teacher: t, studentName, slotDays: e.slot_days });
         if (opts.material_address) {
           await tx.run(`UPDATE candidates SET address = COALESCE(address, ?) WHERE id = ?`, [opts.material_address, st.cand_id]);
           afterSave = await announceMaterial(tx, db, req.user, r.id, opts.material_address);
@@ -262,8 +264,29 @@ module.exports = (app, { db, access }) => {
       e.end_date = await refreshEndDate(tx, before.id);
       await audit(tx, req.user, 'enrollment', before.id, 'updated', before, e, str(b.reason, { max: 500 }));
       if (e.teacher_id !== before.teacher_id) await require('../handover').open(tx, { enrollmentId: before.id, from: before.teacher_id, to: e.teacher_id, kind: 'change', user: req.user });
+      if (e.teacher_id !== before.teacher_id || e.slot_days !== before.slot_days) {
+        const nt = await tx.get('SELECT * FROM teachers WHERE id = ?', [e.teacher_id]);
+        const nm = (await tx.get('SELECT c.student_name FROM students s JOIN candidates c ON c.id = s.candidate_id WHERE s.id = ?', [before.student_id]))?.student_name;
+        const ok = teacherOkFor(nt, e.slot_days, req.user, before);
+        if (ok.teacher_ok !== before.teacher_ok || ok.teacher_ok === 'waiting') await saveTeacherOk(tx, before.id, ok, { user: req.user, teacher: nt, studentName: nm, slotDays: e.slot_days });
+      }
     });
     res.json(await enrollmentById(before.id));
+  });
+
+  // Admin: approve a Regular teacher on a short week (1-3 days). Classes can be booked from then on.
+  app.post('/api/enrollments/:id/teacher-ok', perm('admissions'), async (req, res) => {
+    if (req.user.access_role !== 'admin') throw forbidden('Only the Admin can approve this');
+    const e = await db.get('SELECT * FROM enrollments WHERE id = ?', [idParam(req.params.id)]);
+    if (!e) throw notFound('Enrollment');
+    if (e.teacher_ok !== 'waiting') throw bad('Nothing is waiting for approval on this course');
+    await db.tx(async tx => {
+      await tx.run(`UPDATE enrollments SET teacher_ok = 'approved', teacher_ok_by = ?, teacher_ok_at = now_iso(), updated_at = now_iso() WHERE id = ?`, [req.user.id, e.id]);
+      await audit(tx, req.user, 'enrollment', e.id, 'teacher_approved', { teacher_ok: 'waiting' }, { teacher_ok: 'approved', teacher_id: e.teacher_id, slot_days: e.slot_days });
+      if (e.teacher_ok_asked_by) await notify(tx, [e.teacher_ok_asked_by], { kind: 'teacher_ok', title: 'Teacher approved: classes can be booked',
+        body: 'The Admin approved the Regular teacher. Book the classes from the student page.', link: `#/student/${e.student_id}` }, req.user.id);
+    });
+    res.json(await enrollmentById(e.id));
   });
 
   // Changing money goes through one endpoint so the instalments always add up to the fee. A plan of 1–4 rows
@@ -397,6 +420,9 @@ module.exports = (app, { db, access }) => {
         const ropts = readOptions(req.body, baseFee);
         if (!ropts.platform && prev.platform) ropts.platform = prev.platform; // classes held the same way unless changed
         await saveOptions(tx, r.id, ropts);
+        const rt = await tx.get('SELECT * FROM teachers WHERE id = ?', [e.teacher_id]);
+        const rname = (await tx.get('SELECT c.student_name FROM students s JOIN candidates c ON c.id = s.candidate_id WHERE s.id = ?', [prev.student_id]))?.student_name;
+        await saveTeacherOk(tx, r.id, teacherOkFor(rt, e.slot_days, req.user), { user: req.user, teacher: rt, studentName: rname, slotDays: e.slot_days });
         await audit(tx, req.user, 'enrollment', r.id, 'renewed', null, { ...e, ...ropts, renewal_of: prev.id, plan: plan.rows });
         await audit(tx, req.user, 'enrollment', prev.id, 'renewal_added', null, { renewal_id: r.id, course: e.course });
         await require('../awards').renewalAward(tx, r.id, prev.teacher_id, req.user); // when switched on in Settings → Targets & awards

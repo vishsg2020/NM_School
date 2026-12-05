@@ -35,3 +35,4 @@ require('./acceptance/30-teacher-join-link');
 require('./acceptance/31-fee-plan');
 require('./acceptance/32-royalty-payments');
 require('./acceptance/33-dashboard-insights');
+require('./acceptance/34-teacher-approval');

@@ -151,6 +151,9 @@ export async function renderProfile(page, { id, query = {} }) {
         ${raw(s.archived_at && isAdmin() ? '<button class="btn primary" type="button" id="st-restore">Restore student</button>' : '')}</div></div>
     ${raw(s.flagged_at ? `<div class="notice error flag-banner" role="status">⚑ Flagged by ${esc(s.flagged_by_name || '—')}, ${esc(fmtStamp(s.flagged_at))}: “${esc(s.flag_note)}”. The Admin was alerted.</div>` : '')}
     ${raw(s.archived_at ? `<div class="notice error flag-banner" role="status">Removed by ${esc(s.archived_by_name || '—')}, ${esc(fmtStamp(s.archived_at))}: ${esc(s.archive_reason)}. Future classes were cancelled; fees and history are kept.${isAdmin() ? '' : ' Only the Admin can restore.'}</div>` : '')}
+    ${raw(s.enrollments.filter(e => e.teacher_ok === 'waiting' && ['Active', 'Upcoming'].includes(e.status)).map(e => { const n = String(e.slot_days || '').split(',').filter(x => x !== '').length;
+      return `<div class="notice warn flag-banner" role="status"><strong>Classes on hold: waiting for Admin approval.</strong> ${esc(e.teacher_name)} is a Regular teacher for ${n} day${n === 1 ? '' : 's'} a week (${esc(e.course)}).
+        ${isAdmin() ? `Approve to book the classes, or change the teacher. <button class="btn small primary" type="button" data-tok="${e.id}">Approve and book classes</button>` : 'The classes are booked as soon as the Admin approves, or change to a Freelance teacher.'}</div>`; }).join(''))}
     <div class="cols-3">
       <div class="stack" id="enrollments"></div>
       <div class="stack">
@@ -174,6 +177,10 @@ export async function renderProfile(page, { id, query = {} }) {
       </div>
     </div>`;
   page.querySelector('#edit-ident')?.addEventListener('click', () => identityForm(s, reload));
+  page.querySelectorAll('[data-tok]').forEach(b => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try { await (await import('./admissions.js')).approveTeacher(b.dataset.tok, reload); } catch (err) { toast(err.message, 'error'); b.disabled = false; }
+  }));
   page.querySelector('#st-delall')?.addEventListener('click', async () => (await import('./pretests.js')).deleteEverythingForm({ candidate_id: s.candidate_id, student_name: s.student_name }));
   if (page.querySelector('#fam-box')) familyBox(page.querySelector('#fam-box'), s);
   wireStudentActions(page, s, reload);

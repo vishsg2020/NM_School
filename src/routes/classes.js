@@ -88,6 +88,9 @@ async function checkSlot(db, { enrollment, teacher, start, duration, excludeId =
   return { errors, warnings };
 }
 
+// A Regular teacher on a course of 1-3 days a week waits for the Admin (see admission-helpers).
+const WAITING_MSG = 'Classes are on hold: a Regular teacher for 1-3 days a week needs the Admin\'s approval first';
+
 module.exports = (app, { db , access }) => {
   const { perm, requireAdmin: admin } = access;
   const getClass = id => db.get(`${SELECT} WHERE cl.id = ?`, [id]);
@@ -182,6 +185,7 @@ module.exports = (app, { db , access }) => {
         await t.get('SELECT id FROM teachers WHERE id = ? FOR UPDATE', [req.body.teacher_id ? idParam(req.body.teacher_id) : enr.teacher_id]);
       }
       const { enrollment, teacher, duration, results, general } = await plan(req, t);
+      if (enrollment.teacher_ok === 'waiting') throw conflict(WAITING_MSG, { code: 'NEEDS_APPROVAL' });
       const errs = results.filter(r => r.errors.length);
       if (errs.length) throw conflict(`${errs.length} of ${results.length} class(es) cannot be scheduled`, { code: 'SCHEDULE_CONFLICT', results, general });
       const warns = results.some(r => r.warnings.length) || general.length;
@@ -211,6 +215,7 @@ module.exports = (app, { db , access }) => {
       if (!enrollment) throw notFound('Enrollment');
       if (req.user.role === 'teacher' && enrollment.teacher_id !== req.user.teacher_id) throw notFound('Enrollment');
       if (!['Active', 'Upcoming'].includes(enrollment.status)) throw bad(`Enrollment is ${enrollment.status}; classes can only be booked for Active or Upcoming courses`);
+      if (enrollment.teacher_ok === 'waiting') throw conflict(WAITING_MSG, { code: 'NEEDS_APPROVAL' });
       await t.get('SELECT id FROM students WHERE id = ? FOR UPDATE', [enrollment.student_id]);
       const teacher = await t.get('SELECT * FROM teachers WHERE id = ? FOR UPDATE', [enrollment.teacher_id]);
       if (!teacher) throw bad('Teacher not found');

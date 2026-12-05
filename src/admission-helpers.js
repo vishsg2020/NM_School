@@ -204,7 +204,36 @@ function teacherSafe(e) {
   return rest;
 }
 
+
+// ---------- Regular teacher on a short week ----------
+// 1-3 class days a week should go to a Freelance teacher. A Regular teacher there needs the Admin's approval:
+// the Admin's own save is the approval; anyone else's save waits ('waiting') and no classes can be booked until then.
+const SHORT_WEEK_MAX = 3;
+const dayCount = slotDays => String(slotDays || '').split(',').filter(x => x !== '').length;
+const isShortWeek = slotDays => { const n = dayCount(slotDays); return n >= 1 && n <= SHORT_WEEK_MAX; };
+const needsTeacherOk = (teacher, slotDays) => !!teacher && teacher.employment_type === 'Regular' && isShortWeek(slotDays);
+/** The teacher_ok columns for a save: null when not needed, approved for the Admin, else waiting. */
+function teacherOkFor(teacher, slotDays, user, before) {
+  if (!needsTeacherOk(teacher, slotDays)) return { teacher_ok: null, teacher_ok_asked_by: null, teacher_ok_by: null, teacher_ok_at: null };
+  // Already approved for this teacher and the same number of days: stays approved.
+  if (before && before.teacher_ok === 'approved' && before.teacher_id === teacher.id && dayCount(before.slot_days) === dayCount(slotDays))
+    return { teacher_ok: 'approved', teacher_ok_asked_by: before.teacher_ok_asked_by, teacher_ok_by: before.teacher_ok_by, teacher_ok_at: before.teacher_ok_at };
+  if (user.access_role === 'admin') return { teacher_ok: 'approved', teacher_ok_asked_by: user.id, teacher_ok_by: user.id, teacher_ok_at: new Date().toISOString() };
+  return { teacher_ok: 'waiting', teacher_ok_asked_by: user.id, teacher_ok_by: null, teacher_ok_at: null };
+}
+async function saveTeacherOk(tx, enrollmentId, ok, { user, teacher, studentName, slotDays }) {
+  await tx.run(`UPDATE enrollments SET teacher_ok = @teacher_ok, teacher_ok_asked_by = @teacher_ok_asked_by, teacher_ok_by = @teacher_ok_by,
+    teacher_ok_at = @teacher_ok_at WHERE id = @id`, { ...ok, id: enrollmentId });
+  if (ok.teacher_ok !== 'waiting') return;
+  const admins = (await tx.all(`SELECT id FROM users WHERE role = 'admin' AND active = 1`)).map(x => x.id);
+  const sid = await tx.get('SELECT student_id FROM enrollments WHERE id = ?', [enrollmentId]);
+  await notify(tx, admins, { kind: 'teacher_ok', title: `Approval needed: ${studentName || 'a student'}`,
+    body: `${teacher.name} is a Regular teacher for ${dayCount(slotDays)} day${dayCount(slotDays) === 1 ? '' : 's'} a week. Classes are on hold until you approve.`,
+    link: `#/student/${sid.student_id}` }, user.id);
+}
+
 module.exports = {
+  SHORT_WEEK_MAX, isShortWeek, needsTeacherOk, teacherOkFor, saveTeacherOk, dayCount,
   endDateOf, STUDENT_SORTS, DAY, DURATION, parseSlot, parseIdentity, METHODS, PLATFORMS, readOptions, saveOptions, announceMaterial, MODES, moneySummary, parsePayment, checkPaymentRules, feeMismatchMessage, ENROLL_SELECT, teacherSafe,
   readPlan, stageOf, feeName, FULL_PAY_PERCENT, MAX_INSTALMENTS,
 };

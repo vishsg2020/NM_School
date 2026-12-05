@@ -1,5 +1,5 @@
 // Suggested teachers (round 1): used on the candidate page and in Set up admission.
-import { get, api, esc, fmtTime, fmtDate, WEEKDAYS, toast, canEdit, can, stateBox, todayLocal } from './core.js';
+import { get, api, esc, fmtTime, fmtDate, WEEKDAYS, toast, canEdit, can, stateBox, todayLocal, state } from './core.js';
 import { familyLabel } from './tz.js';
 
 const daysText = csv => {
@@ -31,9 +31,13 @@ export async function suggestTeachers(box, params, { onUse = null, useLabel = 'U
   box.innerHTML = `<div class="sg-box"><h3>${esc(title)}</h3>${stateBox('loading')}</div>`;
   let list;
   try { list = await get('/api/slots/teachers?' + q); } catch { box.innerHTML = ''; return; }
+  // 1-3 days a week is Freelance work: Freelance teachers first (a Regular teacher there needs the Admin's approval).
+  const nDays = params.days ? String(params.days).split(',').filter(x => x !== '').length : 0;
+  const typeOf = t => (state.teachers.find(x => String(x.id) === String(t.id)) || {}).employment_type;
+  if (nDays >= 1 && nDays <= 3) list = [...list].sort((a, b) => (typeOf(a) === 'Freelance' ? 0 : 1) - (typeOf(b) === 'Freelance' ? 0 : 1));
   const when = params.date ? `${fmtDate(params.date)}, ${fmtTime(params.time)} IST` : `${daysText(params.days)} · ${fmtTime(params.time)} IST`;
   box.innerHTML = `<div class="sg-box"><h3>${esc(title)}</h3><p class="small muted">For ${esc(when)} · ${esc(params.format || '1:1')}${params.course ? ' · ' + esc(params.course) : ''}</p>
-    ${list.length ? list.map((t, i) => `<div class="sg-r"><span class="sg-n">${i + 1}</span><div><b>${esc(t.name)}</b><div>${chips(t, params.format || '1:1')}</div></div>
+    ${list.length ? list.map((t, i) => `<div class="sg-r"><span class="sg-n">${i + 1}</span><div><b>${esc(t.name)}</b>${nDays >= 1 && nDays <= 3 && typeOf(t) ? ` <span class="small muted">· ${esc(typeOf(t))}</span>` : ''}<div>${chips(t, params.format || '1:1')}</div></div>
       ${onUse ? (String(selected) === String(t.id) ? '<span class="small ok-line">✓ Chosen</span>' : `<button class="btn small ${i === 0 ? 'primary' : ''}" type="button" data-use="${t.id}">${esc(useLabel)}</button>`) : '<span></span>'}</div>`).join('')
     : '<p class="small muted">No teacher is free at this time. Try another time on the Free class times page.</p>'}</div>`;
   box.querySelectorAll('[data-use]').forEach(b => b.addEventListener('click', () => onUse(list.find(t => String(t.id) === b.dataset.use))));

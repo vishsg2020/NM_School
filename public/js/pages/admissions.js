@@ -1,6 +1,6 @@
 import {
   api, get, esc, html, raw, pill, inr, fmtDate, fmtStamp, table, drawer, onSubmit, options, teacherOptions,
-  setQuery, toast, uid, todayLocal, stateBox, addDays, linkedFilters, wireLinked, clearLinked, copyText,
+  setQuery, toast, uid, todayLocal, stateBox, addDays, linkedFilters, wireLinked, clearLinked, copyText, state, isAdmin,
 } from '../core.js';
 import { historyList } from '../history.js';
 import { feeLabel, feeWord } from '../shared.js';
@@ -81,7 +81,7 @@ export async function openAdmission(s, after, { renew = null } = {}) {
           ${raw(direct ? '<div class="hint">The evaluation class can change it.</div>' : renew && renew.next_level ? `<div class="hint">Teacher's recommendation: ${esc(renew.next_level)}</div>` : '')}</div>
         <div class="field"><span class="label">Class *</span><div class="seg" role="radiogroup" aria-label="Class type">
           ${raw(MODE_SEG.map(([k, l]) => `<label><input type="radio" name="class_mode" value="${k}" ${k === mode0 ? 'checked' : ''}><span>${l}</span></label>`).join(''))}</div></div>
-        <div class="field"><label for="a-teacher">Teacher *</label><select id="a-teacher" name="teacher_id">${raw(teacherOptions(teacher0, { mode: mode0 }))}</select></div>
+        <div class="field"><label for="a-teacher">Teacher *</label><select id="a-teacher" name="teacher_id">${raw(teacherOptions(teacher0, { mode: mode0, withType: true }))}</select></div>
       </div>
       <div id="a-sugg"></div>
 
@@ -95,6 +95,7 @@ export async function openAdmission(s, after, { renew = null } = {}) {
         <div class="field"><label for="a-classes">Classes *</label><input id="a-classes" name="total_classes" type="number" min="1" max="1000" inputmode="numeric" value="${classes0}"></div>
       </div>
       <div class="end" id="a-end" aria-live="polite"></div>
+      <div id="a-tok"></div>
       <div id="a-slot"></div>
 
       <div class="secn">3 · Fee</div>
@@ -195,8 +196,18 @@ export async function openAdmission(s, after, { renew = null } = {}) {
         const e = endDate(); const days = slotDays(); const n = Number($('#a-classes').value) || 0;
         $('#a-end').innerHTML = e ? `Ends <strong>${esc(fmtDate(e))}</strong> <span class="muted small">· ${n} classes · ${days.length} a week · about ${Math.ceil(n / days.length)} weeks (holidays add days)</span>`
           : '<span class="muted">Choose days, a start date and the number of classes to see the end date.</span>';
-        d.querySelector('#a-save').textContent = renew ? 'Save renewal' : d.querySelector('#a-auto').checked ? (direct ? 'Save admission and book the first class' : `Save admission and book ${n || ''} classes`) : 'Save admission';
+        setSave();
       };
+      // The Save button says what happens: booking now, or waiting for the Admin (Regular teacher on 1-3 days a week).
+      function needsOk() {
+        const tch = state.teachers.find(x => String(x.id) === String($('#a-teacher').value)); const k = slotDays().length;
+        return !!tch && tch.employment_type === 'Regular' && k >= 1 && k <= 3 && !isAdmin();
+      }
+      function setSave() {
+        const n = Number($('#a-classes').value) || 0;
+        d.querySelector('#a-save').textContent = needsOk() ? (renew ? 'Save renewal · send to Admin for approval' : 'Save · send to Admin for approval')
+          : renew ? 'Save renewal' : d.querySelector('#a-auto').checked ? (direct ? 'Save admission and book the first class' : `Save admission and book ${n || ''} classes`) : 'Save admission';
+      }
       let slotSeq = 0; let slotTimer;
       const checkSlot = () => {
         clearTimeout(slotTimer);
@@ -213,6 +224,17 @@ export async function openAdmission(s, after, { renew = null } = {}) {
               : `<p class="small ok-line">✓ ${esc(r.teacher)} is free at this time${r.info.length ? ' · ' + esc(r.info.join(' · ')) : ''}.</p>`;
           } catch { if (my === slotSeq) box.innerHTML = ''; }
         }, 250);
+      };
+
+      // --- a Regular teacher on 1-3 days a week needs the Admin's approval (classes wait until then)
+      const drawTok = () => {
+        const tch = state.teachers.find(x => String(x.id) === String($('#a-teacher').value)); const n = slotDays().length;
+        const need = tch && tch.employment_type === 'Regular' && n >= 1 && n <= 3;
+        const free = state.teachers.filter(x => x.active && x.employment_type === 'Freelance' && (mode() === '1:1' ? x.supports_1to1 : x.supports_3to1)).map(x => x.name);
+        $('#a-tok').innerHTML = need ? `<div class="notice warn" role="alert"><strong>${n} day${n === 1 ? '' : 's'} a week needs a Freelance teacher.</strong> ${esc(tch.name)} is a Regular teacher.
+          ${isAdmin() ? 'Saving approves it, as you are the Admin.' : 'You can still save: the admission is kept, but <b>classes are not booked until the Admin approves</b>.'}
+          ${free.length ? `Or pick a Freelance teacher: ${esc(free.slice(0, 4).join(', '))}${free.length > 4 ? ' …' : ''}.` : ''}</div>` : '';
+        setSave();
       };
 
       // --- fee from the fee card
@@ -308,7 +330,7 @@ export async function openAdmission(s, after, { renew = null } = {}) {
         sugTimer = setTimeout(() => suggestTeachers($('#a-sugg'), { days: slotDays().join(','), time: $('#a-time').value, format: mode(), course: $('#a-course').value },
           { selected: $('#a-teacher').value, onUse: tt => { $('#a-teacher').value = tt.id; $('#a-teacher').dispatchEvent(new Event('change')); } }), 300);
       };
-      const syncMode = () => { const cur = $('#a-teacher').value; $('#a-teacher').innerHTML = teacherOptions(cur, { mode: mode() }); drawFee(); checkSlot(); drawSuggest(); };
+      const syncMode = () => { setTimeout(drawTok); const cur = $('#a-teacher').value; $('#a-teacher').innerHTML = teacherOptions(cur, { mode: mode(), withType: true }); drawFee(); checkSlot(); drawSuggest(); };
       form.querySelectorAll('[name=class_mode]').forEach(r => r.addEventListener('change', syncMode));
       $('#a-time').addEventListener('input', () => {
         const f = familyLabel($('#a-time').value, s.family_tz); $('#a-fam').textContent = f ? '= ' + f : '';
@@ -317,9 +339,9 @@ export async function openAdmission(s, after, { renew = null } = {}) {
       ['#a-start', '#a-classes'].forEach(sel => $(sel).addEventListener('input', () => { drawEnd(); checkSlot(); drawFee(); }));
       form.querySelectorAll('.chip input').forEach(x => x.addEventListener('change', () => {
         const ds = slotDays(); $('#a-we').checked = ds.length > 0 && ds.every(x2 => x2 === 0 || x2 === 6);
-        drawEnd(); checkSlot(); drawSuggest(); drawFee();
+        drawEnd(); checkSlot(); drawSuggest(); drawFee(); drawTok();
       }));
-      $('#a-teacher').addEventListener('change', () => { checkSlot(); drawSuggest(); });
+      $('#a-teacher').addEventListener('change', () => { checkSlot(); drawSuggest(); drawTok(); });
       $('#a-course').addEventListener('change', drawSuggest);
       ['#a-we', '#a-out', '#a-ptype', '#a-disc', '#a-dkind', '#a-fee'].forEach(x => $(x).addEventListener('input', drawFee));
       $('#a-plat').addEventListener('change', () => $('#a-plat-o-f').classList.toggle('hidden', $('#a-plat').value !== 'Other'));
@@ -329,7 +351,7 @@ export async function openAdmission(s, after, { renew = null } = {}) {
 
       $('#a-out').checked = mode0 === '1:1' && outsideHours(time0);
       $('#a-we').checked = daysDefault.length > 0 && daysDefault.every(x => x === 0 || x === 6);
-      syncPaid(); drawFee(); drawEnd(); checkSlot(); drawSuggest();
+      syncPaid(); drawFee(); drawEnd(); checkSlot(); drawSuggest(); drawTok();
 
       onSubmit(form, async v => {
         const first = String(s.student_name || 'The student').split(' ')[0];
@@ -372,6 +394,7 @@ export async function openAdmission(s, after, { renew = null } = {}) {
             total_classes: v.total_classes, total_fee: total, notes: v.notes, plan: feePlan, idempotency_key: key, ...opts,
           });
           close(); toast(next.status === 'Active' ? 'Renewal saved: the next course has started' : 'Renewal saved: the next course is Upcoming');
+          if (next.teacher_ok === 'waiting') { toast('Sent to the Admin for approval: the classes are booked once approved'); after && after(); return; }
           // The classes of the next course are booked straight away; the result shows what was booked and noted.
           const plan = { days: slotDays(), time: v.slot_time, count: Number(v.total_classes) };
           const r = v.auto_schedule ? await autoSchedule(next, plan) : null;
@@ -395,6 +418,11 @@ export async function openAdmission(s, after, { renew = null } = {}) {
         toast(`${first} admitted${saved.meet_link ? ' · Google Meet class link made' : ''}${paidNow ? ` · ${inr(paidNow)} received` : ''}${nextDue ? ` · ${inr(nextDue.amount)} due ${fmtDate(nextDue.date)}` : ''}`);
         if (saved.meet_error && saved.platform === 'Google Meet') toast(`No class link yet: ${saved.meet_error}`, 'error');
         const plan = { days: slotDays(), time: v.slot_time, count: direct ? 1 : Number(v.total_classes) };
+        if (saved.teacher_ok === 'waiting') {
+          toast('Sent to the Admin for approval: the classes are booked once approved');
+          after && after(saved);
+          return void setTimeout(() => bookedResult({ who: first, e: saved, r: null, plan, family: saved.student_id, booking: false, held: true }), 500);
+        }
         if (v.auto_schedule) toast(`Booking ${plan.count === 1 ? 'the first class' : `${plan.count} classes`}…`);
         const r = v.auto_schedule ? await autoSchedule(saved, plan) : null;
         after && after(saved);
@@ -748,6 +776,16 @@ export function enrollmentForm(e, after) {
   });
 }
 
+/** Admin: approve a Regular teacher on a short week, then book the classes that were on hold. */
+export async function approveTeacher(enrollmentId, after) {
+  const e = await api('POST', `/api/enrollments/${enrollmentId}/teacher-ok`, {});
+  toast('Approved · booking the classes…');
+  const plan = { days: String(e.slot_days || '').split(',').filter(x => x !== '').map(Number), time: e.slot_time, count: e.evaluation === 'pending' ? 1 : Number(e.total_classes) };
+  const r = plan.days.length && plan.time ? await autoSchedule(e, plan) : null;
+  after && after();
+  setTimeout(() => bookedResult({ who: String(e.student_name || 'The student').split(' ')[0], e, r, plan, renew: false, title: `Approved: ${String(e.student_name || '').split(' ')[0]}'s classes are booked ✓` }), 400);
+}
+
 /** After admission: book the classes straight away (PT-03). Returns the booking result, or null when nothing could be booked. */
 async function autoSchedule(e, { days, time, count }) {
   try {
@@ -762,7 +800,7 @@ const shortDay = dt => new Date(`${dt.slice(0, 10)}T00:00:00Z`).toLocaleDateStri
 const shortTime = dt => { const [h, m] = dt.slice(11, 16).split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 
 /** The "is admitted" drawer: classes booked, anything noted, and the next step (family link, or the Schedule form). */
-export function bookedResult({ who, e, r, plan, family, renew, booking = true }) {
+export function bookedResult({ who, e, r, plan, family, renew, booking = true, held = false, title = '' }) {
   const openSchedule = async () => {
     const { scheduleForm } = await import('./classes.js');
     scheduleForm({ ...e, slot_days: plan.days.join(','), slot_time: plan.time }, () => window.dispatchEvent(new Event('nm:rerender')));
@@ -793,14 +831,15 @@ export function bookedResult({ who, e, r, plan, family, renew, booking = true })
       <div class="bk-list">${list}</div>
       ${notes.map(x => `<p class="small muted">${x}</p>`).join('')}
       ${warns.length ? `<div class="notice warn small"><b>Noted (booked anyway):</b><ul class="bk-warn">${warns.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}`
+    : held ? '<div class="notice warn"><b>Classes on hold.</b> A Regular teacher for 1-3 days a week needs the Admin\'s approval. The classes are booked as soon as the Admin approves.</div>'
     : '<p class="muted">No classes were booked. Use Schedule classes on the student page when the times are settled.</p>'}
     ${family ? '<h3 class="bk-h">Family login</h3><p class="small muted">The family\'s registration link is ready to send on WhatsApp.</p>' : ''}</div>`;
   drawer({
-    title: renew ? `${who}'s next course is booked ✓` : `${who} is admitted ✓`,
+    title: title || (renew ? `${who}'s next course is booked ✓` : `${who} is admitted ✓`),
     body,
-    foot: `<button class="btn" type="button" data-change>${booking && r ? 'Change class times' : 'Schedule classes'}</button>${family ? '<button class="btn primary" type="button" data-fam>Send family link on WhatsApp</button>' : '<button class="btn primary" type="button" data-close>Done</button>'}`,
+    foot: `${held ? '' : `<button class="btn" type="button" data-change>${booking && r ? 'Change class times' : 'Schedule classes'}</button>`}${family ? '<button class="btn primary" type="button" data-fam>Send family link on WhatsApp</button>' : '<button class="btn primary" type="button" data-close>Done</button>'}`,
     onMount: (d, close) => {
-      d.querySelector('[data-change]').addEventListener('click', () => { close(); setTimeout(openSchedule, 300); });
+      d.querySelector('[data-change]')?.addEventListener('click', () => { close(); setTimeout(openSchedule, 300); });
       d.querySelector('[data-fam]')?.addEventListener('click', async () => { close(); (await import('./students.js')).familyLinkDrawer(family, false); });
     },
   });
