@@ -144,12 +144,10 @@ export async function renderProfile(page, { id, query = {} }) {
     <div class="page-head"><div class="head-with-photo">
       ${raw(s.photo_file_id ? `<img class="head-photo" src="/api/files/${s.photo_file_id}" alt="">` : '')}
       <div><h1>${s.student_name} ${raw(s.flagged_at ? pill('⚑ Flagged', 'red').__raw : '')} ${raw(s.archived_at ? pill('Removed', 'red').__raw : '')}</h1>
-      ${raw(s.enrollments.filter(e => e.graduated_at).map(e => pill(`Graduated · ${e.course} · ${fmtDate(e.graduated_at)}`, 'green').__raw).join(' '))}
       <div class="sub">${s.student_code} · ${s.lead_id} · Sales rep ${s.sales_rep_name}</div></div></div>
-      <div class="actions"><a class="btn primary" href="#/student/${s.id}?view=class">Today's class page</a><a class="btn" href="#/classes?student=${s.id}">Class activity</a><a class="btn" href="#/candidate/${s.candidate_id}">Onboarding record</a>
+      <div class="actions">${raw(s.enrollments.some(e => ['Active', 'Upcoming', 'Paused'].includes(e.status) && !e.graduated_at) ? `<a class="btn primary" href="#/student/${s.id}?view=class">Today's class page</a>` : '')}<a class="btn" href="#/classes?student=${s.id}">Class activity</a><a class="btn" href="#/candidate/${s.candidate_id}">Onboarding record</a>
         ${raw(isMgr && !s.archived_at ? `<button class="btn" type="button" id="st-flag">${s.flagged_at ? 'Clear flag' : '⚑ Flag'}</button>` : '')}
-        ${raw(isMgr && !s.archived_at ? '<button class="btn danger" type="button" id="st-remove">Remove student</button>' : '')}
-        ${raw(isAdmin() ? '<button class="btn danger" type="button" id="st-delall">Delete test entry…</button>' : '')}
+        ${raw((isMgr && !s.archived_at) || isAdmin() ? `<details class="rowmenu st-more"><summary class="btn" aria-label="More for ${esc(s.student_name)}">⋯</summary><div class="rowmenu-list">${isMgr && !s.archived_at ? '<button type="button" class="danger-text" id="st-remove">Remove student</button>' : ''}${isAdmin() ? '<button type="button" class="danger-text" id="st-delall">Delete test entry…</button>' : ''}</div></details>` : '')}
         ${raw(s.archived_at && isAdmin() ? '<button class="btn primary" type="button" id="st-restore">Restore student</button>' : '')}</div></div>
     ${raw(s.flagged_at ? `<div class="notice error flag-banner" role="status">⚑ Flagged by ${esc(s.flagged_by_name || '—')}, ${esc(fmtStamp(s.flagged_at))}: “${esc(s.flag_note)}”. The Admin was alerted.</div>` : '')}
     ${raw(s.archived_at ? `<div class="notice error flag-banner" role="status">Removed by ${esc(s.archived_by_name || '—')}, ${esc(fmtStamp(s.archived_at))}: ${esc(s.archive_reason)}. Future classes were cancelled; fees and history are kept.${isAdmin() ? '' : ' Only the Admin can restore.'}</div>` : '')}
@@ -186,15 +184,16 @@ export async function renderProfile(page, { id, query = {} }) {
   }
   wrap.innerHTML = s.enrollments.map(e => html`<section class="panel" data-enr="${e.id}">
       <div class="row"><h2>${e.course} · ${e.class_mode}</h2>${raw(e.graduated_at ? pill('Graduated', 'green').__raw : pill(e.status).__raw)}${raw(!e.graduated_at && e.status === 'Active' && e.total_classes > 0 && (e.completed_classes >= e.total_classes || (e.end_date && e.end_date < today)) ? ' ' + pill('Ready to graduate', 'amber').__raw : '')}<span class="spacer"></span>
-        ${raw(['Active', 'Upcoming'].includes(e.status) && e.remaining_classes > 0 && !s.classes.some(c => c.enrollment_id === e.id && c.status === 'Scheduled')
+        ${raw(e.graduated_at ? '' : ['Active', 'Upcoming'].includes(e.status) && e.remaining_classes > 0 && !s.classes.some(c => c.enrollment_id === e.id && c.status === 'Scheduled')
     ? '<button class="btn small primary" type="button" data-act="schedule">Schedule classes</button>' : '')}
-        ${raw(isMgr && e.status === 'Upcoming' ? '<button class="btn small" type="button" data-act="start">Start this course now</button>' : '')}
-        ${raw(isMgr && ['Active', 'Completed'].includes(e.status) && !s.enrollments.some(x => x.renewal_of === e.id) ? `<button class="btn small ${e.remaining_classes <= 3 ? 'primary' : ''}" type="button" data-act="renew">Renew</button>` : '')}
-        ${raw(isMgr && e.status === 'Active' ? '<button class="btn small" type="button" data-act="pause">Pause</button>' : '')}
+        ${raw(!e.graduated_at && isMgr && e.status === 'Upcoming' ? '<button class="btn small" type="button" data-act="start">Start this course now</button>' : '')}
+        ${raw(!e.graduated_at && isMgr && ['Active', 'Completed'].includes(e.status) && !s.enrollments.some(x => x.renewal_of === e.id) ? `<button class="btn small ${e.remaining_classes <= 3 ? 'primary' : ''}" type="button" data-act="renew">Renew</button>` : '')}
+        ${raw(!e.graduated_at && isMgr && e.status === 'Active' ? '<button class="btn small" type="button" data-act="pause">Pause</button>' : '')}
         ${raw(isMgr && e.status === 'Paused' ? '<button class="btn small primary" type="button" data-act="restart">Restart</button>' : '')}
-        ${raw(isMgr && ['Active', 'Paused', 'Upcoming'].includes(e.status) ? '<button class="btn small danger" type="button" data-act="terminate">Terminate</button>' : '')}
-        ${raw(isMgr && e.status === 'Active' ? '<button class="btn small" type="button" data-act="reset">Reset schedule</button>' : '')}
+        ${raw(!e.graduated_at && isMgr && ['Active', 'Paused', 'Upcoming'].includes(e.status) ? '<button class="btn small danger" type="button" data-act="terminate">Terminate</button>' : '')}
+        ${raw(!e.graduated_at && isMgr && e.status === 'Active' ? '<button class="btn small" type="button" data-act="reset">Reset schedule</button>' : '')}
         ${raw(isMgr ? '<button class="btn small" type="button" data-act="edit">Edit</button>' : '')}</div>
+      ${raw(e.graduated_at ? gradTop(e, s, isMgr) + '<details class="fold"><summary>Course details and fees</summary>' : '')}
       <dl class="facts">
         <dt>Teacher</dt><dd>${e.teacher_name}</dd>
         <dt>Preferred slot</dt><dd>${slotText(e)}${e.slot_time && familyLabel(e.slot_time, s.family_tz) ? ` (${familyLabel(e.slot_time, s.family_tz)})` : ''}</dd>
@@ -213,7 +212,7 @@ export async function renderProfile(page, { id, query = {} }) {
           <div class="small">${e.completed_classes} completed · <strong>${e.remaining_classes} remaining</strong> of ${e.total_classes}</div></dd>
         ${raw(e.graduated_at ? `<dt>Graduated</dt><dd>${esc(fmtDate(e.graduated_at))}</dd>` : '')}
       </dl>
-      ${raw(['Active', 'Completed'].includes(e.status) ? `<div class="grad-slot" data-grad-slot="${e.id}" hidden></div>` : '')}
+      ${raw(!e.graduated_at && ['Active', 'Completed'].includes(e.status) ? `<div class="grad-slot" data-grad-slot="${e.id}" hidden></div>` : '')}
       ${raw(e.money ? html`<h3>Fees</h3>
         ${raw(e.price_type && e.price_type !== 'standard' ? `<p class="small muted">${e.price_type === 'discount' ? `Discount ${e.discount_kind === 'percent' ? e.discount_value + '%' : esc(inr(e.discount_value))}` : 'Special price'}${e.rate_card_fee ? ` (rate card ${esc(inr(e.rate_card_fee))})` : ''} · ${esc(e.price_reason || '')}</p>` : '')}
         <p>${raw((() => { const k = e.payments.filter(p => p.stage !== 'Extra').length; return k > 1 ? `${k} instalments · ` : k === 1 ? 'One payment · ' : ''; })())}Total ${inr(e.money.total_fee)}${raw(e.full_pay_discount ? ` <span class="small muted">(after the 5% full payment discount of ${esc(inr(e.full_pay_discount))})</span>` : '')}${raw(e.money.extra_charges ? ` + extra classes ${esc(inr(e.money.extra_charges))}` : '')} · Paid ${inr(e.money.total_paid)} · Outstanding <strong>${inr(e.money.outstanding)}</strong>
@@ -234,7 +233,8 @@ export async function renderProfile(page, { id, query = {} }) {
       ${raw(evaluationBlock(e, isMgr))}
       ${raw(missedBlock(e, isMgr))}
       ${raw(endOfCourse(e))}
-      ${raw(isMgr && courseDone(e) ? `<div class="ac-box hidden" data-ac="${e.id}"></div>` : '')}
+      ${raw(!e.graduated_at && isMgr && courseDone(e) ? `<div class="ac-box hidden" data-ac="${e.id}"></div>` : '')}
+      ${raw(e.graduated_at ? '</details>' : '')}
     </section>`).join('') + classesPanel(s);
 
   // Below the current course: what the family said, and the family WhatsApp group.
@@ -255,7 +255,8 @@ export async function renderProfile(page, { id, query = {} }) {
     if (all.length) hm.wireManager(wrap, all, reload);
   }
   // Manager: course finished → the course-complete message (KVS coupon, community, events) and what the family said.
-  if (isMgr) for (const e of s.enrollments.filter(courseDone)) afterCourseBox(wrap.querySelector(`[data-ac="${e.id}"]`), e, s, reload);
+  if (isMgr) for (const e of s.enrollments.filter(x => courseDone(x) || x.graduated_at)) afterCourseBox(wrap.querySelector(`[data-ac="${e.id}"]`), e, s, reload);
+  for (const e of s.enrollments.filter(x => x.graduated_at)) gradStats(wrap.querySelector(`[data-grad-top="${e.id}"]`), e);
   // Manager: show the parent's course feedback on finished enrollments.
   if (isMgr) {
     for (const e of s.enrollments.filter(courseDone)) {
@@ -289,6 +290,7 @@ export async function renderProfile(page, { id, query = {} }) {
     if (act === 'material') materialForm(e, reload);
     if (act === 'reset') resetSchedule(e, s, reload);
     if (act === 'renew') openAdmission(s, reload, { renew: e });
+    if (act === 'next-level') openAdmission(s, reload, { renew: { ...e, next_level: ev.target.closest('[data-next]').dataset.next } });
     if (act === 'start') confirmBox({ title: 'Start this course now?', message: 'The current course will be marked Completed and this one becomes Active.', confirmLabel: 'Start now' })
       .then(ok => ok && api('POST', `/api/enrollments/${e.id}/start`, {}).then(() => { toast('Course started'); reload(); }).catch(err => toast(err.message, 'error')));
     if (act === 'charge') extraChargeForm(e, s, reload);
@@ -402,6 +404,41 @@ function identityForm(s, after) {
 
 const NEXT_LEVELS = ['Starter', 'Reader', 'Writer', 'Malayalam Master', 'Repeat this level', 'Course finished'];
 const courseDone = e => e.status === 'Completed' || e.completed_classes >= e.total_classes;
+const LEVELS = ['Starter', 'Reader', 'Writer', 'Malayalam Master'];
+
+/** A graduated course: the finished banner, four figures, the next step; details fold away below. */
+function gradTop(e, s, isMgr) {
+  const first = esc(String(s.student_name).split(' ')[0]);
+  const at = LEVELS.indexOf(e.course); const next = at >= 0 ? LEVELS[at + 1] : null;
+  const renewed = s.enrollments.find(x => x.renewal_of === e.id);
+  const missed = e.missed ? e.missed.student_absent : 0; const held = e.completed_classes;
+  const att = held + missed ? Math.round((held / (held + missed)) * 100) : null;
+  const fee = e.money ? (e.money.outstanding <= 0 ? [inr(e.money.total_paid), 'fees paid in full ✓'] : [inr(e.money.outstanding), 'still to pay']) : null;
+  const ladder = LEVELS.map((l, i) => `<span class="${i <= at ? 'ok' : renewed && renewed.course === l ? 'nx' : !renewed && l === next ? 'nx' : ''}">${esc(l)}${i <= at ? ' ✓' : !renewed && l === next ? ' · next' : renewed && renewed.course === l ? ' · ' + esc(renewed.status === 'Active' ? 'now' : 'booked') : ''}</span>`).join('<i aria-hidden="true">›</i>');
+  return `<div class="gdone"><div class="medal" aria-hidden="true">✓</div><div><h3>${esc(e.course)} graduated</h3>
+      <p>On ${esc(fmtDate(String(e.graduated_at).slice(0, 10)))} · ${esc(e.class_mode)} with ${esc(e.teacher_name)} · started ${esc(fmtDate(e.start_date))}</p></div></div>
+    <div class="gstats" data-grad-top="${e.id}">
+      <div class="gstat"><b>${held} of ${e.total_classes}</b><span>classes taken${e.remaining_classes > 0 ? ` · ${e.remaining_classes} not used` : ''}</span></div>
+      <div class="gstat"><b>${att == null ? '—' : att + '%'}</b><span>attendance${missed ? ` (${missed} missed)` : ''}</span></div>
+      <div class="gstat" data-pt><b>…</b><span>post-test</span></div>
+      ${fee ? `<div class="gstat"><b>${esc(fee[0])}</b><span>${esc(fee[1])}</span></div>` : ''}
+    </div>
+    <div class="gnext"><h3>Next step</h3><div class="ladder">${ladder}</div>
+      ${renewed ? `<p class="small">${first} is on ${esc(renewed.course)} now${renewed.status === 'Upcoming' ? ' (starts when this course ends)' : ''} ✓</p>`
+        : isMgr ? `<div class="row">${next ? `<button class="btn primary" type="button" data-act="next-level" data-next="${esc(next)}">Admit to ${esc(next)}</button>` : `<span class="small muted">${esc(e.course)} is the last level.</span> <button class="btn" type="button" data-act="renew">Renew</button>`}</div>` : ''}
+      ${isMgr ? `<div class="ac-box hidden" data-ac="${e.id}"></div>` : ''}</div>
+    <details class="fold" data-pt-fold><summary>Post-test and report card</summary><div class="grad-slot" data-grad-slot="${e.id}" hidden></div></details>`;
+}
+/** Fill the post-test figure; open the post-test fold while it still needs doing. */
+async function gradStats(box, e) {
+  if (!box) return;
+  let d; try { d = await get(`/api/enrollments/${e.id}/graduation`); } catch { return; }
+  const pt = d.post_test; const tile = box.querySelector('[data-pt]');
+  const fold = box.parentElement.querySelector('[data-pt-fold]');
+  if (!pt || pt.status !== 'Done') { tile.innerHTML = `<b>${pt ? 'Booked' : 'Not yet'}</b><span>post-test${pt ? ' · ' + esc(fmtDate(String(pt.scheduled_at).slice(0, 10))) : ''}</span>`; if (fold) fold.open = true; return; }
+  tile.innerHTML = `<b>${pt.score != null ? pt.score + ' / 100' : esc(pt.level || 'Done')}</b><span>post-test${pt.card_status === 'approved' ? ' · report card shared ✓' : pt.card_status ? ' · report card to approve' : ''}</span>`;
+  if (fold && pt.card_status === 'waiting') fold.open = true;
+}
 
 /** End-of-course block: teacher's report + course feedback link (shown once all classes are done). */
 function endOfCourse(e) {

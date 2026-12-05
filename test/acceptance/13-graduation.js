@@ -48,6 +48,8 @@ test('Graduation: ready rules, teacher and Manager, post-test schedule and resul
     assert.equal(r.status, 200);
     assert.ok(r.data.enrollment.graduated_at); assert.equal(r.data.enrollment.status, 'Completed');
     assert.equal((await T1.post(url('/graduate'), {})).status, 400, 'twice');
+    // A graduated course counts as finished for the course-complete message (even with classes not used).
+    assert.equal((await M.get(`/api/enrollments/${e.id}/after-course`)).data.finished, true);
     assert.equal((await db.get(`SELECT COUNT(*)::int AS n FROM audit_events WHERE entity = 'enrollment' AND entity_id = ? AND action = 'graduated'`, [e.id])).n, 1);
 
     // Schedule the post-test, then it shows on Today for its teacher on the day.

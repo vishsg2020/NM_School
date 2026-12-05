@@ -1532,3 +1532,26 @@ body:has(.drawer-foot) .toast-zone { bottom: calc(78px + env(safe-area-inset-bot
 .ry-foot { margin-top: 12px; }
 .roy-head h2 { margin: 0; }
 
+/* Graduated course: the finished banner, four figures and the next step; details fold away below */
+.gdone { background: linear-gradient(135deg, #2e6a1c, #4c8f2f); color: #fff; border-radius: 14px; padding: 18px 20px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: center; margin: 6px 0 12px; }
+.gdone .medal { width: 54px; height: 54px; border-radius: 50%; background: #f6d873; color: #6b4e00; display: grid; place-items: center; font: 700 24px var(--sans); box-shadow: 0 0 0 5px rgba(255, 255, 255, .22); }
+.gdone h3 { color: #fff; margin: 0; font-size: 22px; }
+.gdone p { margin: 4px 0 0; color: #e4f2dc; }
+.gstats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0 0 12px; }
+.gstat { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+.gstat b { display: block; font-size: 19px; }
+.gstat span { font-size: 12.5px; color: var(--muted); }
+.gnext { border: 1px solid #d7e6cf; background: #f3f9ef; border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
+.gnext h3 { margin: 0 0 6px; }
+.gnext .ladder { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 10px; }
+.gnext .ladder span { padding: 4px 10px; border-radius: 99px; background: #eef1ee; font-size: 13px; }
+.gnext .ladder span.ok { background: #dcefd2; color: var(--green); }
+.gnext .ladder span.nx { background: var(--green); color: #fff; }
+.gnext .ladder i { font-style: normal; color: var(--muted); }
+.gnext .ac-box { margin-top: 10px; }
+details.fold { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin: 0 0 10px; background: var(--surface); }
+details.fold > summary { font-weight: 600; cursor: pointer; }
+details.fold[open] > summary { margin-bottom: 10px; }
+.st-more .rowmenu-list .danger-text { color: #a12b1d; }
+@media (max-width: 700px) { .gstats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+

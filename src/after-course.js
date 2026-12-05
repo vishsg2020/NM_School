@@ -55,7 +55,7 @@ function message(s, { student, course, doneOn, pageLink }) {
 }
 /** Did this course finish, and on which day (the last completed class)? */
 async function finishedOn(h, e) {
-  if (!(e.completed_classes >= e.total_classes || e.status === 'Completed')) return null;
+  if (!(e.completed_classes >= e.total_classes || e.status === 'Completed' || e.graduated_at)) return null; // graduated counts as finished
   const r = await h.get(`SELECT MAX(substr(scheduled_at,1,10)) AS d FROM classes WHERE enrollment_id = ? AND status = 'Completed'`, [e.id]);
   return (r && r.d) || e.end_date || null;
 }
