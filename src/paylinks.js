@@ -41,7 +41,7 @@ async function ensureLink(db, paymentId, { user = null, amount = null, expiresOn
   }
   const n = (await db.get('SELECT COUNT(*)::int n FROM payment_links WHERE payment_id = ?', [p.id])).n + 1;
   const link = await rzp.createLink({
-    amount: want, description: `Nalla Malayalam Language Academy · ${STAGE[p.stage] || p.stage} fee · ${p.student_name} · ${p.course}`,
+    amount: want, description: `Nalla Malayalam Language Academy · ${p.stage === 'Extra' ? 'Extra class' : p.inst_of > 1 ? `Instalment ${p.inst_no} of ${p.inst_of}` : 'Course'} fee · ${p.student_name} · ${p.course}`,
     reference: `NM-P${p.id}-${n}`, name: p.parent_name || p.student_name, phone: p.phone, email: p.email, expiresOn: until,
     callbackUrl: base && p.share_token ? `${base}/s/${p.share_token}` : null, notes: { payment_id: String(p.id) },
   });

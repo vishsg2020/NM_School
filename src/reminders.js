@@ -9,7 +9,6 @@ const { DEFAULT_TEMPLATE } = require('./routes/followups');
 
 const KEY = 'reminder_schedule';
 const DEFAULTS = { enabled: true, before: 3, on_due: true, after: 3, repeat: 7, max: 4, email: true };
-const STAGE_WORD = { Advance: 'advance', Final: 'final', Extra: 'extra-class' };
 const fmtDate = d => `${Number(d.slice(8))} ${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
 const inr = n => '₹' + Number(n || 0).toLocaleString('en-IN');
 
@@ -39,7 +38,7 @@ async function dueToday(db) {
   const s = await schedule(db);
   if (!s.enabled) return { schedule: s, rows: [] };
   const on = today();
-  const rows = await db.all(`SELECT p.id, p.stage, p.amount, p.date, e.course, c.student_name, c.parent_name, c.phone, c.email, s.id AS student_id,
+  const rows = await db.all(`SELECT p.id, p.stage, p.inst_no, p.inst_of, p.amount, p.date, e.course, c.student_name, c.parent_name, c.phone, c.email, s.id AS student_id,
       (SELECT COUNT(*)::int FROM payment_followups f WHERE f.payment_id = p.id AND f.kind = 'reminder') AS reminders,
       (SELECT string_agg(DISTINCT COALESCE(f.channel, 'whatsapp'), ',') FROM payment_followups f WHERE f.payment_id = p.id AND f.kind = 'reminder' AND f.created_at >= ?) AS sent_today
     FROM payments p JOIN enrollments e ON e.id = p.enrollment_id JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id
@@ -66,7 +65,7 @@ async function message(db, p, { base = '', user = null } = {}) {
   if (live) link = await paylinks.ensureLink(db, p.id, { user, base }).catch(() => null);
   const charge = link ? link.amount : await paylinks.chargeFor(db, p);
   const fill = {
-    parent: p.parent_name || 'there', student: (p.student_name || '').split(' ')[0], course: p.course || '', stage: STAGE_WORD[p.stage] || p.stage,
+    parent: p.parent_name || 'there', student: (p.student_name || '').split(' ')[0], course: p.course || '', stage: p.stage === 'Extra' ? 'extra-class' : p.inst_of > 1 ? `instalment ${p.inst_no} of ${p.inst_of}` : 'course',
     amount: inr(charge), due: p.date < today() ? `was due on ${fmtDate(p.date)}` : `is due on ${fmtDate(p.date)}`,
     payment_details: (det && det.value) || '', pay_link: link ? `Pay online (UPI, cards, net banking): ${link.short_url}` : '',
   };

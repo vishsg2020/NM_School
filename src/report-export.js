@@ -43,7 +43,7 @@ async function buildWorkbook(db, data, month, user) {
        FROM enrollments e JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id
        JOIN teachers t ON t.id = e.teacher_id JOIN users r ON r.id = e.sales_rep_id
        WHERE (@month = 'all' OR substr(e.admission_date,1,7) = @month) ORDER BY e.admission_date, e.id`),
-    q(`SELECT p.date, s.student_code, c.student_name, p.stage, p.amount, p.method, p.reference, r.name AS sales_rep
+    q(`SELECT p.date, s.student_code, c.student_name, CASE WHEN p.stage = 'Extra' THEN 'Extra class' WHEN p.inst_of > 1 THEN 'Instalment ' || p.inst_no || ' of ' || p.inst_of ELSE 'Course fee' END AS stage, p.amount, p.method, p.reference, r.name AS sales_rep
        FROM payments p JOIN enrollments e ON e.id = p.enrollment_id JOIN students s ON s.id = e.student_id
        JOIN candidates c ON c.id = s.candidate_id JOIN users r ON r.id = e.sales_rep_id
        WHERE p.status = 'Paid' AND (@month = 'all' OR substr(p.date,1,7) = @month) ORDER BY p.date, p.id`),
@@ -137,18 +137,18 @@ async function buildWorkbook(db, data, month, user) {
     { header: 'Student', key: 'student_name', width: 22 }, { header: 'Course', key: 'course', width: 16 }, { header: 'Mode', key: 'class_mode', width: 7 },
     { header: 'Teacher', key: 'teacher', width: 18 }, { header: 'Sales rep', key: 'sales_rep', width: 18 }, { header: 'Start', key: 'start_date', width: 12 },
     { header: 'End (planned)', key: 'end_date', width: 13 }, { header: 'Classes', key: 'total_classes', width: 9 }, { header: 'Course fee', key: 'total_fee', width: 12, money: true },
-    { header: 'Advance', key: 'advance', width: 11, money: true }, { header: 'Final', key: 'final', width: 11, money: true }, { header: 'Status', key: 'status', width: 11 },
+    { header: 'First payment', key: 'advance', width: 13, money: true }, { header: 'Last payment', key: 'final', width: 13, money: true }, { header: 'Status', key: 'status', width: 11 },
   ], admissions);
   sheet(wb, 'Fees collected', [
     { header: 'Received', key: 'date', width: 12 }, { header: 'Student ID', key: 'student_code', width: 12 }, { header: 'Student', key: 'student_name', width: 22 },
-    { header: 'Stage', key: 'stage', width: 9 }, { header: 'Amount', key: 'amount', width: 12, money: true }, { header: 'Method', key: 'method', width: 14 },
+    { header: 'For', key: 'stage', width: 18 }, { header: 'Amount', key: 'amount', width: 12, money: true }, { header: 'Method', key: 'method', width: 14 },
     { header: 'Reference', key: 'reference', width: 22 }, { header: 'Sales rep', key: 'sales_rep', width: 18 },
   ], collected, 'Payments marked Paid with a received date in this month.');
   sheet(wb, 'Outstanding', [
     { header: 'Due', key: 'due_date', width: 12 }, { header: 'Days overdue', key: 'days_overdue', width: 12 }, { header: 'Lead ID', key: 'lead_id', width: 12 },
-    { header: 'Student', key: 'student_name', width: 22 }, { header: 'Stage', key: 'stage', width: 9 }, { header: 'Amount', key: 'amount', width: 12, money: true },
+    { header: 'Student', key: 'student_name', width: 22 }, { header: 'For', key: 'stage', width: 18 }, { header: 'Amount', key: 'amount', width: 12, money: true },
     { header: 'Parent', key: 'parent_name', width: 18 }, { header: 'Phone', key: 'phone', width: 18 }, { header: 'Sales rep', key: 'sales_rep_name', width: 18 },
-  ], data.payment_followup.map(r => ({ ...r, days_overdue: r.overdue ? r.days_overdue : '' })), `Pending payments as of ${data.today}.`);
+  ], data.payment_followup.map(r => ({ ...r, stage: require('./admission-helpers').feeName(r), days_overdue: r.overdue ? r.days_overdue : '' })), `Pending payments as of ${data.today}.`);
   sheet(wb, 'Classes', [
     { header: 'Date', key: 'day', width: 12 }, { header: 'Time', key: 'time', width: 7 }, { header: 'Class ID', key: 'class_code', width: 11 },
     { header: 'Student', key: 'student_name', width: 22 }, { header: 'Teacher', key: 'teacher', width: 18 }, { header: 'Format', key: 'format', width: 7 },

@@ -8,7 +8,7 @@ const { STUDENT_SORTS, parseIdentity, MODES, moneySummary, ENROLL_SELECT, teache
 
 module.exports = (app, { db, access }) => {
   const { perm, requireAdmin: admin } = access;
-  const paymentsOf = (id, t = db) => t.all(`SELECT * FROM payments WHERE enrollment_id = ? ORDER BY CASE stage WHEN 'Advance' THEN 0 WHEN 'Final' THEN 1 ELSE 2 END, id`, [id]);
+  const paymentsOf = (id, t = db) => t.all(`SELECT * FROM payments WHERE enrollment_id = ? ORDER BY inst_no NULLS LAST, id`, [id]);
 
   // ---------- Students ----------
   app.get('/api/students', perm('students'), async (req, res) => {
@@ -98,7 +98,8 @@ module.exports = (app, { db, access }) => {
     if (req.user.role === 'manager') { // receipt numbers may have just been issued
       for (const e of enrollments) if (e.payments) for (const p of e.payments) if (p.status === 'Paid' && !p.receipt_no) p.receipt_no = (await db.get('SELECT receipt_no FROM payments WHERE id = ?', [p.id]) || {}).receipt_no;
     }
-    res.json({ ...s, result, enrollments, classes, pay_links, pay_live: live });
+    const rs = await require('../reminders').schedule(db).catch(() => null);
+    res.json({ ...s, result, enrollments, classes, pay_links, pay_live: live, fee_reminder: rs && rs.enabled ? { before: rs.before, email: rs.email } : null });
   });
 
   // Manager edits the student's ID / Aadhaar later (photos use the file upload).

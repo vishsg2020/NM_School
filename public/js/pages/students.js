@@ -7,6 +7,7 @@ import { shrinkImage, guessType, toBase64 } from '../files.js';
 import { familyLabel } from '../tz.js';
 import { calledForm } from './today.js';
 import { mountGraduation } from '../graduation.js';
+import { feeLabel } from '../shared.js';
 import { openWaRound } from '../wa-round.js';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -215,13 +216,13 @@ export async function renderProfile(page, { id, query = {} }) {
       ${raw(['Active', 'Completed'].includes(e.status) ? `<div class="grad-slot" data-grad-slot="${e.id}" hidden></div>` : '')}
       ${raw(e.money ? html`<h3>Fees</h3>
         ${raw(e.price_type && e.price_type !== 'standard' ? `<p class="small muted">${e.price_type === 'discount' ? `Discount ${e.discount_kind === 'percent' ? e.discount_value + '%' : esc(inr(e.discount_value))}` : 'Special price'}${e.rate_card_fee ? ` (rate card ${esc(inr(e.rate_card_fee))})` : ''} · ${esc(e.price_reason || '')}</p>` : '')}
-        <p>Total ${inr(e.money.total_fee)}${raw(e.money.extra_charges ? ` + extra classes ${esc(inr(e.money.extra_charges))}` : '')} · Paid ${inr(e.money.total_paid)} · Outstanding <strong>${inr(e.money.outstanding)}</strong>
+        <p>${raw((() => { const k = e.payments.filter(p => p.stage !== 'Extra').length; return k > 1 ? `${k} instalments · ` : k === 1 ? 'One payment · ' : ''; })())}Total ${inr(e.money.total_fee)}${raw(e.full_pay_discount ? ` <span class="small muted">(after the 5% full payment discount of ${esc(inr(e.full_pay_discount))})</span>` : '')}${raw(e.money.extra_charges ? ` + extra classes ${esc(inr(e.money.extra_charges))}` : '')} · Paid ${inr(e.money.total_paid)} · Outstanding <strong>${inr(e.money.outstanding)}</strong>
         ${raw(e.money.overdue_amount ? ` · ${pill('Overdue ' + inr(e.money.overdue_amount), 'red').__raw}` : '')}</p>
         ${raw(table([
-          { label: 'Stage', cell: p => (p.stage === 'Extra' ? `Extra class<span class="sub">${esc((e.missed?.rows.find(r => r.class_id === p.class_id) || {}).class_code || '')}</span>` : esc(p.stage)) },
+          { label: 'For', cell: p => (p.stage === 'Extra' ? `Extra class<span class="sub">${esc((e.missed?.rows.find(r => r.class_id === p.class_id) || {}).class_code || '')}</span>` : esc(feeLabel(p, true))) },
           { label: 'Amount', cls: 'num', cell: p => esc(inr(p.amount)) },
           { label: 'Status', cell: p => (p.status === 'Pending' && p.date < today ? pill('Overdue') : pill(p.status)).__raw },
-          { label: 'Date', cell: p => `${esc(fmtDate(p.date))}<span class="sub">${p.status === 'Paid' ? 'received' : 'due'}</span>` },
+          { label: 'Date', cell: p => `${esc(fmtDate(p.date))}<span class="sub">${p.status === 'Paid' ? 'received' : 'due'}${p.status === 'Pending' && s.fee_reminder && addDays(p.date, -s.fee_reminder.before) >= today ? ` · reminder ${esc(fmtDate(addDays(p.date, -s.fee_reminder.before)))}` : ''}</span>` },
           { label: 'Method', cell: p => esc([p.method, p.reference].filter(Boolean).join(' · ') || '—') },
           { label: '', cls: 'cell-actions', cell: p => (p.status === 'Pending' && s.pay_links ? `<button class="btn small primary" type="button" data-plink="${p.id}" data-enr="${e.id}">Payment link</button> ` : '')
             + (p.status === 'Paid' && p.receipt_no ? `<a class="btn small" href="/api/payments/${p.id}/receipt" target="_blank" rel="noopener" title="${esc(p.receipt_no)}">Receipt</a> ` : '')
@@ -555,7 +556,7 @@ function courseStepForm(step, e, s, after) {
           prev.textContent = step === 'pause' ? `${r.classes_removed} scheduled class${r.classes_removed === 1 ? '' : 'es'} from this date will be removed (none are used up). Fees stay as they are.`
             : step === 'restart' ? `${r.classes_left} class${r.classes_left === 1 ? '' : 'es'} left → new end date ${r.end_date ? fmtDate(r.end_date) : '—'}${r.previous_end_date ? ` (was ${fmtDate(r.previous_end_date)})` : ''}.`
               : `${r.classes_removed} scheduled class${r.classes_removed === 1 ? '' : 'es'} after this day will be removed and the course closed (Terminated).`
-                + (r.pending.length ? ` Pending fees stay: ${r.pending.map(p => `${p.stage} ${inr(p.amount)}`).join(', ')}. Mark them Paid or Waive them on the fees list.` : '');
+                + (r.pending.length ? ` Pending fees stay: ${r.pending.map(p => `${feeLabel(p)} ${inr(p.amount)}`).join(', ')}. Mark them Paid or Waive them on the fees list.` : '');
         } catch (err) { if (my === seq) prev.textContent = err.message; }
       };
       form.addEventListener('change', preview); preview();
@@ -571,7 +572,7 @@ function courseStepForm(step, e, s, after) {
 
 function waiveForm(p, after) {
   drawer({
-    title: `Waive ${p.stage} fee ${inr(p.amount)}`,
+    title: `Waive ${feeLabel(p)} ${inr(p.amount)}`,
     body: html`<form id="wv-form" novalidate><p class="muted">The course was terminated. A waived fee is no longer pending or outstanding. It stays in the history.</p>
       <div class="field"><label for="wv-r">Reason *</label><input id="wv-r" name="reason" maxlength="500"></div></form>`,
     foot: '<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="wv-form">Waive fee</button>',

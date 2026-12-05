@@ -235,7 +235,7 @@ function feeCard(el, s, token) {
   const wa = `https://wa.me/919645209001?text=${encodeURIComponent(`Hi, about ${String(s.student || 'my child').split(' ')[0]}'s fee (${when}).`)}`;
   el.innerHTML = `<section class="fee-card ${red ? 'late' : 'soon'}" role="status"><span class="fee-ic" aria-hidden="true">💳</span>
     <div><b>Fee ${esc(when)} · ₹${total.toLocaleString('en-IN')}${esc(more)}</b>
-      <div class="small">${esc(p.stage === 'Extra' ? 'Extra class' : p.stage)}${red ? '. Please pay to keep the classes going.' : ''}</div></div>
+      <div class="small">${esc(p.label || (p.stage === 'Extra' ? 'Extra class' : 'Course fee'))}${red ? '. Please pay to keep the classes going.' : ''}</div></div>
     ${s.pay_online ? `<button class="btn primary small" type="button" data-fee-pay="${p.id}">Pay now</button>`
       : `<a class="btn small" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp us</a>`}</section>`;
   el.querySelector('[data-fee-pay]')?.addEventListener('click', ev => payNow(token, p.id, ev.currentTarget));

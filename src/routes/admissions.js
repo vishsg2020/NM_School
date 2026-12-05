@@ -3,16 +3,17 @@
 const { audit, history } = require('../audit');
 const { isUniqueViolation } = require('../db');
 const { COURSES } = require('./candidates');
-const { bad, notFound, conflict, unprocessable, str, int, oneOf, isValidDate, today, idParam, projectDates, addMinutes } = require('../util');
+const { bad, notFound, conflict, unprocessable, str, int, oneOf, isValidDate, today, idParam, projectDates, addMinutes, inr } = require('../util');
+const addMonths = (d, m) => { const [y, mo, da] = d.split('-').map(Number); const t = new Date(Date.UTC(y, mo - 1 + m, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(da, last)).padStart(2, '0')}`; };
 const { isGroup, GROUP_CAP } = require('../util');
 const { notify } = require('../notify');
 const { PRETEST_MINUTES } = require('./candidates');
 const { closedDates, refreshEndDate, plannedEndDate } = require('../school-rules');
-const { endDateOf, DAY, DURATION, parseSlot, parseIdentity, readOptions, saveOptions, announceMaterial, MODES, moneySummary, parsePayment, feeMismatchMessage, ENROLL_SELECT, teacherSafe } = require('../admission-helpers');
+const { endDateOf, DAY, DURATION, parseSlot, parseIdentity, readOptions, saveOptions, announceMaterial, MODES, moneySummary, parsePayment, feeMismatchMessage, ENROLL_SELECT, teacherSafe, readPlan, stageOf, MAX_INSTALMENTS } = require('../admission-helpers');
 
 module.exports = (app, { db, access }) => {
   const { perm } = access;
-  const paymentsOf = (id, t = db) => t.all(`SELECT * FROM payments WHERE enrollment_id = ? ORDER BY CASE stage WHEN 'Advance' THEN 0 WHEN 'Final' THEN 1 ELSE 2 END, id`, [id]);
+  const paymentsOf = (id, t = db) => t.all(`SELECT * FROM payments WHERE enrollment_id = ? ORDER BY inst_no NULLS LAST, id`, [id]);
   const enrollmentById = (id, t = db) => t.get(`${ENROLL_SELECT} WHERE e.id = ?`, [id]);
 
   // Students with a Confirmed assessment and no enrollment yet.
@@ -89,14 +90,9 @@ module.exports = (app, { db, access }) => {
     if (e.class_mode === '1:1' && !t.supports_1to1) throw bad(`${t.name} is not configured for 1:1 classes`);
     if (isGroup(e.class_mode) && !t.supports_3to1) throw bad(`${t.name} is not configured for group classes (3:1 / 10:1)`);
 
-    const adv = parsePayment(b.advance, 'Advance');
-    const fin = parsePayment(b.final, 'Final');
-    // Rule: validate the split only at submit time, and only on a real mismatch.
-    if (adv.amount + fin.amount !== e.total_fee) {
-      throw unprocessable(feeMismatchMessage(e.total_fee, adv.amount, fin.amount), {
-        code: 'FEE_MISMATCH', difference: e.total_fee - (adv.amount + fin.amount),
-      });
-    }
+    // One payment (optionally with the 5% full-payment discount) or 2–4 instalments; they must add up to the fee.
+    const plan = readPlan(b, e.total_fee);
+    e.total_fee = plan.fee; e.full_pay_discount = plan.discount;
     if (studentId && await db.get(`SELECT 1 AS x FROM enrollments WHERE student_id = ? AND status = 'Active'`, [studentId])) {
       throw conflict('This student already has an active enrollment', { code: 'ALREADY_ENROLLED' });
     }
@@ -112,11 +108,11 @@ module.exports = (app, { db, access }) => {
           @lead_id, @sales_rep_id, @notes, @slot_days, @slot_time, @end_date, @key, @by) RETURNING id`, {
           ...e, admission_date: today(), lead_id: st.lead_id, sales_rep_id: st.sales_rep_id, key, by: req.user.id,
         });
-        for (const p of [adv, fin]) {
-          if (p.stage === 'Final' && p.amount === 0 && adv.amount > 0) continue; // paid in full now: no ₹0 balance row
-          await tx.run(`INSERT INTO payments (enrollment_id, stage, amount, status, date, method, reference)
-            VALUES (@eid, @stage, @amount, @status, @date, @method, @reference)`, { ...p, eid: r.id });
+        for (const p of plan.rows) {
+          await tx.run(`INSERT INTO payments (enrollment_id, stage, amount, status, date, method, reference, inst_no, inst_of)
+            VALUES (@eid, @stage, @amount, @status, @date, @method, @reference, @inst_no, @inst_of)`, { ...p, eid: r.id });
         }
+        if (plan.discount) await tx.run('UPDATE enrollments SET full_pay_discount = ? WHERE id = ?', [plan.discount, r.id]);
         if (Object.keys(identity).length) {
           const sets = Object.keys(identity).map(k => `${k} = @${k}`).join(', ');
           await tx.run(`UPDATE students SET ${sets} WHERE id = @id`, { ...identity, id: studentId });
@@ -127,7 +123,7 @@ module.exports = (app, { db, access }) => {
           afterSave = await announceMaterial(tx, db, req.user, r.id, opts.material_address);
         }
         if (st.onboarding === 'direct') await tx.run(`UPDATE candidates SET arranged_at = COALESCE(arranged_at, now_iso()), arranged_by = COALESCE(arranged_by, ?) WHERE id = ?`, [req.user.id, st.cand_id]);
-        await audit(tx, req.user, 'enrollment', r.id, 'admitted', null, { ...e, ...identity, ...opts, advance: adv, final: fin });
+        await audit(tx, req.user, 'enrollment', r.id, 'admitted', null, { ...e, ...identity, ...opts, plan: plan.rows });
         // The demo teacher hands over to the course teacher when they are not the same person.
         const demoT = await tx.get('SELECT pretest_teacher_id FROM candidates WHERE id = ?', [st.cand_id]);
         if (demoT) await require('../handover').open(tx, { enrollmentId: r.id, from: demoT.pretest_teacher_id, to: e.teacher_id, kind: 'demo', user: req.user });
@@ -270,35 +266,65 @@ module.exports = (app, { db, access }) => {
     res.json(await enrollmentById(before.id));
   });
 
-  // Changing money amounts goes through one endpoint so Advance + Final always equals the fee.
+  // Changing money goes through one endpoint so the instalments always add up to the fee. A plan of 1–4 rows
+  // ({ plan: [{ amount, date }] }) or the older { advance_amount, final_amount }. Paid rows keep their amounts; Pending
+  // rows past the new count are removed; new rows are added a month after the one before.
   app.put('/api/enrollments/:id/fee-plan', perm('admissions'), async (req, res) => {
     const e = await db.get('SELECT * FROM enrollments WHERE id = ?', [idParam(req.params.id)]);
     if (!e) throw notFound('Enrollment');
     const b = req.body;
     const fee = int(b.total_fee, { min: 0, max: 10_000_000, required: true, name: 'Total course fee' });
-    const adv = int(b.advance_amount, { min: 0, max: 10_000_000, required: true, name: 'Advance amount' });
-    const fin = int(b.final_amount, { min: 0, max: 10_000_000, required: true, name: 'Final amount' });
     const reason = str(b.reason, { required: true, name: 'Reason for change', max: 500 });
-    if (adv + fin !== fee) throw unprocessable(feeMismatchMessage(fee, adv, fin), { code: 'FEE_MISMATCH', difference: fee - adv - fin });
+    const current = await db.all(`SELECT * FROM payments WHERE enrollment_id = ? AND stage <> 'Extra' ORDER BY inst_no NULLS LAST, id`, [e.id]);
+    let want;
+    if (b.plan !== undefined) {
+      if (!Array.isArray(b.plan) || b.plan.length < 1 || b.plan.length > MAX_INSTALMENTS) throw bad('Choose one payment or 2 to 4 instalments', { field: 'Payment plan' });
+      want = b.plan.map((x, k) => {
+        const amount = int(x && x.amount, { min: 0, max: 10_000_000, required: true, name: `Instalment ${k + 1} amount` });
+        const date = x && x.date ? str(x.date, { max: 10, name: `Instalment ${k + 1} date` }) : null;
+        if (date && !isValidDate(date)) throw bad(`Instalment ${k + 1}: the due date is not valid`, { field: `Instalment ${k + 1} date` });
+        return { amount, date };
+      });
+      if (want.length > 1 && want.some(x => x.amount <= 0)) throw bad('Each instalment needs an amount', { field: 'Payment plan' });
+      const sum = want.reduce((t, x) => t + x.amount, 0);
+      if (sum !== fee) throw unprocessable(`${want.map(x => inr(x.amount)).join(' + ')} = ${inr(sum)}, which is ${inr(Math.abs(fee - sum))} ${sum < fee ? 'less' : 'more'} than the course fee of ${inr(fee)}. Adjust the amounts so they add up exactly.`, { code: 'FEE_MISMATCH', difference: fee - sum });
+    } else {
+      const adv = int(b.advance_amount, { min: 0, max: 10_000_000, required: true, name: 'Advance amount' });
+      const fin = int(b.final_amount, { min: 0, max: 10_000_000, required: true, name: 'Final amount' });
+      if (adv + fin !== fee) throw unprocessable(feeMismatchMessage(fee, adv, fin), { code: 'FEE_MISMATCH', difference: fee - adv - fin });
+      want = fin > 0 || current.length > 1 ? [{ amount: adv }, { amount: fin }] : [{ amount: adv }];
+    }
+    const n = want.length;
+    const label = (k, of) => (of > 1 ? `Instalment ${k + 1}` : 'The payment');
+    current.forEach((p, k) => {
+      if (p.status === 'Pending') return;
+      if (k >= n) throw bad(`${label(k, current.length)} is already ${p.status}, so the plan can't have fewer than ${k + 1} payments`);
+      if (want[k].amount !== p.amount) throw bad(`${label(k, current.length)} is already marked ${p.status} (${inr(p.amount)}); change its status to Pending first if the received amount was wrong`);
+    });
     await db.tx(async tx => {
-      const pays = await tx.all(`SELECT * FROM payments WHERE enrollment_id = ? AND stage IN ('Advance','Final') ORDER BY id FOR UPDATE`, [e.id]);
-      for (const p of pays) {
-        const amt = p.stage === 'Advance' ? adv : fin;
-        if (p.status === 'Paid' && p.amount !== amt) throw bad(`${p.stage} is already marked Paid; change its status to Pending first if the received amount was wrong`);
+      await tx.all(`SELECT id FROM payments WHERE enrollment_id = ? AND stage <> 'Extra' FOR UPDATE`, [e.id]);
+      await tx.run('UPDATE enrollments SET total_fee = ?, full_pay_discount = CASE WHEN ? > 1 THEN NULL ELSE full_pay_discount END, updated_at=now_iso() WHERE id = ?', [fee, n, e.id]);
+      if (fee !== e.total_fee) await audit(tx, req.user, 'enrollment', e.id, 'fee_changed', { total_fee: e.total_fee }, { total_fee: fee }, reason);
+      for (const p of current.slice(n)) {
+        await tx.run('DELETE FROM payments WHERE id = ?', [p.id]);
+        await audit(tx, req.user, 'payment', p.id, 'removed', { amount: p.amount, date: p.date }, null, reason);
       }
-      await tx.run('UPDATE enrollments SET total_fee = ?, updated_at=now_iso() WHERE id = ?', [fee, e.id]);
-      await audit(tx, req.user, 'enrollment', e.id, 'fee_changed', { total_fee: e.total_fee }, { total_fee: fee }, reason);
-      for (const p of pays) {
-        const amt = p.stage === 'Advance' ? adv : fin;
-        if (amt !== p.amount) {
-          await tx.run('UPDATE payments SET amount = ?, updated_at=now_iso() WHERE id = ?', [amt, p.id]);
-          await audit(tx, req.user, 'payment', p.id, 'amount_changed', { amount: p.amount }, { amount: amt }, reason);
+      // Stages move with the count (first 'Advance', last 'Final'): clear them first so the one-Advance/one-Final rule holds.
+      await tx.run(`UPDATE payments SET stage = 'Instalment', inst_no = NULL WHERE enrollment_id = ? AND stage <> 'Extra'`, [e.id]);
+      let prevDue = null;
+      for (let k = 0; k < n; k++) {
+        const p = current[k]; const w = want[k];
+        if (p) {
+          const date = p.status === 'Pending' && w.date ? w.date : p.date;
+          await tx.run(`UPDATE payments SET amount = ?, date = ?, stage = ?, inst_no = ?, inst_of = ?, updated_at = now_iso() WHERE id = ?`, [w.amount, date, stageOf(k + 1, n), k + 1, n, p.id]);
+          if (w.amount !== p.amount || date !== p.date) await audit(tx, req.user, 'payment', p.id, 'amount_changed', { amount: p.amount, date: p.date }, { amount: w.amount, date }, reason);
+          prevDue = date;
+        } else {
+          const date = w.date || (prevDue ? addMonths(prevDue, 1) : addMinutes(`${today()}T00:00`, 14 * 1440).slice(0, 10));
+          const x = await tx.get(`INSERT INTO payments (enrollment_id, stage, amount, status, date, inst_no, inst_of) VALUES (?, ?, ?, 'Pending', ?, ?, ?) RETURNING id`, [e.id, stageOf(k + 1, n), w.amount, date, k + 1, n]);
+          await audit(tx, req.user, 'payment', x.id, 'created', null, { stage: stageOf(k + 1, n), amount: w.amount, date }, reason);
+          prevDue = date;
         }
-      }
-      // Paid in full at admission (no Final row): a balance added later gets its own Final payment.
-      if (fin > 0 && !pays.some(p => p.stage === 'Final')) {
-        const x = await tx.get(`INSERT INTO payments (enrollment_id, stage, amount, status, date) VALUES (?, 'Final', ?, 'Pending', ?) RETURNING id`, [e.id, fin, addMinutes(`${today()}T00:00`, 14 * 1440).slice(0, 10)]);
-        await audit(tx, req.user, 'payment', x.id, 'created', null, { stage: 'Final', amount: fin }, reason);
       }
     });
     const payments = await paymentsOf(e.id);
@@ -345,11 +371,9 @@ module.exports = (app, { db, access }) => {
     if (!isValidDate(e.start_date)) throw bad('Start date is not valid', { field: 'Start date' });
     e.end_date = await endDateOf(db, e);
     await checkTeacher(e.teacher_id, e.class_mode);
-    const adv = parsePayment(b.advance, 'Advance');
-    const fin = parsePayment(b.final, 'Final');
-    if (adv.amount + fin.amount !== e.total_fee) {
-      throw unprocessable(feeMismatchMessage(e.total_fee, adv.amount, fin.amount), { code: 'FEE_MISMATCH', difference: e.total_fee - (adv.amount + fin.amount) });
-    }
+    const baseFee = e.total_fee;
+    const plan = readPlan(b, e.total_fee);
+    e.total_fee = plan.fee;
     const finished = prev.status === 'Completed' || prev.completed_classes >= prev.total_classes;
     let id;
     try {
@@ -365,15 +389,15 @@ module.exports = (app, { db, access }) => {
           ...e, admission_date: today(), lead_id: prev.lead_id, sales_rep_id: prev.sales_rep_id, key, by: req.user.id,
           status: finished ? 'Active' : 'Upcoming', renewal_of: prev.id,
         });
-        for (const p of [adv, fin]) {
-          if (p.stage === 'Final' && p.amount === 0 && adv.amount > 0) continue; // paid in full now: no ₹0 balance row
-          await tx.run(`INSERT INTO payments (enrollment_id, stage, amount, status, date, method, reference)
-            VALUES (@eid, @stage, @amount, @status, @date, @method, @reference)`, { ...p, eid: r.id });
+        for (const p of plan.rows) {
+          await tx.run(`INSERT INTO payments (enrollment_id, stage, amount, status, date, method, reference, inst_no, inst_of)
+            VALUES (@eid, @stage, @amount, @status, @date, @method, @reference, @inst_no, @inst_of)`, { ...p, eid: r.id });
         }
-        const ropts = readOptions(req.body, e.total_fee);
+        if (plan.discount) await tx.run('UPDATE enrollments SET full_pay_discount = ? WHERE id = ?', [plan.discount, r.id]);
+        const ropts = readOptions(req.body, baseFee);
         if (!ropts.platform && prev.platform) ropts.platform = prev.platform; // classes held the same way unless changed
         await saveOptions(tx, r.id, ropts);
-        await audit(tx, req.user, 'enrollment', r.id, 'renewed', null, { ...e, ...ropts, renewal_of: prev.id, advance: adv, final: fin });
+        await audit(tx, req.user, 'enrollment', r.id, 'renewed', null, { ...e, ...ropts, renewal_of: prev.id, plan: plan.rows });
         await audit(tx, req.user, 'enrollment', prev.id, 'renewal_added', null, { renewal_id: r.id, course: e.course });
         await require('../awards').renewalAward(tx, r.id, prev.teacher_id, req.user); // when switched on in Settings → Targets & awards
         await require('../handover').open(tx, { enrollmentId: r.id, from: prev.teacher_id, to: e.teacher_id, kind: 'renewal', user: req.user });

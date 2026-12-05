@@ -7,7 +7,7 @@ const { METHODS, MODES, checkPaymentRules } = require('../admission-helpers');
 
 module.exports = (app, { db, access }) => {
   const { perm } = access;
-  const paymentsOf = (id, t = db) => t.all(`SELECT * FROM payments WHERE enrollment_id = ? ORDER BY CASE stage WHEN 'Advance' THEN 0 WHEN 'Final' THEN 1 ELSE 2 END, id`, [id]);
+  const paymentsOf = (id, t = db) => t.all(`SELECT * FROM payments WHERE enrollment_id = ? ORDER BY inst_no NULLS LAST, id`, [id]);
 
   app.post('/api/payments/:id/waive', perm('payments'), async (req, res) => {
     const before = await db.get('SELECT p.*, e.status AS enrollment_status FROM payments p JOIN enrollments e ON e.id = p.enrollment_id WHERE p.id = ?', [idParam(req.params.id)]);
@@ -58,7 +58,8 @@ module.exports = (app, { db, access }) => {
     if (q.status === 'Overdue') where.push(`p.status = 'Pending' AND p.date < @today`);
     // To chase: overdue, or due within the next 7 days.
     if (q.status === 'chase') { where.push(`p.status = 'Pending' AND p.date <= @soon`); p.soon = addDays(p.today, 7); }
-    if (['Advance', 'Final', 'Extra'].includes(q.stage)) { where.push('p.stage = @stage'); p.stage = q.stage; }
+    if (['Advance', 'Instalment', 'Final', 'Extra'].includes(q.stage)) { where.push('p.stage = @stage'); p.stage = q.stage; }
+    if (q.stage === 'fee') where.push(`p.stage <> 'Extra'`);
     if (q.student) { where.push('e.student_id = @sid'); p.sid = idParam(q.student); }
     if (q.enrollment) { where.push('e.id = @eid'); p.eid = idParam(q.enrollment); }
     if (q.date_from && isValidDate(q.date_from)) { where.push('p.date >= @df'); p.df = q.date_from; }
@@ -105,7 +106,7 @@ module.exports = (app, { db, access }) => {
     if (!before) throw notFound('Payment');
     const b = req.body; const p = { ...before };
     if (b.amount !== undefined && Number(b.amount) !== before.amount) {
-      if (before.stage !== 'Extra') throw bad('Change amounts with “Edit fee plan” so Advance + Final stays equal to the course fee');
+      if (before.stage !== 'Extra') throw bad('Change amounts with “Edit fee plan” so the instalments stay equal to the course fee');
       if (before.status === 'Paid') throw bad('This charge is already Paid; change it to Pending first');
       p.amount = int(b.amount, { min: 1, max: 1_000_000, required: true, name: 'Amount' });
     }

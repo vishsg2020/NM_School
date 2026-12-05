@@ -114,7 +114,7 @@ export async function mountStudentPage(box, token, { setSub = () => {}, extraTop
       ${!nextCard && s.meet_link && !s.terminated_on ? '<p class="small muted">The Join button is on the next class card above. Same Google Meet link every class.</p>' : ''}
       ${(() => { const m = s.classes.filter(c => c.moved && c.at.slice(0, 10) >= todayIST()); return m.length ? `<p class="small">${m.map(c => `${esc(dateText(c.at.slice(0, 10)))}: ${c.moved === 'holiday' ? 'holiday, class moved to the end of the course' : c.moved === 'leave' ? 'teacher on leave, class moved to the end of the course' : 'holiday, no class'}`).join('<br>')}</p>` : ''; })()}
       ${s.missed ? `<p class="sp-missed">Missed classes so far: <b>${s.missed}</b></p>` : ''}` : ''}
-      ${has('fees') && (s.payments || []).length ? `<section class="sp-fees"><h2>Fees</h2>${s.payments.map(p => `<div class="sp-fee"><span><b>${esc(p.stage === 'Extra' ? 'Extra class' : p.stage)} ₹${Number(p.amount).toLocaleString('en-IN')}</b>
+      ${has('fees') && (s.payments || []).length ? `<section class="sp-fees"><h2>Fees</h2>${s.payments.map(p => `<div class="sp-fee"><span><b>${esc(p.label || (p.stage === 'Extra' ? 'Extra class' : 'Course fee'))} ₹${Number(p.amount).toLocaleString('en-IN')}</b>
           ${p.status === 'Paid' ? ` · paid ${esc(dateText(p.date))}` : ` · due ${esc(dateText(p.date))}`}</span>
           ${p.status === 'Paid' ? (p.receipt ? `<a href="${esc(p.receipt)}" target="_blank" rel="noopener">Receipt</a>` : '<span class="small">Paid ✓</span>')
             : s.pay_online ? `<button class="sp-pay" type="button" data-pay="${p.id}">Pay now</button>` : '<span class="small">Pending</span>'}</div>`).join('')}

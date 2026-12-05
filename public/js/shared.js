@@ -27,3 +27,9 @@ export function shrinkPhoto(file, max = 600) {
     r.readAsDataURL(file);
   });
 }
+
+/** What a fee row is called: "Instalment 2 of 3" (short: "2 of 3"), "Course fee" for a single payment, "Extra class". */
+export const feeLabel = (p, short = false) => (!p ? '' : p.stage === 'Extra' ? 'Extra class'
+  : p.inst_of > 1 && p.inst_no ? (short ? `${p.inst_no} of ${p.inst_of}` : `Instalment ${p.inst_no} of ${p.inst_of}`) : 'Course fee');
+/** The same in a sentence: "instalment 2 of 3 fee", "course fee", "extra-class fee". */
+export const feeWord = p => (!p ? 'fee' : p.stage === 'Extra' ? 'extra-class' : p.inst_of > 1 && p.inst_no ? `instalment ${p.inst_no} of ${p.inst_of}` : 'course');

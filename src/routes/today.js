@@ -59,7 +59,7 @@ module.exports = (app, { db, access }) => {
 
     // ---- Fees to collect: pending fees due on or before the day (and the next day, to get ready).
     if (can('payments') && mgr) {
-      const rows = await db.all(`SELECT p.id, p.stage, p.amount, p.date, p.status, p.method, p.reference, c.student_name, s.id AS student_id,
+      const rows = await db.all(`SELECT p.id, p.stage, p.inst_no, p.inst_of, p.amount, p.date, p.status, p.method, p.reference, c.student_name, s.id AS student_id,
           (SELECT MAX(f.created_at) FROM payment_followups f WHERE f.payment_id = p.id AND f.kind = 'reminder') AS reminded_at,
           (SELECT f.next_date FROM payment_followups f WHERE f.payment_id = p.id AND f.next_date IS NOT NULL ORDER BY f.id DESC LIMIT 1) AS promised
         FROM payments p JOIN enrollments e ON e.id = p.enrollment_id JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id
@@ -68,9 +68,9 @@ module.exports = (app, { db, access }) => {
         const late = r.date < day ? daysBetween(r.date, day) : 0;
         add(bucket(r.date), {
           kind: 'fee', label: late ? 'Fee overdue' : 'Fee due', at: r.date, late: late ? `${late} day${late === 1 ? '' : 's'}` : null,
-          amount: r.amount, title: `${r.student_name} · ${r.stage === 'Extra' ? 'Extra class' : r.stage}`,
+          amount: r.amount, title: `${r.student_name} · ${require('../admission-helpers').feeName(r)}`,
           sub: [r.promised ? `promised ${dd(r.promised)}` : null, r.reminded_at ? `reminder sent ${dd(r.reminded_at.slice(0, 10))}` : null].filter(Boolean).join(' · '),
-          action: { type: 'fee', id: r.id, student_id: r.student_id, payment: { id: r.id, stage: r.stage, amount: r.amount, status: r.status, date: r.date, method: r.method, reference: r.reference, student_name: r.student_name } },
+          action: { type: 'fee', id: r.id, student_id: r.student_id, payment: { id: r.id, stage: r.stage, inst_no: r.inst_no, inst_of: r.inst_of, amount: r.amount, status: r.status, date: r.date, method: r.method, reference: r.reference, student_name: r.student_name } },
         });
       }
     }

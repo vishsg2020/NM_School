@@ -51,7 +51,7 @@ function receiptPdf(r, b) {
     row('Received from', `${r.parent_name || r.student_name}${r.phone ? ` (${r.phone})` : ''}`, true);
     row('Student', `${r.student_name}${r.student_code ? ' · ' + r.student_code : ''}`);
     row('Course', `${r.course} · ${r.class_mode}${r.total_classes ? ` · ${r.total_classes} classes` : ''}`);
-    row('For', STAGE[r.stage] || r.stage);
+    row('For', r.stage === 'Extra' ? STAGE.Extra : r.inst_of > 1 ? `Instalment ${r.inst_no} of ${r.inst_of}` : r.stage === 'Advance' && r.inst_of === 1 ? 'Course fee' : STAGE[r.stage] || r.stage);
     row('Paid by', [r.method, r.via ? r.via.toUpperCase() : null].filter(Boolean).join(' · ') + (r.reference ? ` · ${r.reference}` : ''));
     if (r.gst_mode && b.sac) row('SAC', b.sac);
 

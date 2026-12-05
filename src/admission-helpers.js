@@ -1,6 +1,6 @@
 'use strict';
 // Shared by the admissions, payments and students routes: input readers, money rules, the enrollment query.
-const { bad, conflict, str, int, oneOf, isValidDate, isValidTime, today, inr, isValidAadhaar } = require('./util');
+const { bad, conflict, unprocessable, str, int, oneOf, isValidDate, isValidTime, today, inr, isValidAadhaar } = require('./util');
 const { notify } = require('./notify');
 const { emailHooks } = require('./email');
 const { endDateFor, closedDates } = require('./school-rules');
@@ -136,6 +136,54 @@ function checkPaymentRules(p, stage) {
   }
 }
 
+// ---------- Fee plan: one payment or 2–4 instalments ----------
+const FULL_PAY_PERCENT = 5;
+const MAX_INSTALMENTS = 4;
+/** Stage of instalment i of n: the first stays 'Advance' and the last 'Final' (older courses read the same). */
+const stageOf = (i, n) => (i === 1 ? 'Advance' : i === n ? 'Final' : 'Instalment');
+/** What a fee row is called: "Instalment 2 of 3", "Course fee" (one payment) or "Extra class". */
+function feeName(p) {
+  if (!p) return '';
+  if (p.stage === 'Extra') return 'Extra class';
+  if (p.inst_of > 1 && p.inst_no) return `Instalment ${p.inst_no} of ${p.inst_of}`;
+  return 'Course fee';
+}
+const inrPlain = inr;
+
+/**
+ * The payment plan of an admission or renewal. New form: { plan: [{amount,status,date,method,reference}, …] (1–4),
+ * full_payment: true|false }. Older callers send { advance, final } (Final ₹0 with an Advance = paid in full).
+ * Returns { rows (with stage, inst_no, inst_of), fee (after the 5%), discount }.
+ */
+function readPlan(b, totalFee) {
+  if (b.plan !== undefined) {
+    if (!Array.isArray(b.plan) || b.plan.length < 1 || b.plan.length > MAX_INSTALMENTS) throw bad('Choose one payment or 2 to 4 instalments', { field: 'Payment plan' });
+    const n = b.plan.length;
+    let fee = totalFee; let discount = null;
+    if (b.full_payment) {
+      if (n !== 1) throw bad(`The ${FULL_PAY_PERCENT}% full payment discount is only for a single payment`, { field: 'Payment plan' });
+      discount = Math.round((totalFee * FULL_PAY_PERCENT) / 100); fee = totalFee - discount;
+    }
+    const rows = b.plan.map((p, k) => ({ ...parsePayment(p, n === 1 ? 'Payment' : `Instalment ${k + 1}`), stage: stageOf(k + 1, n), inst_no: k + 1, inst_of: n }));
+    rows.forEach((r, k) => { if (k > 0 && r.status === 'Paid') throw bad(`Instalment ${k + 1}: only the first instalment can be marked paid now`, { field: `Instalment ${k + 1} status` }); });
+    const sum = rows.reduce((s, r) => s + r.amount, 0);
+    if (sum !== fee) {
+      throw unprocessable(`${rows.map(r => inrPlain(r.amount)).join(' + ')} = ${inrPlain(sum)}, which is ${inrPlain(Math.abs(fee - sum))} ${sum < fee ? 'less' : 'more'} than the course fee of ${inrPlain(fee)}. Adjust the amounts so they add up exactly.`,
+        { code: 'FEE_MISMATCH', difference: fee - sum });
+    }
+    if (n > 1 && rows.some(r => r.amount <= 0)) throw bad('Each instalment needs an amount', { field: 'Payment plan' });
+    return { rows, fee, discount };
+  }
+  const adv = parsePayment(b.advance, 'Advance');
+  const fin = parsePayment(b.final, 'Final');
+  if (adv.amount + fin.amount !== totalFee) {
+    throw unprocessable(feeMismatchMessage(totalFee, adv.amount, fin.amount), { code: 'FEE_MISMATCH', difference: totalFee - (adv.amount + fin.amount) });
+  }
+  const rows = fin.amount === 0 && adv.amount > 0 ? [adv] : [adv, fin]; // paid in full now: no ₹0 balance row
+  rows.forEach((r, k) => { r.inst_no = k + 1; r.inst_of = rows.length; });
+  return { rows, fee: totalFee, discount: null };
+}
+
 function feeMismatchMessage(total, adv, fin) {
   const sum = adv + fin;
   const diff = Math.abs(total - sum);
@@ -158,4 +206,5 @@ function teacherSafe(e) {
 
 module.exports = {
   endDateOf, STUDENT_SORTS, DAY, DURATION, parseSlot, parseIdentity, METHODS, PLATFORMS, readOptions, saveOptions, announceMaterial, MODES, moneySummary, parsePayment, checkPaymentRules, feeMismatchMessage, ENROLL_SELECT, teacherSafe,
+  readPlan, stageOf, feeName, FULL_PAY_PERCENT, MAX_INSTALMENTS,
 };

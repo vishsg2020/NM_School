@@ -168,7 +168,7 @@ module.exports = (app, { db , access }) => {
       FROM enrollments GROUP BY course, class_mode ORDER BY course, class_mode`));
 
     const payment_followup = (await db.all(`
-      SELECT p.id, p.stage, p.amount, p.date AS due_date, (p.date < @t) AS overdue, (CAST(@t AS date) - CAST(p.date AS date)) AS days_overdue,
+      SELECT p.id, p.stage, p.inst_no, p.inst_of, p.amount, p.date AS due_date, (p.date < @t) AS overdue, (CAST(@t AS date) - CAST(p.date AS date)) AS days_overdue,
              e.id AS enrollment_id, e.student_id, c.student_name, c.parent_name, c.phone, c.lead_id, r.name AS sales_rep_name
       FROM payments p JOIN enrollments e ON e.id = p.enrollment_id JOIN students s ON s.id = e.student_id
       JOIN candidates c ON c.id = s.candidate_id JOIN users r ON r.id = e.sales_rep_id

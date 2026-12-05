@@ -1,4 +1,5 @@
 import { get, can, esc, html, raw, pill, inr, fmtDate, fmtMonth, table, todayLocal, starsText, drawer, stateBox, fmtStamp, fmtDT } from '../core.js';
+import { feeLabel } from '../shared.js';
 
 /** Small accessible bar chart (SVG, no inline styles). series: [{key,label,alt}] */
 function barChart(rows, series, { money = false } = {}) {
@@ -111,7 +112,7 @@ export async function render(page, { query }) {
     <p></p>
     <section class="panel"><h2>Payment follow-up</h2>${raw(table([
       { label: 'Student', cell: p => `<a href="#/student/${p.student_id}">${esc(p.student_name)}</a><span class="sub">${esc(p.lead_id)}</span>` },
-      { label: 'Stage', cell: p => esc(p.stage) },
+      { label: 'For', cell: p => esc(feeLabel(p)) },
       { label: 'Amount', cls: 'num', cell: p => esc(inr(p.amount)) },
       { label: 'Due', cell: p => esc(fmtDate(p.due_date)) + (p.overdue ? `<span class="sub">${pill(p.days_overdue + ' days overdue', 'red').__raw}</span>` : '') },
       { label: 'Contact', cell: p => `${esc(p.parent_name || '')}<span class="sub">${esc(p.phone)}</span>` },

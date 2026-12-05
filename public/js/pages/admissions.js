@@ -3,6 +3,7 @@ import {
   setQuery, toast, uid, todayLocal, stateBox, addDays, linkedFilters, wireLinked, clearLinked, copyText,
 } from '../core.js';
 import { historyList } from '../history.js';
+import { feeLabel, feeWord } from '../shared.js';
 import { shrinkImage, guessType, toBase64 } from '../files.js';
 import { suggestTeachers } from '../suggest.js';
 import { familyLabel } from '../tz.js';
@@ -16,7 +17,7 @@ const isGroupMode = m => m === '3:1' || m === '10:1';
 export async function renderPending(page) {
   const rows = await get('/api/admissions/pending');
   page.innerHTML = `<div class="page-head"><div><h1>Admissions</h1>
-    <div class="sub">Students with a Confirmed demo, and Direct admissions, who still need admission setup. Setup creates the enrollment and the Advance and Final payments.</div></div>
+    <div class="sub">Students with a Confirmed demo, and Direct admissions, who still need admission setup. Setup creates the enrollment and its fee plan: one payment or 2–4 instalments.</div></div>
     <div class="actions"><a class="btn" href="#/students?material=Pending">Study material to send</a></div></div>
     <div id="list"></div>`;
   page.querySelector('#list').innerHTML = table([
@@ -111,18 +112,28 @@ export async function openAdmission(s, after, { renew = null } = {}) {
         <div class="field hidden" id="a-fee-f"><label for="a-fee">Special total (₹) *</label><div class="money"><span aria-hidden="true">₹</span><input id="a-fee" name="total_fee" type="number" min="0" step="1" inputmode="numeric"></div></div>
       </details>
 
-      <div class="secn">4 · ${renew ? 'Payment' : 'First payment'}</div>
-      <div class="seg" role="radiogroup" aria-label="First payment">
-        <label><input type="radio" name="Advance_status" value="Paid" ${renew ? '' : 'checked'}><span>Paid now</span></label>
-        <label><input type="radio" name="Advance_status" value="Pending" ${renew ? 'checked' : ''}><span>Not paid yet</span></label>
+      <div class="secn">4 · Payment plan</div>
+      <div class="seg seg4" role="radiogroup" aria-label="Payment plan">
+        ${raw([1, 2, 3, 4].map(n => `<label><input type="radio" name="plan_n" value="${n}" ${n === 1 ? 'checked' : ''}><span>${n === 1 ? 'One payment' : `${n} instalments`}</span></label>`).join(''))}
       </div>
-      <div class="grid3">
-        <div class="field"><label for="Advance-amt" id="a-adv-l">Paid now (₹) *</label><div class="money"><span aria-hidden="true">₹</span><input id="Advance-amt" name="Advance_amount" type="number" min="0" step="1" inputmode="numeric"></div></div>
-        <div class="field"><label for="Advance-date" id="a-adv-dl">Received on *</label><input id="Advance-date" name="Advance_date" type="date" value="${renew && startDefault > t ? addDays(startDefault, -2) : t}"></div>
-        <div class="field paid-only"><label for="a-method">How *</label><select id="a-method" name="Advance_method">${raw(options(METHODS.map(m => [m, METHOD_LABEL[m] || m]), 'UPI'))}</select></div>
+      <label class="check fullpay" id="a-full-f"><input type="checkbox" name="full_payment" id="a-full"> <span id="a-full-t"></span></label>
+      <div id="a-one">
+        <div class="seg" role="radiogroup" aria-label="Payment">
+          <label><input type="radio" name="Advance_status" value="Paid" ${renew ? '' : 'checked'}><span>Paid now</span></label>
+          <label><input type="radio" name="Advance_status" value="Pending" ${renew ? 'checked' : ''}><span>Not paid yet</span></label>
+        </div>
+        <div class="grid3">
+          <div class="field"><label for="Advance-amt">Amount (₹)</label><div class="money"><span aria-hidden="true">₹</span><input id="Advance-amt" type="number" readonly tabindex="-1"></div></div>
+          <div class="field"><label for="Advance-date" id="a-adv-dl">Received on *</label><input id="Advance-date" name="Advance_date" type="date" value="${renew && startDefault > t ? addDays(startDefault, -2) : t}"></div>
+          <div class="field paid-only"><label for="a-method">How *</label><select id="a-method" name="Advance_method">${raw(options(METHODS.map(m => [m, METHOD_LABEL[m] || m]), 'UPI'))}</select></div>
+        </div>
+        <div class="field paid-only"><label for="Advance-ref">Reference</label><input id="Advance-ref" name="Advance_reference" maxlength="100" placeholder="UPI / transaction ID"></div>
       </div>
-      <div class="field paid-only"><label for="Advance-ref">Reference</label><input id="Advance-ref" name="Advance_reference" maxlength="100" placeholder="UPI / transaction ID"></div>
-      <div class="balance" id="a-bal"><span id="a-bal-t"></span> <label for="Final-date">due</label> <input id="Final-date" name="Final_date" type="date" value="${addDays(renew ? startDefault : t, 14)}"></div>
+      <div id="a-inst" class="hidden">
+        <p class="small muted inst-hint">Split evenly, a month apart from the start. Change any amount or date. The first can be paid now.</p>
+        <div id="a-rows"></div>
+        <div class="inst-sum" id="a-sum" aria-live="polite"></div>
+      </div>
 
       <details class="more"><summary>More options <span class="muted small">(student ID and photo, class held on, study material, notes)</span></summary>
         <fieldset ${raw(renew ? 'class="hidden" disabled' : '')}><legend>Student identity</legend>
@@ -223,7 +234,6 @@ export async function openAdmission(s, after, { renew = null } = {}) {
         }
         return base;
       };
-      let advTouched = false;
       const drawFee = () => {
         const m = mode(); const n = Number($('#a-classes').value) || 0; const type = $('#a-ptype').value;
         $('#a-we-f').classList.toggle('hidden', m !== '1:1'); $('#a-out-f').classList.toggle('hidden', m !== '1:1' || $('#a-we').checked);
@@ -236,25 +246,60 @@ export async function openAdmission(s, after, { renew = null } = {}) {
         if (type !== 'special') $('#a-fee').value = fee();
         drawBal();
       };
-      // --- first payment and balance
+      // --- payment plan: one payment (5% off for full payment, staff's choice) or 2–4 instalments a month apart
+      const planN = () => Number(form.querySelector('[name=plan_n]:checked').value);
+      const discount = () => (planN() === 1 && $('#a-full').checked ? Math.round(fee() * 5 / 100) : 0);
+      const owed = () => fee() - discount();
       const paid = () => form.querySelector('[name=Advance_status]:checked').value === 'Paid';
+      const monthOn = (d, m) => { const [y, mo, da] = d.split('-').map(Number); const x = new Date(Date.UTC(y, mo - 1 + m, 1)); const last = new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + 1, 0)).getUTCDate(); return `${x.getUTCFullYear()}-${String(x.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(da, last)).padStart(2, '0')}`; };
+      let rowsTouched = false;
+      const instRows = () => [...form.querySelectorAll('#a-rows .inst')];
+      const drawRows = () => {
+        const n = planN(); if (n === 1) return;
+        const total = owed(); const each = Math.floor(total / n); const start = $('#a-start').value || t;
+        const prev = instRows().map(r => ({ amt: r.querySelector('.i-amt').value, date: r.querySelector('.i-date').value, paid: r.querySelector('.i-paid')?.checked, method: r.querySelector('.i-method')?.value, ref: r.querySelector('.i-ref')?.value }));
+        const keep = rowsTouched && prev.length === n;
+        $('#a-rows').innerHTML = Array.from({ length: n }, (_, k) => {
+          const amt = keep ? prev[k].amt : each + (k === 0 ? total - each * n : 0);
+          const date = keep && prev[k].date ? prev[k].date : k === 0 ? (renew ? start : t) : monthOn(start, k);
+          const isPaid = k === 0 && (prev[0] ? prev[0].paid : !renew);
+          return `<div class="inst" data-k="${k}"><div class="i-n">${k + 1} of ${n}${k === 0 ? `<label class="check small"><input type="checkbox" class="i-paid" ${isPaid ? 'checked' : ''}> Paid now</label>` : '<span class="small muted">Due</span>'}</div>
+            <div class="field"><label class="sr-only" for="i-amt-${k}">Instalment ${k + 1} amount</label><div class="money"><span aria-hidden="true">₹</span><input id="i-amt-${k}" class="i-amt" type="number" min="1" step="1" inputmode="numeric" value="${esc(String(amt))}"></div></div>
+            <div class="field"><label class="sr-only" for="i-date-${k}">Instalment ${k + 1} ${isPaid ? 'received on' : 'due on'}</label><input id="i-date-${k}" class="i-date" type="date" value="${esc(date)}"></div>
+            <div class="i-x">${k === 0 ? `<div class="i-paid-only ${isPaid ? '' : 'hidden'}"><select class="i-method" aria-label="How it was paid">${options(METHODS.map(m => [m, METHOD_LABEL[m] || m]), (prev[0] && prev[0].method) || 'UPI')}</select><input class="i-ref" maxlength="100" placeholder="Reference" aria-label="Reference" value="${esc((prev[0] && prev[0].ref) || '')}"></div><span class="small muted i-due-note ${isPaid ? 'hidden' : ''}">${remindNote}</span>` : `<span class="small muted">${remindNote}</span>`}</div></div>`;
+        }).join('');
+        drawSum();
+      };
+      const remindNote = 'Reminder before the due date, payment link ready';
+      const drawSum = () => {
+        const n = planN(); if (n === 1) return;
+        const amts = instRows().map(r => Number(r.querySelector('.i-amt').value) || 0); const sum = amts.reduce((x, y) => x + y, 0); const total = owed();
+        $('#a-sum').className = 'inst-sum ' + (sum === total ? 'ok' : 'bad');
+        $('#a-sum').innerHTML = `${sum === total ? '✓ ' : ''}${amts.map(x => esc(inr(x))).join(' + ')} = <b>${esc(inr(sum))}</b>${sum === total ? ', the course fee.' : `, ${esc(inr(Math.abs(total - sum)))} ${sum < total ? 'less' : 'more'} than the course fee of ${esc(inr(total))}.`} <span class="muted">(No 5% discount with instalments.)</span>`;
+      };
       const drawBal = () => {
-        const f = fee();
-        if (!advTouched) $('#Advance-amt').value = renew ? f : Math.round(f / 2);
-        const bal = f - Number($('#Advance-amt').value || 0);
-        $('#a-bal-t').innerHTML = bal > 0 ? `Balance <b>${esc(inr(bal))}</b>` : bal === 0 ? '<span class="ok-line">✓ Paid in full</span>' : `<span class="bad-line">${esc(inr(-bal))} more than the fee</span>`;
-        $('#a-bal').classList.toggle('none', bal <= 0);
-        $('#Final-date').disabled = bal <= 0;
+        const n = planN(); const f = fee();
+        $('#a-one').classList.toggle('hidden', n !== 1); $('#a-inst').classList.toggle('hidden', n === 1); $('#a-full-f').classList.toggle('hidden', n !== 1);
+        $('#a-full-t').innerHTML = `<b>Full payment discount 5%</b> · ${esc(inr(f))} − ${esc(inr(Math.round(f * 5 / 100)))} = <b>${esc(inr(f - Math.round(f * 5 / 100)))}</b> <span class="muted small">(only with one payment)</span>`;
+        $('#Advance-amt').value = owed();
+        drawRows();
       };
       const syncPaid = () => {
         const p = paid();
-        form.querySelectorAll('.paid-only').forEach(el => { el.classList.toggle('hidden', !p); el.querySelectorAll('input, select').forEach(x => { x.disabled = !p; }); });
-        $('#a-adv-l').textContent = p ? 'Paid now (₹) *' : 'First payment (₹) *';
+        form.querySelectorAll('#a-one .paid-only').forEach(el => { el.classList.toggle('hidden', !p); el.querySelectorAll('input, select').forEach(x => { x.disabled = !p; }); });
         $('#a-adv-dl').textContent = p ? 'Received on *' : 'Due on *';
         if (p) $('#Advance-date').value = t;
       };
       form.querySelectorAll('[name=Advance_status]').forEach(r => r.addEventListener('change', syncPaid));
-      $('#Advance-amt').addEventListener('input', () => { advTouched = true; drawBal(); });
+      form.querySelectorAll('[name=plan_n]').forEach(r => r.addEventListener('change', () => { rowsTouched = false; drawBal(); }));
+      $('#a-full').addEventListener('change', drawBal);
+      $('#a-rows').addEventListener('input', ev => { if (ev.target.matches('.i-amt, .i-date')) { rowsTouched = true; drawSum(); } });
+      $('#a-rows').addEventListener('change', ev => {
+        if (!ev.target.matches('.i-paid')) return;
+        const row = ev.target.closest('.inst'); const on = ev.target.checked;
+        row.querySelector('.i-paid-only').classList.toggle('hidden', !on); row.querySelector('.i-due-note').classList.toggle('hidden', on);
+        if (on) row.querySelector('.i-date').value = t;
+      });
 
       // --- suggested teachers for the chosen days, time, class type and course
       let sugTimer;
@@ -289,10 +334,12 @@ export async function openAdmission(s, after, { renew = null } = {}) {
       onSubmit(form, async v => {
         const first = String(s.student_name || 'The student').split(' ')[0];
         const openMore = () => form.querySelectorAll('details.more').forEach(x => { if (!x.id) x.open = true; });
-        const missing = [['course', 'Course'], ['teacher_id', 'Teacher'], ['slot_time', 'Time (IST)'], ['start_date', 'Start'], ['total_classes', 'Classes'], ['Advance_amount', paid() ? 'Paid now' : 'First payment'], ['Advance_date', 'Date']]
+        const n = planN();
+        const missing = [['course', 'Course'], ['teacher_id', 'Teacher'], ['slot_time', 'Time (IST)'], ['start_date', 'Start'], ['total_classes', 'Classes']]
           .filter(([k]) => v[k] === '' || v[k] === undefined).map(([, l]) => l);
+        if (n === 1 && !v.Advance_date) missing.push('Date');
         if (!slotDays().length) missing.push('Days');
-        if (paid() && !v.Advance_method) missing.push('How it was paid');
+        if (n === 1 && paid() && !v.Advance_method) missing.push('How it was paid');
         if (v.price_type !== 'standard' && !v.price_reason) { missing.push('Reason for the price'); $('#a-price').open = true; }
         if (v.price_type === 'discount' && !v.discount_value) missing.push('Discount');
         if (v.price_type === 'special' && !v.total_fee) missing.push('Special total');
@@ -300,19 +347,29 @@ export async function openAdmission(s, after, { renew = null } = {}) {
         if (v.platform === 'Other' && !v.platform_other) { missing.push('App name'); openMore(); }
         if (v.send_material && !String(v.material_address || '').trim()) { missing.push('Postal address'); openMore(); }
         if (missing.length) throw new Error('Please fill in: ' + missing.join(', '));
-        const total = fee(); const adv = Number(v.Advance_amount); const bal = total - adv;
+        const total = fee();
         if (!(total > 0)) throw new Error('The course fee is ₹0. Check the classes and the price.');
-        if (bal < 0) throw new Error(`${inr(adv)} is more than the course fee of ${inr(total)}.`);
-        if (paid() && !(adv > 0)) throw new Error('Enter the amount paid now, or choose Not paid yet.');
-        if (bal > 0 && !v.Final_date) throw new Error('Choose when the balance is due.');
+        let feePlan;
+        if (n === 1) {
+          feePlan = [{ amount: owed(), status: paid() ? 'Paid' : 'Pending', date: v.Advance_date, method: paid() ? v.Advance_method : null, reference: paid() ? v.Advance_reference : '' }];
+        } else {
+          feePlan = instRows().map((r, k) => {
+            const pd = k === 0 && r.querySelector('.i-paid').checked;
+            return { amount: Number(r.querySelector('.i-amt').value) || 0, status: pd ? 'Paid' : 'Pending', date: r.querySelector('.i-date').value,
+              method: pd ? r.querySelector('.i-method').value : null, reference: pd ? r.querySelector('.i-ref').value : '' };
+          });
+          const gap = feePlan.findIndex(x => !x.date); if (gap >= 0) throw new Error(`Choose a date for instalment ${gap + 1}.`);
+          const sum = feePlan.reduce((x, y) => x + y.amount, 0);
+          if (sum !== total) throw new Error(`The instalments add up to ${inr(sum)}, which is ${inr(Math.abs(total - sum))} ${sum < total ? 'less' : 'more'} than the course fee of ${inr(total)}.`);
+        }
+        const paidNow = feePlan[0].status === 'Paid' ? feePlan[0].amount : 0;
+        const nextDue = feePlan.find(x => x.status === 'Pending');
         const opts = { platform: v.platform, platform_other: v.platform_other, price_type: v.price_type, rate_card_fee: cardFee(),
-          discount_kind: v.discount_kind, discount_value: v.discount_value, price_reason: v.price_reason };
-        const advance = { amount: adv, status: paid() ? 'Paid' : 'Pending', date: v.Advance_date, method: paid() ? v.Advance_method : null, reference: paid() ? v.Advance_reference : '' };
-        const final = { amount: bal, status: 'Pending', date: bal > 0 ? v.Final_date : v.Advance_date, method: null, reference: '' };
+          discount_kind: v.discount_kind, discount_value: v.discount_value, price_reason: v.price_reason, full_payment: n === 1 && $('#a-full').checked };
         if (renew) {
           const next = await api('POST', `/api/enrollments/${renew.id}/renew`, {
             course: v.course, class_mode: mode(), teacher_id: v.teacher_id, start_date: v.start_date, slot_days: slotDays(), slot_time: v.slot_time,
-            total_classes: v.total_classes, total_fee: total, notes: v.notes, advance, final, idempotency_key: key, ...opts,
+            total_classes: v.total_classes, total_fee: total, notes: v.notes, plan: feePlan, idempotency_key: key, ...opts,
           });
           close(); toast(next.status === 'Active' ? 'Renewal saved: the next course has started' : 'Renewal saved: the next course is Upcoming');
           // The classes of the next course are booked straight away; the result shows what was booked and noted.
@@ -326,7 +383,7 @@ export async function openAdmission(s, after, { renew = null } = {}) {
           ...(s.student_id ? { student_id: s.student_id } : { candidate_id: s.candidate_id }), student_code: v.student_code,
           course: v.course, class_mode: mode(), teacher_id: v.teacher_id, start_date: v.start_date,
           slot_days: slotDays(), slot_time: v.slot_time, ...opts, send_material: Boolean(v.send_material), material_address: v.material_address,
-          total_classes: v.total_classes, total_fee: total, notes: v.notes, advance, final, idempotency_key: key,
+          total_classes: v.total_classes, total_fee: total, notes: v.notes, plan: feePlan, idempotency_key: key,
         });
         // Photos after the admission is saved; a failed photo does not undo the admission.
         for (const [kind, p] of Object.entries(files)) {
@@ -335,7 +392,7 @@ export async function openAdmission(s, after, { renew = null } = {}) {
           catch (e) { toast(`${kind === 'id_proof' ? 'ID proof' : 'Photo'} not uploaded: ${e.message}. Add it from the student profile.`, 'error'); }
         }
         close();
-        toast(`${first} admitted${saved.meet_link ? ' · Google Meet class link made' : ''}${paid() && adv ? ` · ${inr(adv)} received` : ''}${bal > 0 ? ` · ${inr(bal)} due ${fmtDate(final.date)}` : ''}`);
+        toast(`${first} admitted${saved.meet_link ? ' · Google Meet class link made' : ''}${paidNow ? ` · ${inr(paidNow)} received` : ''}${nextDue ? ` · ${inr(nextDue.amount)} due ${fmtDate(nextDue.date)}` : ''}`);
         if (saved.meet_error && saved.platform === 'Google Meet') toast(`No class link yet: ${saved.meet_error}`, 'error');
         const plan = { days: slotDays(), time: v.slot_time, count: direct ? 1 : Number(v.total_classes) };
         if (v.auto_schedule) toast(`Booking ${plan.count === 1 ? 'the first class' : `${plan.count} classes`}…`);
@@ -366,7 +423,7 @@ export async function renderPayments(page, { query }) {
     <form class="filters" id="pf" role="search" aria-label="Filter payments">
       <div class="field grow"><label for="p-q">Search</label><input id="p-q" name="q" type="search" value="${f.q}" placeholder="Student, Lead ID, reference"></div>
       <div class="field"><label for="p-st">Status</label><select id="p-st" name="status">${raw(options([['Paid', 'Paid'], ['Pending', 'Pending'], ['Overdue', 'Overdue'], ['Waived', 'Waived'], ['chase', 'To chase (overdue + due in 7 days)']], f.status, 'All'))}</select></div>
-      <div class="field"><label for="p-stage">Stage</label><select id="p-stage" name="stage">${raw(options([['Advance', 'Advance'], ['Final', 'Final'], ['Extra', 'Extra classes']], f.stage, 'All'))}</select></div>
+      <div class="field"><label for="p-stage">Stage</label><select id="p-stage" name="stage">${raw(options([['fee', 'Course fee'], ['Extra', 'Extra classes']], f.stage, 'All'))}</select></div>
       <div class="field"><label for="p-from">Date from</label><input id="p-from" name="date_from" type="date" value="${f.date_from}"></div>
       <div class="field"><label for="p-to">Date to</label><input id="p-to" name="date_to" type="date" value="${f.date_to}"></div>
       ${raw(linked.hidden)}
@@ -409,7 +466,7 @@ export async function renderPayments(page, { query }) {
       page.querySelector('#p-tot').textContent = `${r.totals.count} payment${r.totals.count === 1 ? '' : 's'} · Paid ${inr(r.totals.paid)} · Pending ${inr(r.totals.pending)} · Overdue ${inr(r.totals.overdue)}`;
       list.innerHTML = table([
         { label: 'Student', cell: x => `<a href="#/student/${x.student_id}">${esc(x.student_name)}</a><span class="sub">${esc(x.lead_id)} · ${esc(x.course)}</span>` },
-        { label: 'Stage', cell: x => esc(x.stage) },
+        { label: 'For', cell: x => esc(feeLabel(x)) },
         { label: 'Amount', cls: 'num', cell: x => esc(inr(x.amount)) },
         { label: 'Status', cell: x => dueBadge(x, r.today) },
         { label: 'Date', cell: x => `${esc(fmtDate(x.date))}<span class="sub">${x.status === 'Paid' ? 'received' : 'due'}</span>` },
@@ -446,7 +503,7 @@ export async function renderPayments(page, { query }) {
     box.innerHTML = `<div class="row"><h2>Reminders due today (${left})</h2><span class="spacer"></span><a class="small" href="#/settings?tab=payments">Schedule</a></div>
       <div class="table-wrap"><table class="responsive"><thead><tr><th>Student</th><th>Fee</th><th>Why today</th><th></th></tr></thead><tbody>
       ${rows2.map(x => `<tr><td data-label="Student"><a href="#/student/${x.student_id}">${esc(x.student_name)}</a>${x.email ? '<span class="sub">has email</span>' : ''}</td>
-        <td data-label="Fee">${esc(x.stage)} ${esc(inr(x.amount))}<span class="sub">due ${esc(fmtDate(x.date))}</span></td>
+        <td data-label="Fee">${esc(feeLabel(x))} ${esc(inr(x.amount))}<span class="sub">due ${esc(fmtDate(x.date))}</span></td>
         <td data-label="Why today">${esc(x.why)}${x.over_limit ? `<span class="sub">${x.reminders} reminders already: call the family</span>` : ''}</td>
         <td class="cell-actions">${x.done ? `<span class="pill green">Sent${x.sent_today && x.sent_today.includes('email') ? ' (email)' : ''}</span>` : x.over_limit ? '' : `<button class="btn small primary" type="button" data-remind-live="${x.id}" data-rule="${x.rule}">Send on WhatsApp</button>`}</td></tr>`).join('')}
       </tbody></table></div>`;
@@ -493,7 +550,7 @@ export function paymentLinkForm(x, after) {
   drawer({
     title: `Payment link · ${x.student_name}`,
     body: html`<form id="pl-form" novalidate>
-      <p class="muted">${x.stage} fee ${inr(x.amount)} · due ${fmtDate(x.date)}</p>
+      <p class="muted">${esc(feeLabel(x))} ${inr(x.amount)} · due ${fmtDate(x.date)}</p>
       <div class="grid2">
         <div class="field"><label for="pl-amt">Amount (₹)</label><input id="pl-amt" name="amount" type="number" min="1" step="1" placeholder="Fee (+ GST)"><div class="hint">Leave empty for the fee (plus GST if it is added on top).</div></div>
         <div class="field"><label for="pl-until">Link valid until</label><input id="pl-until" name="expires_on" type="date" min="${todayLocal()}" value="${addDays(todayLocal(), 7)}"></div>
@@ -520,7 +577,6 @@ export function paymentLinkForm(x, after) {
 }
 
 // ---------- Fee follow-up ----------
-const STAGE_WORD = { Advance: 'advance', Final: 'final', Extra: 'extra-class' };
 function dueBadge(x, today) {
   if (x.status === 'Paid') return pill('Paid').__raw;
   const days = Math.round((Date.parse(x.date) - Date.parse(today)) / 864e5);
@@ -541,7 +597,7 @@ export { waNumber };
 export function reminderText(x, s, today) {
   const tpl = (s && s.template) || '';
   const fill = {
-    parent: x.parent_name || 'there', student: (x.student_name || '').split(' ')[0], course: x.course || '', stage: STAGE_WORD[x.stage] || x.stage,
+    parent: x.parent_name || 'there', student: (x.student_name || '').split(' ')[0], course: x.course || '', stage: feeWord(x),
     amount: inr(x.amount), due: x.date < today ? `was due on ${fmtDate(x.date)}` : `is due on ${fmtDate(x.date)}`,
     payment_details: (s && s.payment_details) || '',
   };
@@ -553,7 +609,7 @@ function followUpForm(x, after) {
   drawer({
     title: `Follow-up: ${x.student_name}`,
     body: html`<form id="fu-form" novalidate>
-      <p class="muted">${x.stage} fee ${inr(x.amount)} · due ${fmtDate(x.date)}${raw(x.reminders ? ` · reminded ${x.reminders}×` : '')}</p>
+      <p class="muted">${esc(feeLabel(x))} ${inr(x.amount)} · due ${fmtDate(x.date)}${raw(x.reminders ? ` · reminded ${x.reminders}×` : '')}</p>
       <div class="field"><label for="fu-note">Note</label><textarea id="fu-note" name="note" rows="3" maxlength="1000" placeholder="e.g. Father said he will pay after salary"></textarea></div>
       <div class="field"><label for="fu-next">Promised / next follow-up date</label><input id="fu-next" name="next_date" type="date" value="${x.next_date || ''}"></div>
       <p class="small muted">Notes and reminders are kept in the payment's History.</p>
@@ -568,7 +624,7 @@ function followUpForm(x, after) {
 
 export function paymentForm(p, after) {
   drawer({
-    title: `${p.stage} payment${p.student_name ? ': ' + p.student_name : ''}`,
+    title: `${feeLabel(p)}${p.student_name ? ': ' + p.student_name : ''}`,
     body: html`<form id="pay-form" novalidate>
       ${raw(p.stage === 'Extra'
         ? `<div class="field"><label for="pf-amt">Amount (₹)</label><input id="pf-amt" name="amount" type="number" min="1" value="${p.amount}" ${p.status === 'Paid' ? 'readonly' : ''}><div class="hint">Charge for a missed class without notice.</div></div>`
@@ -604,26 +660,62 @@ export function paymentForm(p, after) {
 }
 
 export function feePlanForm(e, after) {
-  const adv = e.payments.find(p => p.stage === 'Advance'); const fin = e.payments.find(p => p.stage === 'Final');
+  const cur = e.payments.filter(p => p.stage !== 'Extra');
+  const n0 = Math.max(1, cur.length);
+  const locked = cur.filter(p => p.status !== 'Pending').length; // paid (or waived) rows can't go
+  const monthOn = (d, m) => { const [y, mo, da] = d.split('-').map(Number); const x = new Date(Date.UTC(y, mo - 1 + m, 1)); const last = new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + 1, 0)).getUTCDate(); return `${x.getUTCFullYear()}-${String(x.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(da, last)).padStart(2, '0')}`; };
   drawer({
     title: 'Edit fee plan',
     body: html`<form id="fee-form" novalidate>
-      <p class="muted">Advance + Final must equal the total fee. A payment already marked Paid keeps its amount.</p>
-      <div class="grid3">
-        <div class="field"><label for="fp-t">Total course fee (₹)</label><input id="fp-t" name="total_fee" type="number" min="0" value="${e.total_fee}"></div>
-        <div class="field"><label for="fp-a">Advance (₹)</label><input id="fp-a" name="advance_amount" type="number" min="0" value="${adv.amount}" ${adv.status === 'Paid' ? 'readonly' : ''}></div>
-        <div class="field"><label for="fp-f">Final (₹)</label><input id="fp-f" name="final_amount" type="number" min="0" value="${fin.amount}" ${fin.status === 'Paid' ? 'readonly' : ''}></div>
+      <p class="muted">One payment or 2–4 instalments that add up to the course fee. Paid instalments keep their amounts.</p>
+      <div class="field"><label for="fp-t">Total course fee (₹)</label><div class="money"><span aria-hidden="true">₹</span><input id="fp-t" name="total_fee" type="number" min="0" value="${e.total_fee}"></div>
+        ${raw(e.full_pay_discount ? `<div class="hint">Includes the 5% full payment discount of ${esc(inr(e.full_pay_discount))}; it goes if you split the fee into instalments.</div>` : '')}</div>
+      <div class="seg seg4" role="radiogroup" aria-label="Payment plan">
+        ${raw([1, 2, 3, 4].map(n => `<label><input type="radio" name="plan_n" value="${n}" ${n === n0 ? 'checked' : ''} ${n < Math.max(1, locked) ? 'disabled' : ''}><span>${n === 1 ? 'One payment' : `${n} instalments`}</span></label>`).join(''))}
       </div>
+      <div id="fp-rows"></div>
+      <div class="inst-sum" id="fp-sum" aria-live="polite"></div>
       <div class="field"><label for="fp-r">Reason for change *</label><input id="fp-r" name="reason" maxlength="500" required></div>
     </form>`,
     foot: '<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="fee-form">Save fee plan</button>',
-    onMount: (d, close) => onSubmit(d.querySelector('#fee-form'), async v => {
-      if (!v.reason.trim()) throw new Error('Give a reason for the change');
-      const t = Number(v.total_fee), a = Number(v.advance_amount), f = Number(v.final_amount);
-      if (a + f !== t) throw new Error(`Advance ${inr(a)} + Final ${inr(f)} = ${inr(a + f)}, which is ${inr(Math.abs(t - a - f))} ${a + f < t ? 'less' : 'more'} than the Total Course Fee of ${inr(t)}.`);
-      await api('PUT', `/api/enrollments/${e.id}/fee-plan`, v);
-      close(); toast('Fee plan saved'); after && after();
-    }),
+    onMount: (d, close) => {
+      const form = d.querySelector('#fee-form');
+      const n = () => Number(form.querySelector('[name=plan_n]:checked').value);
+      const draw = () => {
+        const k = n(); const total = Number(form.total_fee.value) || 0;
+        const fixed = cur.slice(0, k).filter(p => p.status !== 'Pending').reduce((x, p) => x + p.amount, 0);
+        const open = Array.from({ length: k }, (_, i) => i).filter(i => !cur[i] || cur[i].status === 'Pending');
+        const each = open.length ? Math.floor((total - fixed) / open.length) : 0; const rest = open.length ? total - fixed - each * open.length : 0;
+        const same = k === n0; let last = null;
+        form.querySelector('#fp-rows').innerHTML = Array.from({ length: k }, (_, i) => {
+          const p = cur[i]; const done = p && p.status !== 'Pending';
+          const amt = done ? p.amount : same && p ? p.amount : each + (i === open[0] ? rest : 0);
+          const date = p ? p.date : (last = monthOn(last || todayLocal(), 1)); if (p) last = p.date;
+          return `<div class="inst"><div class="i-n">${k === 1 ? 'Payment' : `${i + 1} of ${k}`}<span class="small muted">${done ? esc(p.status) : p ? 'Due' : 'New'}</span></div>
+            <div class="field"><label class="sr-only" for="fp-a${i}">Amount</label><div class="money"><span aria-hidden="true">₹</span><input id="fp-a${i}" class="i-amt" type="number" min="0" value="${amt}" ${done ? 'readonly' : ''}></div></div>
+            <div class="field"><label class="sr-only" for="fp-d${i}">Date</label><input id="fp-d${i}" class="i-date" type="date" value="${esc(date)}" ${done ? 'readonly' : ''}></div>
+            <div class="i-x small muted">${done ? (p.status === 'Paid' ? 'received' : 'waived') : 'due'}</div></div>`;
+        }).join('');
+        sum();
+      };
+      const sum = () => {
+        const total = Number(form.total_fee.value) || 0; const amts = [...form.querySelectorAll('.i-amt')].map(x => Number(x.value) || 0); const s2 = amts.reduce((x, y) => x + y, 0);
+        const el = form.querySelector('#fp-sum'); el.className = 'inst-sum ' + (s2 === total ? 'ok' : 'bad');
+        el.innerHTML = `${s2 === total ? '✓ ' : ''}${amts.map(x => esc(inr(x))).join(' + ')} = <b>${esc(inr(s2))}</b>${s2 === total ? ', the course fee.' : `, ${esc(inr(Math.abs(total - s2)))} ${s2 < total ? 'less' : 'more'} than ${esc(inr(total))}.`}`;
+      };
+      form.querySelectorAll('[name=plan_n]').forEach(r => r.addEventListener('change', draw));
+      form.total_fee.addEventListener('input', draw);
+      form.addEventListener('input', ev => { if (ev.target.matches('.i-amt')) sum(); });
+      draw();
+      onSubmit(form, async v => {
+        if (!v.reason.trim()) throw new Error('Give a reason for the change');
+        const plan = [...form.querySelectorAll('.inst')].map(r => ({ amount: Number(r.querySelector('.i-amt').value) || 0, date: r.querySelector('.i-date').value }));
+        const total = Number(v.total_fee); const s2 = plan.reduce((x, y) => x + y.amount, 0);
+        if (s2 !== total) throw new Error(`The instalments add up to ${inr(s2)}, which is ${inr(Math.abs(total - s2))} ${s2 < total ? 'less' : 'more'} than the course fee of ${inr(total)}.`);
+        await api('PUT', `/api/enrollments/${e.id}/fee-plan`, { total_fee: total, plan, reason: v.reason });
+        close(); toast('Fee plan saved'); after && after();
+      });
+    },
   });
 }
 
