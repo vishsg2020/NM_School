@@ -146,7 +146,7 @@ async function renderRoyalty(box) {
   const statusPill = x => x.status === 'approved' ? pill(`Approved ${fmtDate(String(x.approved_at || '').slice(0, 10))}`, 'green').__raw
     : x.status === 'queried' ? `${pill('Queried', 'amber').__raw}<span class="sub">“${esc(x.query_note || '')}”</span>`
     : `${pill(x.link_expired ? 'Link expired' : `Waiting for ${who}`, x.link_expired ? 'red' : 'amber').__raw}`;
-  box.innerHTML = html`<div class="row"><h2 style="margin:0">Royalty</h2><span class="muted">${r.rate !== null ? ` · ${r.rate}% of fees received` : ''}${r.payee ? ` · paid to ${r.payee}` : ''}</span><span class="spacer"></span>
+  box.innerHTML = html`<div class="row roy-head"><h2>Royalty</h2><span class="muted">${r.rate !== null ? ` · ${r.rate}% of fees received` : ''}${r.payee ? ` · paid to ${r.payee}` : ''}</span><span class="spacer"></span>
       ${raw(edit && r.next_from ? '<button class="btn" type="button" id="roy-rec">Record a payment</button><button class="btn primary" type="button" id="roy-today">Mark paid till today</button>' : '')}</div>
     <div class="roy-tiles">
       ${raw(tile('Paid till', r.paid_till ? fmtDate(r.paid_till) : 'Nothing approved yet', r.paid_till ? `approved by ${who} ✓` : 'once a payment is approved'))}

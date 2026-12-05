@@ -20,6 +20,7 @@ const inr = n => '₹' + Number(n || 0).toLocaleString('en-IN');
 /** When, on the card's top right: a time for the chosen day, otherwise the date. */
 function whenText(x, day) {
   if (x.late) return `<span class="late">${esc(x.late)}</span>`;
+  if (x.oldest && x.at) return `<span class="small muted">oldest ${esc(SHORT(x.at.slice(0, 10)))}</span>`;
   if (!x.at) return '';
   const d = x.at.slice(0, 10);
   const tm = x.at.length > 10 ? fmtTime(x.at.slice(11, 16)) : '';
@@ -30,7 +31,7 @@ function button(x) {
   if (a.type === 'class') return `<button class="btn small primary" type="button" data-class="${a.id}">${esc(a.label || 'Update class')}</button>`;
   if (a.type === 'risk') return `<div class="row tc-btns"><a class="btn small" href="#/student/${a.id}">Open</a><button class="btn small primary" type="button" data-called="${a.id}">Called the family</button></div>`;
   if (a.type === 'fee') return `<div class="row tc-btns"><button class="btn small" type="button" data-remind="${a.id}">Remind</button><button class="btn small primary" type="button" data-paid="${a.id}">Mark paid</button></div>`;
-  const href = { candidate: `#/candidate/${a.id}`, lead: `#/lead/${a.id}`, student: `#/student/${a.id}`, leave: `#/leave?case=${a.id}`, teachers: '#/teachers' }[a.type];
+  const href = { candidate: `#/candidate/${a.id}`, lead: `#/lead/${a.id}`, student: `#/student/${a.id}`, leave: `#/leave?case=${a.id}`, teachers: '#/teachers', past: `#/past-classes?teacher=${a.id}` }[a.type];
   const label = a.label || (a.type === 'lead' ? 'Log call' : 'Open');
   const primary = a.primary || a.type === 'lead';
   return `<a class="btn small ${primary ? 'primary' : ''}" href="${href}">${esc(label)}</a>`;
@@ -77,8 +78,10 @@ export async function render(page, { query }) {
     <div class="tboard" data-tab="${tab}">${raw(COLS.map(([k, l]) => {
       const list = shown.filter(i => i.bucket === k);
       const none = fLabel ? `Nothing for ${esc(fLabel)}` : k === 'overdue' ? 'Nothing overdue ✓' : 'All done ✓';
+      const also = k === 'today' && (!f || f === 'all' || f === 'setup') && d.also && (d.also.unregistered || d.also.material)
+        ? `<p class="tc-also">Not on Today: ${[d.also.unregistered ? `<a href="#/students?status=unregistered">${d.also.unregistered} famil${d.also.unregistered === 1 ? 'y' : 'ies'} not registered</a>` : '', d.also.material ? `<a href="#/students?material=Pending">${d.also.material} study material to send</a>` : ''].filter(Boolean).join(' · ')}.</p>` : '';
       return `<section class="tcol c-${k}${tab === k ? ' on' : ''}" aria-label="${esc(l)}"><h2>${esc(l)} <span>${list.length}</span></h2>
-        ${list.length ? list.map(x => card(x, day)).join('') : `<p class="tc-empty">${none}</p>`}</section>`;
+        ${list.length ? list.map(x => card(x, day)).join('') : `<p class="tc-empty">${none}</p>`}${also}</section>`;
     }).join(''))}</div>`;
   const reload = () => { render(page, { query }); window.dispatchEvent(new Event('nm:changed')); };
   mountMyAwards(page.querySelector('#my-awards'));

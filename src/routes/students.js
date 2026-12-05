@@ -25,6 +25,7 @@ module.exports = (app, { db, access }) => {
     }
     if (q.q) { where.push('(c.student_name ILIKE @q OR c.parent_name ILIKE @q OR c.lead_id ILIKE @q OR s.student_code ILIKE @q)'); p.q = `%${q.q}%`; }
     if (q.status === 'awaiting') where.push('NOT EXISTS (SELECT 1 FROM enrollments x WHERE x.student_id = s.id)');
+    if (q.status === 'unregistered') where.push(`s.registered_at IS NULL AND EXISTS (SELECT 1 FROM enrollments x WHERE x.student_id = s.id AND x.status IN ('Active','Upcoming','Paused'))`); // family hasn't registered yet
     if (q.status === 'enrolled') where.push('EXISTS (SELECT 1 FROM enrollments x WHERE x.student_id = s.id)');
     if (q.admitted && /^\d{4}-\d{2}$/.test(q.admitted)) { where.push('EXISTS (SELECT 1 FROM enrollments x WHERE x.student_id = s.id AND x.renewal_of IS NULL AND substr(x.admission_date,1,7) = @adm)'); p.adm = q.admitted; }
     // Finishing soon: an Active course with 3 or fewer classes left and no renewal saved yet.

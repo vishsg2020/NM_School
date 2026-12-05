@@ -11,7 +11,7 @@ const RISK = require('../at-risk');
 
 const PAUSED_DAYS = 7;
 /** Filter groups on the Today page, in the order the chips show. */
-const GROUPS = [['classes', 'Classes'], ['setup', 'Admissions & setup'], ['calls', 'Calls'], ['demos', 'Demos'], ['fees', 'Fees'], ['students', 'Students to check'], ['leave', 'Leave']];
+const GROUPS = [['classes', 'Classes'], ['setup', 'Admissions'], ['calls', 'Calls'], ['demos', 'Demos'], ['fees', 'Fees'], ['students', 'Students to check'], ['leave', 'Leave']];
 const GROUP_OF = { class: 'classes', live: 'classes', call: 'calls', demo: 'demos', fee: 'fees', course: 'students', paused: 'students', risk: 'students' };
 const groupOf = i => GROUP_OF[i.kind] || (i.action && i.action.type === 'leave' ? 'leave' : 'setup');
 /** Now in IST 'YYYY-MM-DDTHH:MM' (tests pin it with NOW_OVERRIDE, or the day with TODAY_OVERRIDE). */
@@ -32,6 +32,7 @@ module.exports = (app, { db, access }) => {
     const bucket = d => (d < day ? 'overdue' : d === day ? 'today' : 'upcoming');
     const items = [];
     const add = (bkt, x) => { if (bkt) items.push({ bucket: bkt, ...x }); };
+    const also = {};
 
     // ---- Classes to update: the class time has passed and nobody has said what happened.
     if (can('classes') && (mgr || teacher)) {
@@ -47,13 +48,25 @@ module.exports = (app, { db, access }) => {
         if (!groups.has(key)) groups.set(key, { ...r, names: [] });
         groups.get(key).names.push(r.student_name);
       }
+      // Earlier days: one card per teacher ("Classes to update · 4", Update all → Past classes to update).
+      // The chosen day's classes keep a card each (just finished, usually updated in a moment).
+      const byTeacher = new Map();
       for (const g of groups.values()) {
         const group = g.format !== '1:1';
-        add(bucket(g.scheduled_at.slice(0, 10)), {
-          kind: 'class', label: 'Class to update', at: g.scheduled_at,
-          title: group ? `Batch of ${g.format === '3:1' ? 3 : 10} (${g.names.join(', ')})` : `${g.student_name} · ${g.course} ${g.format}`,
-          sub: g.teacher_name, action: { type: 'class', id: g.id },
-        });
+        const name = group ? `Batch of ${g.format === '3:1' ? 3 : 10} (${g.names.join(', ')})` : `${g.student_name} · ${g.course} ${g.format}`;
+        if (g.scheduled_at.slice(0, 10) < day) {
+          if (!byTeacher.has(g.teacher_id)) byTeacher.set(g.teacher_id, { teacher: g.teacher_name, list: [] });
+          byTeacher.get(g.teacher_id).list.push({ at: g.scheduled_at, name: group ? `Batch of ${g.format === '3:1' ? 3 : 10}` : String(g.student_name).split(' ')[0], id: g.id });
+          continue;
+        }
+        add(bucket(g.scheduled_at.slice(0, 10)), { kind: 'class', label: 'Class to update', at: g.scheduled_at, title: name, sub: g.teacher_name, action: { type: 'class', id: g.id } });
+      }
+      for (const [tid, x] of byTeacher) {
+        if (x.list.length === 1) { const c = x.list[0]; add('overdue', { kind: 'class', label: 'Class to update', at: c.at, title: c.name, sub: x.teacher, action: { type: 'class', id: c.id } }); continue; }
+        const names = [...new Set(x.list.map(c => c.name))];
+        add('overdue', { kind: 'class', label: `Classes to update · ${x.list.length}`, at: x.list[0].at, oldest: true,
+          title: teacher ? 'Your earlier classes' : x.teacher, sub: names.slice(0, 4).join(', ') + (names.length > 4 ? ` +${names.length - 4} more` : ''),
+          count: x.list.length, action: { type: 'past', id: tid, label: `Update all ${x.list.length}`, primary: true } });
       }
     }
 
@@ -194,20 +207,11 @@ module.exports = (app, { db, access }) => {
           AND ((pr.admission_status = 'Confirmed' AND s.id IS NOT NULL) OR (c.onboarding = 'direct' AND c.status = 'Direct Admission'))`);
       for (const r of rows) add('today', { kind: 'other', label: 'Admission to set up', title: r.student_name,
         sub: r.onboarding === 'direct' ? 'Direct admission' : `Demo confirmed ${dd(String(r.submitted_at || '').slice(0, 10))}`, action: { type: 'candidate', id: r.id, label: 'Set up', primary: true } });
-      const mat = await db.all(`SELECT s.id AS student_id, c.student_name FROM enrollments e JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id
-        WHERE e.material_status = 'Pending'`);
-      for (const r of mat) add('today', { kind: 'other', label: 'Study material to send', title: r.student_name, sub: '', action: { type: 'student', id: r.student_id, label: 'Open' } });
-      // Family registration: admitted in the last 30 days, not registered; link never sent, or sent 3+ days ago and not used.
-      const reg = await db.all(`SELECT s.id, c.student_name, MIN(e.created_at) AS admitted,
-          (SELECT MAX(fc.created_at) FROM families f JOIN family_codes fc ON fc.family_id = f.id WHERE right(f.phone_norm, 9) = right(c.phone_norm, 9)) AS sent
-        FROM students s JOIN candidates c ON c.id = s.candidate_id JOIN enrollments e ON e.student_id = s.id
-        WHERE s.archived_at IS NULL AND s.registered_at IS NULL AND e.status IN ('Active','Upcoming','Paused')
-        GROUP BY s.id, c.student_name, c.phone_norm HAVING MIN(e.created_at) >= @since`, { since: new Date(Date.parse(t + 'T00:00:00Z') - 30 * 864e5).toISOString() });
-      for (const r of reg) {
-        if (r.sent && r.sent > new Date(Date.parse(t + 'T00:00:00Z') - 3 * 864e5).toISOString()) continue;
-        add('today', { kind: 'other', label: r.sent ? 'Registration not done' : 'Registration link not sent', title: r.student_name,
-          sub: r.sent ? `Link sent ${dd(r.sent.slice(0, 10))}` : `Admitted ${dd(r.admitted.slice(0, 10))}`, action: { type: 'student', id: r.id, label: 'Open' } });
-      }
+      // Not on Today (only important items): study material to send and families not yet registered are counted
+      // for a line under the board; they stay on the student pages and in Students → Family not registered.
+      also.material = (await db.get(`SELECT COUNT(*)::int AS n FROM enrollments e JOIN students s ON s.id = e.student_id WHERE e.material_status = 'Pending' AND s.archived_at IS NULL`)).n;
+      also.unregistered = (await db.get(`SELECT COUNT(DISTINCT s.id)::int AS n FROM students s JOIN enrollments e ON e.student_id = s.id
+        WHERE s.archived_at IS NULL AND s.registered_at IS NULL AND e.status IN ('Active','Upcoming','Paused')`)).n;
     }
     if (can('leave') && mgr) {
       const rows = await db.all(`SELECT k.id, t.name AS teacher_name, k.date_from, k.date_to, MIN(ch.first_at) AS first_at, COUNT(*)::int AS n
@@ -254,7 +258,7 @@ module.exports = (app, { db, access }) => {
     items.sort((a, b) => order[a.bucket] - order[b.bucket] || String(a.at || '').localeCompare(String(b.at || '')));
     const counts = { overdue: 0, today: 0, upcoming: 0 }; const kinds = {};
     for (const i of items) { counts[i.bucket]++; kinds[i.kind] = (kinds[i.kind] || 0) + 1; }
-    return { day, today: t, next, now, counts, kinds, groups, items };
+    return { day, today: t, next, now, counts, kinds, groups, items, also };
   }
 
   app.get('/api/today', perm('dashboard'), async (req, res) => {

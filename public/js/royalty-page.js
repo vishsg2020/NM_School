@@ -40,7 +40,7 @@ function render(d, err = '') {
       <div id="ry-qbox" hidden><label for="ry-note" class="ry-l">What's not right?</label><textarea id="ry-note" rows="3" maxlength="1000" placeholder="e.g. I received ₹2,500, not ₹2,700"></textarea>
         <button class="btn tj-wide tj-gap" type="button" id="ry-send">Send to the academy</button></div>
     </form>
-    <p class="muted small" style="margin-top:12px">The link works once, for 14 days. Questions? WhatsApp <a href="https://wa.me/919645209001" target="_blank" rel="noopener">+91 96452 09001</a></p>`;
+    <p class="muted small ry-foot">The link works once, for 14 days. Questions? WhatsApp <a href="https://wa.me/919645209001" target="_blank" rel="noopener">+91 96452 09001</a></p>`;
   const f = box.querySelector('#ry'); const digits = [...f.querySelectorAll('.fam-d4 input')];
   digits.forEach((x, i) => {
     x.addEventListener('input', () => {
