@@ -220,7 +220,11 @@ function renderShell() {
   side.addEventListener('click', e => { if (e.target.closest('a')) { side.classList.remove('open'); mb.setAttribute('aria-expanded', 'false'); } });
 }
 
+let badgesAt = 0;
+/** Menu badges come from the counts on Today and the Dashboard: refreshed when something changes, and on moving
+ *  between pages at most once a minute (each refresh asks the server for the full counts). */
 export async function refreshBadges() {
+  badgesAt = Date.now();
   if (canView('dashboard')) {
     get('/api/today?count=1').then(r => document.querySelectorAll('[data-badge="today_total"]').forEach(b => {
       b.textContent = r.count; b.classList.toggle('hidden', !r.count); b.setAttribute('aria-label', `${r.count} things to do today`);
@@ -276,7 +280,8 @@ async function route() {
     page.replaceChildren(view);
     page.focus({ preventScroll: true });
     tracker.load(name, performance.now() - t0); tracker.seen(view);
-    refreshBadges(); refreshBell();
+    if (Date.now() - badgesAt > 60000) refreshBadges();
+    refreshBell();
   } catch (err) {
     if (seq !== renderSeq) return;
     if (err.status === 403) page.innerHTML = stateBox('error', 'You do not have access to this page', 'Ask the Admin if you need it (Settings → Roles & access).');

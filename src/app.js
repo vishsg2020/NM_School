@@ -134,6 +134,7 @@ function createApp(realDb) {
   require('./routes/usage')(app, ctx);
   require('./routes/class-live')(app, ctx);
   require('./routes/trends')(app, ctx);
+  require('./routes/insights')(app, ctx);
   require('./routes/followups')(app, ctx);
   require('./routes/pay')(app, ctx);
   require('./routes/leads')(app, ctx);

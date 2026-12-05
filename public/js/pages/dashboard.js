@@ -1,4 +1,4 @@
-import { get, api, esc, inr, fmtDT, fmtDate, fmtTime, fmtMonth, pill, state, table, html, raw, options, opt, teacherOptions, parseHash, setQuery, qs, addDays, stateBox, access, isAdmin, drawer, onSubmit, toast, todayLocal, copyText } from '../core.js';
+import { get, api, esc, inr, fmtDT, fmtDate, fmtTime, fmtMonth, pill, state, table, html, raw, options, opt, teacherOptions, parseHash, setQuery, qs, addDays, stateBox, access, isAdmin, drawer, onSubmit, toast, todayLocal, copyText, canView } from '../core.js';
 import { columnChart, barList } from '../charts.js';
 import { callForm } from './calls.js';
 import { MONTHS } from '../shared.js';
@@ -34,7 +34,19 @@ async function renderRole(page) {
   const head = (sub, withJourney = true) => `<div class="page-head"><div><h1>Good to see you, ${esc(state.me.name.split(' ')[0])}</h1><div class="sub">${esc(sub)}</div></div>${withJourney ? `<div class="actions">${JOURNEY}</div>` : ''}</div>`;
 
   if (d.role === 'manager') {
-    page.innerHTML = head(`${fmtDate(today)} · figures for ${fmtMonth(d.month)} where marked`) + `
+    // Needs action: only what is waiting, in one line.
+    const acts = [
+      ['results to review', m.unreviewed_results, '#/pretests?review=pending'], ['demos without a teacher', m.unassigned_pretests, '#/pretests?teacher=unassigned'],
+      ['demo times to confirm', m.time_required_pretests, '#/pretests?status=Time%20Required'], ['calls to make now', m.calls_due ?? 0, '#/calls?tab=later&due=1'],
+      ['follow-ups due', m.followups_due, '#/pretests?followup=due'], ['admissions to set up', m.awaiting_setup, '#/admissions'],
+      ['finishing, not renewed', m.finishing_soon, '#/students?status=finishing'], [`fees to chase`, m.fees_to_chase ? inr(m.fees_to_chase_amount) : 0, '#/payments?status=chase', true],
+      ['past classes to update', m.classes_needing_update, '#/classes?status=needs_update'],
+    ].filter(x => x[1]);
+    page.innerHTML = head(`${fmtDate(today)} · this month and the last 12 months`) + `
+      <div class="dash-act" aria-label="Needs action">${acts.length ? acts.map(([l, v, href, red]) => `<a class="act-chip${red ? ' red' : ''}" href="${href}"><b>${esc(String(v))}</b> ${esc(l)}</a>`).join('') : '<span class="muted">Nothing waiting ✓</span>'}</div>
+      <div id="insights"><p class="muted">Loading…</p></div>
+      <section class="panel royalty top-gap" id="royalty"></section>
+      <details class="fold top-gap" id="more-figs"><summary>All figures and charts with filters</summary>
       <div class="metric-groups">
         ${group('Pre-tests', [
           metric('Scheduled', m.scheduled_pretests, '#/pretests?status=Scheduled'),
@@ -64,10 +76,12 @@ async function renderRole(page) {
           metric('Past classes not yet updated', m.classes_needing_update, '#/classes?status=needs_update', m.classes_needing_update ? 'attention' : ''),
         ])}
       </div>
-      <section class="panel royalty top-gap" id="royalty"></section>
-      <div id="trends"></div>
+      <div id="trends"></div></details>
       <section class="panel top-gap"><h2>Upcoming pre-tests</h2>${pretestTable(d.upcoming_pretests)}</section>`;
-    await Promise.all([renderRoyalty(page.querySelector('#royalty')), renderTrends(page.querySelector('#trends'), today)]);
+    let trendsDone = false;
+    page.querySelector('#more-figs').addEventListener('toggle', ev => { if (ev.target.open && !trendsDone) { trendsDone = true; renderTrends(page.querySelector('#trends'), today).then(() => onlyAllowedLinks(page)); } });
+    await Promise.all([renderInsights(page.querySelector('#insights')), renderRoyalty(page.querySelector('#royalty'))]);
+    onlyAllowedLinks(page);
     return;
   }
 
@@ -127,6 +141,107 @@ async function renderRole(page) {
       </section>
       <section class="panel"><h2>My pre-tests</h2>${pretestTable(d.upcoming_pretests, false)}</section>
     </div>`;
+}
+
+// A Report Viewer (or anyone without a page) sees the figure, not a link to "You do not have access".
+const LINK_AREA = { pretests: 'pretests', candidate: 'pretests', calls: 'calls', admissions: 'admissions', students: 'students', student: 'students',
+  payments: 'payments', classes: 'classes', 'past-classes': 'classes', teachers: 'teachers', leave: 'leave', reports: 'reports' };
+function onlyAllowedLinks(root) {
+  root.querySelectorAll('a[href^="#/"]').forEach(a => {
+    const route = a.getAttribute('href').slice(2).split(/[?/]/)[0];
+    const ok = route === 'settings' ? isAdmin() : LINK_AREA[route] ? canView(LINK_AREA[route]) : true;
+    if (ok) return;
+    const span = document.createElement('span'); span.className = a.className + ' no-link'; span.innerHTML = a.innerHTML; a.replaceWith(span);
+  });
+}
+
+// ---------- Insights: headline figures with their trend, and the charts ----------
+const MON = k => MONTHS[Number(k.slice(5)) - 1];
+const kfmt = n => (n >= 100000 ? `₹${(n / 100000).toFixed(n >= 1000000 ? 0 : 1)}L` : n >= 1000 ? `₹${Math.round(n / 1000)}k` : `₹${n}`);
+function spark(vals, cls = '') {
+  const v = vals.map(x => (x == null ? null : Number(x))); const ok = v.filter(x => x != null);
+  if (ok.length < 2) return '';
+  const mx = Math.max(...ok), mn = Math.min(...ok); const pts = v.map((x, i) => (x == null ? null : `${((i / (v.length - 1)) * 100).toFixed(1)},${(28 - ((x - mn) / (mx - mn || 1)) * 24).toFixed(1)}`)).filter(Boolean).join(' ');
+  return `<svg class="spk ${cls}" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}"/></svg>`;
+}
+function kpiTile(label, value, delta, vals, href) {
+  const d = !delta ? '<span class="kd muted">&nbsp;</span>' : delta.neutral ? `<span class="kd muted">${esc(delta.text)}</span>` : `<span class="kd ${delta.up ? 'up' : 'dn'}">${delta.up ? '▲' : '▼'} ${esc(delta.text)}</span>`;
+  const inner = `<span class="kl">${esc(label)}</span><span class="kv">${esc(value)}</span>${d}${spark(vals, delta && !delta.up ? 'dn' : '')}`;
+  return href ? `<a class="kpi2" href="${href}">${inner}</a>` : `<div class="kpi2">${inner}</div>`;
+}
+const change = (now, before, { money = false, points = false, word = 'vs same days last month' } = {}) => {
+  if (now == null || before == null || now === before) return null;
+  if (points) return { up: now > before, text: `${Math.abs(now - before)} pts vs the 30 days before` };
+  if (money) return { up: now > before, text: `${before ? Math.round(Math.abs((now - before) / before) * 100) + '%' : inr(Math.abs(now - before))} ${word}` };
+  return { up: now > before, text: `${Math.abs(now - before)} ${word}` };
+};
+function feesChart(x) {
+  const W = 640, H = 200, X0 = 44, bw = (W - X0) / x.months.length; const mx = Math.max(1, ...x.fees, ...x.fee_target) * 1.12;
+  const y = v => H - (v / mx) * H; const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => Math.round(mx * f));
+  const tgt = x.fee_target.map((v, i) => (v ? `${X0 + i * bw + bw / 2},${y(v)}` : null));
+  const segs = []; let cur = []; tgt.forEach(p => { if (p) cur.push(p); else if (cur.length) { segs.push(cur); cur = []; } }); if (cur.length) segs.push(cur);
+  const last = x.months.length - 1;
+  return `<svg class="ch" viewBox="0 -14 ${W} ${H + 36}" role="img" aria-label="Fees collected by month">
+    ${ticks.map(v => `<line class="grid" x1="${X0}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text class="ax" x="0" y="${y(v) + 4}">${kfmt(v)}</text>`).join('')}
+    ${x.fees.map((v, i) => `<a href="#/payments?status=Paid&date_from=${x.months[i]}-01"><rect class="${i === last ? 'fcur' : 'fbar'}" x="${X0 + i * bw + 7}" y="${y(v)}" width="${Math.max(2, bw - 14)}" height="${H - y(v)}" rx="4"><title>${MON(x.months[i])}: ${inr(v)}</title></rect></a>
+      <text class="ax" x="${X0 + i * bw + bw / 2}" y="${H + 16}" text-anchor="middle">${MON(x.months[i])}</text>`).join('')}
+    ${segs.map(sg => `<polyline class="tgt" points="${sg.join(' ')}"/>`).join('')}
+    ${x.fees[last] ? `<text class="lb" x="${X0 + last * bw + bw / 2}" y="${y(x.fees[last]) - 6}" text-anchor="middle">${kfmt(x.fees[last])}</text>` : ''}
+  </svg>`;
+}
+function areaChart(vals, months) {
+  const W = 640, H = 150; const mx = Math.max(1, ...vals) * 1.15; const pts = vals.map((v, i) => `${(i / (vals.length - 1)) * W},${H - (v / mx) * H}`);
+  return `<svg class="ch" viewBox="0 -16 ${W} ${H + 34}" role="img" aria-label="Active students by month"><path class="area" d="M0,${H} L${pts.join(' L')} L${W},${H} Z"/><polyline class="line" points="${pts.join(' ')}"/>
+    ${months.map((k, i) => (i % 2 === 1 || i === months.length - 1 ? `<text class="ax" x="${Math.min(W - 12, (i / (months.length - 1)) * W)}" y="${H + 16}" text-anchor="middle">${MON(k)}</text>` : '')).join('')}
+    <circle class="dot" cx="${W}" cy="${H - (vals.at(-1) / mx) * H}" r="5"/><text class="lb" x="${W - 8}" y="${H - (vals.at(-1) / mx) * H - 10}" text-anchor="end">${vals.at(-1)} now</text></svg>`;
+}
+function hbars(rows) {
+  return rows.map(r => `<div class="hb"><span class="hb-l">${esc(r.label)}</span><span class="hb-t"><i class="${r.cls || ''}" style-w="${r.w}"></i></span><b>${esc(r.value)}</b><span class="hb-s">${esc(r.sub || '')}</span></div>`).join('');
+}
+function donut(rows) {
+  const tot = rows.reduce((x, r) => x + r.n, 0); if (!tot) return '<p class="muted small">No running courses.</p>';
+  const C = 2 * Math.PI * 46; let off = 0;
+  const arcs = rows.map((r, i) => { const len = (r.n / tot) * C; const a = `<circle class="dn-${i % 4}" r="46" cx="60" cy="60" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}"/>`; off += len; return a; }).join('');
+  return `<div class="dnw"><svg class="dn" viewBox="0 0 120 120" role="img" aria-label="Students by level"><g transform="rotate(-90 60 60)">${arcs}</g><text class="dv" x="60" y="60" text-anchor="middle">${tot}</text><text class="ax" x="60" y="76" text-anchor="middle">students</text></svg>
+    <div class="leg">${rows.map((r, i) => `<span><i class="dn-${i % 4}"></i>${esc(r.course)} <b>${r.n}</b></span>`).join('')}</div></div>`;
+}
+async function renderInsights(box) {
+  let x; try { x = await get('/api/dashboard/insights'); } catch (e) { box.innerHTML = stateBox('error', 'Could not load the charts', e.message); return; }
+  const k = x.kpi; const t = x.today; const m0 = t.slice(0, 7);
+  const fmax = Math.max(1, ...x.funnel.map(f => f.n));
+  const drop = x.funnel.slice(1).map((f, i) => ({ from: x.funnel[i].label, to: f.label, p: x.funnel[i].n ? Math.round((f.n / x.funnel[i].n) * 100) : null })).filter(d => d.p != null).sort((a, b) => a.p - b.p)[0];
+  const agTot = x.aging.reduce((s2, a) => s2 + a.amount, 0);
+  box.innerHTML = `<div class="kpis2">
+      ${kpiTile(`Fees collected · ${MON(m0)} so far`, inr(k.fees_mtd), change(k.fees_mtd, k.fees_prev, { money: true }), x.fees, `#/payments?status=Paid&date_from=${m0}-01`)}
+      ${kpiTile(`New admissions · ${MON(m0)}`, String(k.adm_mtd), change(k.adm_mtd, k.adm_prev), x.admissions, `#/students?status=enrolled&admitted_from=${m0}-01&admitted_to=${t}`)}
+      ${kpiTile('Active students', String(k.active_now), change(k.active_now, k.active_prev, { word: 'since last month' }), x.active, '#/students?status=active')}
+      ${kpiTile('Attendance · 30 days', k.att_30 == null ? '—' : k.att_30 + '%', change(k.att_30, k.att_prev, { points: true }), x.attendance)}
+      ${kpiTile('Renewal rate · 90 days', k.ren_90 == null ? '—' : k.ren_90 + '%', k.ren_90 != null && k.ren_prev != null && k.ren_90 !== k.ren_prev ? { up: k.ren_90 > k.ren_prev, text: `${Math.abs(k.ren_90 - k.ren_prev)} pts · ${k.ren_90_done} finished` } : k.ren_90_done ? { neutral: true, text: `of ${k.ren_90_done} course${k.ren_90_done === 1 ? '' : 's'} finished` } : null, x.renewal)}
+    </div>
+    <div class="g2">
+      <section class="panel"><h3>Fees collected against the target</h3><p class="small muted">Bars: Paid fees by month · dashed line: the sales team's fee target${x.fee_target.some(Boolean) ? '' : ' (no targets set)'} · ${MON(m0)} so far in amber</p>${feesChart(x)}</section>
+      <section class="panel"><h3>Enquiry to admission</h3><p class="small muted">Last 12 months · % = moved on from the step before</p>
+        ${hbars(x.funnel.map((f, i) => ({ label: f.label, w: Math.round((f.n / fmax) * 100), value: String(f.n), sub: i && x.funnel[i - 1].n ? Math.round((f.n / x.funnel[i - 1].n) * 100) + '%' : '', cls: i === x.funnel.length - 1 ? 'dk' : '' })))}
+        ${drop ? `<p class="small">Biggest drop: <b>${esc(drop.from.toLowerCase())} → ${esc(drop.to.toLowerCase())} (${drop.p}%)</b></p>` : ''}</section>
+      <section class="panel"><h3>Active students</h3><p class="small muted">Students with a running course at each month's end</p>${areaChart(x.active, x.months)}</section>
+      <section class="panel"><h3>Unpaid fees by age</h3><p class="small muted">${esc(inr(agTot))} unpaid · how late</p>
+        <div class="stack">${x.aging.map((a, i) => (a.amount ? `<i class="ag-${i}" style-f="${a.amount}" title="${esc(a.label)}: ${esc(inr(a.amount))}"></i>` : '')).join('')}</div>
+        <div class="leg">${x.aging.map((a, i) => `<span><i class="ag-${i}"></i>${esc(a.label)} <b>${esc(inr(a.amount))}</b></span>`).join('')}</div>
+        <h3 class="h-gap">Students by level</h3>${donut(x.levels)}</section>
+      <section class="panel"><h3>Teacher load · ${MON(m0)}</h3><p class="small muted">Sessions booked of the monthly capacity · red = full</p>
+        ${x.teachers.length ? hbars(x.teachers.map(tc => { const p2 = tc.cap ? Math.round((tc.used / tc.cap) * 100) : null; return { label: tc.name, w: p2 == null ? 0 : Math.min(100, p2), value: p2 == null ? String(tc.used) : p2 + '%', sub: tc.cap ? `${tc.used}/${tc.cap}` : 'no capacity set', cls: p2 >= 95 ? 'red' : p2 >= 80 ? 'amb' : '' }; })) : '<p class="muted small">No classes booked this month.</p>'}</section>
+      <section class="panel"><h3>Sales team · ${MON(m0)}</h3>
+        ${x.reps.length ? table([
+          { label: 'Sales rep', cell: r => esc(r.name) },
+          { label: 'Admissions', cls: 'num', cell: r => `<b>${r.admissions}</b>` },
+          { label: 'Target', cell: r => (r.target ? `<span class="hb-t sm"><i style-w="${Math.min(100, Math.round((r.admissions / r.target) * 100))}"></i></span><span class="sub">${r.admissions} of ${r.target}</span>` : '<span class="muted small">no target</span>') },
+          { label: 'Demo → admitted', cls: 'num', cell: r => (r.conversion == null ? '—' : `${r.conversion}%<span class="sub">90 days</span>`) },
+          { label: 'Fees', cls: 'num', cell: r => esc(kfmt(r.fees)) },
+        ], x.reps) : '<p class="muted small">No sales reps yet.</p>'}</section>
+    </div>`;
+  // Widths come from data-like attributes (the Content-Security-Policy blocks inline style attributes).
+  box.querySelectorAll('[style-w]').forEach(el => { el.style.width = el.getAttribute('style-w') + '%'; });
+  box.querySelectorAll('[style-f]').forEach(el => { el.style.flex = el.getAttribute('style-f'); });
 }
 
 // ---------- Royalty: what is owed since the last payment, payments recorded, and the receiver's approval ----------
