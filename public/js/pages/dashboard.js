@@ -1,4 +1,4 @@
-import { get, esc, inr, fmtDT, fmtDate, fmtTime, fmtMonth, pill, state, table, html, raw, options, opt, teacherOptions, parseHash, setQuery, qs, addDays, stateBox } from '../core.js';
+import { get, api, esc, inr, fmtDT, fmtDate, fmtTime, fmtMonth, pill, state, table, html, raw, options, opt, teacherOptions, parseHash, setQuery, qs, addDays, stateBox, access, isAdmin, drawer, onSubmit, toast, todayLocal, copyText } from '../core.js';
 import { columnChart, barList } from '../charts.js';
 import { callForm } from './calls.js';
 import { MONTHS } from '../shared.js';
@@ -67,7 +67,7 @@ async function renderRole(page) {
       <section class="panel royalty top-gap" id="royalty"></section>
       <div id="trends"></div>
       <section class="panel top-gap"><h2>Upcoming pre-tests</h2>${pretestTable(d.upcoming_pretests)}</section>`;
-    await Promise.all([renderRoyalty(page.querySelector('#royalty'), d.month), renderTrends(page.querySelector('#trends'), today)]);
+    await Promise.all([renderRoyalty(page.querySelector('#royalty')), renderTrends(page.querySelector('#trends'), today)]);
     return;
   }
 
@@ -129,26 +129,104 @@ async function renderRole(page) {
     </div>`;
 }
 
-// ---------- Royalty (Manager only): a % of the fees received (Paid) in a month ----------
-async function renderRoyalty(box, month) {
-  const lastDay = m => { const [y, mm] = m.split('-').map(Number); return new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10); };
-  const show = async m => {
-    let r;
-    try { r = await get('/api/royalty' + qs({ month: m })); } catch (err) { box.innerHTML = stateBox('error', 'Could not load royalty', err.message); return; }
-    const paid = `#/payments?status=Paid&date_from=${m}-01&date_to=${lastDay(m)}`;
-    const kpi = (l, v, s2, href) => href ? `<a class="kpi" href="${esc(href)}"><span class="l">${esc(l)}</span><span class="v">${esc(v)}</span><span class="s">${esc(s2)}</span></a>`
-      : `<div class="kpi"><span class="l">${esc(l)}</span><span class="v">${esc(v)}</span><span class="s">${esc(s2)}</span></div>`;
-    box.innerHTML = html`<div class="trend-head"><h2>Royalty</h2>
-        <div class="field"><label for="roy-m" class="sr-only">Month</label><input id="roy-m" type="month" value="${m}"></div></div>
-      <p class="muted small">Worked out from the Paid fees received in ${fmtMonth(m)} (by the date received). Pending fees are not included.</p>
-      <div class="kpis">
-        ${raw(kpi('Fees received (Paid)', inr(r.fees_received), `${r.payments} payment${r.payments === 1 ? '' : 's'} · ${fmtMonth(m)}`, paid))}
-        ${raw(r.rate === null ? kpi('Royalty rate', 'Not set', 'Set the rate in Settings', '#/settings') : kpi('Royalty rate', `${r.rate}%`, `${r.payee || 'Payee not named'} · since ${fmtMonth(r.rate_from)}`, '#/settings'))}
-        ${raw(kpi('Royalty for the month', r.royalty === null ? '—' : inr(r.royalty), r.royalty === null ? 'No rate for this month' : `${inr(r.fees_received)} × ${r.rate}%, rounded`, ''))}
-      </div>`;
-    box.querySelector('#roy-m').addEventListener('change', ev => { if (/^\d{4}-\d{2}$/.test(ev.target.value)) show(ev.target.value); });
+// ---------- Royalty: what is owed since the last payment, payments recorded, and the receiver's approval ----------
+const ROY_METHODS = ['Bank Transfer', 'UPI', 'Cash', 'Cheque', 'Other'];
+const waLink = (phone, text) => `https://wa.me/${String(phone || '').replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
+const span = (a, b) => (a === b ? fmtDate(a) : `${fmtDate(a)} – ${fmtDate(b)}`);
+async function renderRoyalty(box) {
+  let r;
+  try { r = await get('/api/royalty/ledger'); } catch (err) { box.innerHTML = stateBox('error', 'Could not load royalty', err.message); return; }
+  const edit = access('reports') === 'edit';
+  const who = r.payee || 'the receiver';
+  if (r.rate === null && !r.rows.length) {
+    box.innerHTML = html`<h2>Royalty</h2><p class="muted">No royalty rate yet. ${raw(isAdmin() ? '<a href="#/settings">Set it in Settings → Royalty</a>.' : 'The Admin sets it in Settings → Royalty.')}</p>`;
+    return;
+  }
+  const tile = (l, v, s2, cls = '') => `<div class="roy-tile ${cls}"><span class="l">${esc(l)}</span><span class="v">${esc(v)}</span><span class="s">${esc(s2)}</span></div>`;
+  const statusPill = x => x.status === 'approved' ? pill(`Approved ${fmtDate(String(x.approved_at || '').slice(0, 10))}`, 'green').__raw
+    : x.status === 'queried' ? `${pill('Queried', 'amber').__raw}<span class="sub">“${esc(x.query_note || '')}”</span>`
+    : `${pill(x.link_expired ? 'Link expired' : `Waiting for ${who}`, x.link_expired ? 'red' : 'amber').__raw}`;
+  box.innerHTML = html`<div class="row"><h2 style="margin:0">Royalty</h2><span class="muted">${r.rate !== null ? ` · ${r.rate}% of fees received` : ''}${r.payee ? ` · paid to ${r.payee}` : ''}</span><span class="spacer"></span>
+      ${raw(edit && r.next_from ? '<button class="btn" type="button" id="roy-rec">Record a payment</button><button class="btn primary" type="button" id="roy-today">Mark paid till today</button>' : '')}</div>
+    <div class="roy-tiles">
+      ${raw(tile('Paid till', r.paid_till ? fmtDate(r.paid_till) : 'Nothing approved yet', r.paid_till ? `approved by ${who} ✓` : 'once a payment is approved'))}
+      ${raw(r.owed ? tile(`Owed now · ${span(r.owed.from, r.owed.to)}`, inr(r.owed.royalty), `${r.owed.rate === 'mixed' ? 'month by month' : r.owed.rate + '%'} of ${inr(r.owed.fees_received)} received`, 'owe') : tile('Owed now', inr(0), 'recorded up to today'))}
+      ${raw(tile(`Waiting for ${who}`, inr(r.waiting), r.queried ? `${r.queried} queried, answer below` : r.waiting ? 'sent for approval' : 'nothing waiting'))}
+    </div>
+    ${raw(!r.phone_set && edit ? `<p class="notice warn small">Add ${esc(who)}'s WhatsApp number in Settings → Royalty so the approval link can be sent to him${isAdmin() ? '' : ' (the Admin can do this)'}.</p>` : '')}
+    ${raw(r.rows.length ? table([
+      { label: 'Period', cell: x => esc(span(x.period_from, x.period_to)) },
+      { label: 'Fees received', cls: 'num', cell: x => esc(inr(x.fees_received)) },
+      { label: 'Royalty paid', cls: 'num', cell: x => `<b>${esc(inr(x.amount))}</b>${x.amount !== x.royalty ? `<span class="sub">worked out ${esc(inr(x.royalty))}</span>` : ''}` },
+      { label: 'Paid on', cell: x => `${esc(fmtDate(x.paid_on))} · ${esc(x.method || '')}${x.reference ? `<span class="sub">ref ${esc(x.reference)}</span>` : ''}` },
+      { label: r.payee || 'Receiver', cell: x => statusPill(x) + (x.answer ? `<span class="sub">Answer: ${esc(x.answer)}</span>` : '') },
+      { label: '', cls: 'cell-actions', cell: x => !edit ? '' : x.status === 'queried' ? `<button class="btn small primary" type="button" data-roy-ans="${x.id}">Answer</button>`
+        : x.status === 'waiting' ? `<button class="btn small" type="button" data-roy-link="${x.id}">${x.link_expired ? 'New link' : 'Send again'}</button>` : '' },
+    ], r.rows) : '<p class="muted small">No royalty payments recorded yet.</p>')}
+    <p class="small muted">Fees received = Paid fees by the date received. A payment is final once ${esc(who)} approves it.</p>`;
+  const reload = () => renderRoyalty(box);
+  const sendBox = (res, title) => drawer({
+    title,
+    body: html`<p>Send ${who} this message on WhatsApp. He types the last 4 digits of his number to approve. The link works for ${res.days} days.</p>
+      <div class="msg-preview">${res.message}</div>`,
+    foot: `<button class="btn" type="button" id="rs-copy">Copy message</button>${res.phone ? `<a class="btn primary" target="_blank" rel="noopener" href="${esc(waLink(res.phone, res.message))}">Open WhatsApp</a>` : ''}`,
+    onMount: d => d.querySelector('#rs-copy').addEventListener('click', () => copyText(res.message, 'Message copied — paste it in WhatsApp')),
+  });
+  const record = async to => {
+    let q;
+    try { q = await get('/api/royalty/quote' + qs({ to })); } catch (e) { toast(e.message, 'error'); return; }
+    drawer({
+      title: `Royalty paid to ${who}`,
+      body: html`<form id="roy-form" novalidate>
+        <div class="field"><label for="rf-to">Paid till *</label><input id="rf-to" name="period_to" type="date" min="${q.from}" max="${todayLocal()}" value="${to}"></div>
+        <div class="roy-calc" id="rf-calc"></div>
+        <div class="grid3">
+          <div class="field"><label for="rf-amt">Amount paid (₹) *</label><div class="money"><span aria-hidden="true">₹</span><input id="rf-amt" name="amount" type="number" min="0" step="1" inputmode="numeric" value="${q.royalty}"></div></div>
+          <div class="field"><label for="rf-on">Paid on *</label><input id="rf-on" name="paid_on" type="date" max="${todayLocal()}" value="${todayLocal()}"></div>
+          <div class="field"><label for="rf-how">How *</label><select id="rf-how" name="method">${raw(options(ROY_METHODS, 'Bank Transfer'))}</select></div>
+        </div>
+        <div class="field"><label for="rf-ref">Reference</label><input id="rf-ref" name="reference" maxlength="100" placeholder="UTR / UPI ID"></div>
+        <p class="small muted">Saving makes a WhatsApp message with a link for ${who} to check and approve. Until he approves, it shows as "Waiting for ${who}".</p>
+      </form>`,
+      foot: `<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="roy-form">Save and send to ${esc(who)}</button>`,
+      onMount: (d, close) => {
+        const form = d.querySelector('#roy-form'); let amtTouched = false;
+        const calc = x => { d.querySelector('#rf-calc').innerHTML = `Fees received <b>${esc(span(x.from, x.to))}</b>: ${esc(inr(x.fees_received))} (${x.payments} payment${x.payments === 1 ? '' : 's'})<br>Royalty at ${x.rate === 'mixed' ? 'each month\'s rate' : esc(String(x.rate)) + '%'} = <span class="big">${esc(inr(x.royalty))}</span>`; if (!amtTouched) form.amount.value = x.royalty; };
+        calc(q);
+        form.amount.addEventListener('input', () => { amtTouched = true; });
+        form.period_to.addEventListener('change', async () => { try { calc(await get('/api/royalty/quote' + qs({ to: form.period_to.value }))); } catch (e) { toast(e.message, 'error'); } });
+        onSubmit(form, async v => {
+          const res = await api('POST', '/api/royalty/payments', v);
+          close(); toast('Royalty payment saved'); reload(); sendBox(res, `Send to ${who} for approval`);
+        });
+      },
+    });
   };
-  await show(month);
+  box.querySelector('#roy-today')?.addEventListener('click', () => record(todayLocal()));
+  box.querySelector('#roy-rec')?.addEventListener('click', () => record(r.owed ? r.owed.to : todayLocal()));
+  box._roy = { r, who, sendBox, reload };
+  if (box.dataset.wired) return;
+  box.dataset.wired = '1';
+  box.addEventListener('click', async ev => {
+    const { r, who, sendBox, reload } = box._roy;
+    const ln = ev.target.closest('[data-roy-link]'); const an = ev.target.closest('[data-roy-ans]');
+    if (ln) { try { sendBox(await api('POST', `/api/royalty/payments/${ln.dataset.royLink}/link`, {}), `Send to ${who} again`); reload(); } catch (e) { toast(e.message, 'error'); } }
+    if (an) {
+      const x = r.rows.find(y => String(y.id) === an.dataset.royAns);
+      drawer({
+        title: `Answer ${who}`,
+        body: html`<form id="ra-form" novalidate><p class="muted">${who} said: “${x.query_note || ''}”</p>
+          <div class="field"><label for="ra-a">Your answer *</label><textarea id="ra-a" name="answer" rows="3" maxlength="1000" required></textarea></div>
+          <div class="field"><label for="ra-amt">Amount paid (₹)</label><div class="money"><span aria-hidden="true">₹</span><input id="ra-amt" name="amount" type="number" min="0" value="${x.amount}"></div><div class="hint">Change it if more was paid since.</div></div></form>`,
+        foot: '<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="ra-form">Save and send a new link</button>',
+        onMount: (d, close) => onSubmit(d.querySelector('#ra-form'), async v => {
+          if (!String(v.answer || '').trim()) throw new Error('Write your answer');
+          const res = await api('POST', `/api/royalty/payments/${x.id}/answer`, v);
+          close(); reload(); sendBox(res, `Send to ${who} again`);
+        }),
+      });
+    }
+  });
 }
 
 // ---------- Trends (Manager only; the API checks the role too) ----------

@@ -118,6 +118,7 @@ function createApp(realDb) {
   require('./routes/at-risk').publicRoutes(app, ctx);
   require('./routes/family').publicRoutes(app, ctx);
   require('./routes/teacher-join').publicRoutes(app, ctx);
+  require('./routes/royalty').publicRoutes(app, ctx);
   app.use('/api', requireAuth);
   require('./routes/users')(app, ctx);
   require('./routes/teachers')(app, ctx);
@@ -167,6 +168,7 @@ function createApp(realDb) {
   app.get('/s/:token', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'student.html')));
   app.get('/m/:token', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'monitor.html')));
   app.get('/c/:token', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'leave.html')));
+  app.get('/r/:token', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'royalty.html'))); // royalty receiver approves a payment
   app.get(/^\/stories\/books\/?$/, (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'stories-books.html')));
   app.get(/^\/stories\/teachers\/?$/, (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'stories-teachers.html')));
   app.get(/^\/stories\/before-now\/?$/, (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'stories-before-now.html')));

@@ -1509,3 +1509,20 @@ body:has(.drawer-foot) .toast-zone { bottom: calc(78px + env(safe-area-inset-bot
   .seg4 label:nth-child(n+3) span { border-top: 1px solid var(--line); }
   .seg4 span { text-align: center; }
 }
+
+/* Royalty: the receiver's approval page and the dashboard ledger */
+.ry-dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 14px 0; }
+.ry-dl dt { color: var(--muted); }
+.ry-dl dd { margin: 0; font-weight: 600; }
+.ry-l { display: block; font-weight: 600; margin: 12px 0 6px; }
+.ry-ans { background: var(--green-soft); border-radius: 10px; padding: 10px 12px; }
+#ry textarea { width: 100%; }
+.roy-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
+.roy-tile { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.roy-tile .l { display: block; font-size: 12.5px; color: var(--muted); }
+.roy-tile .v { display: block; font: 600 22px/1.25 var(--sans); }
+.roy-tile .s { display: block; font-size: 12.5px; color: var(--muted); }
+.roy-tile.owe { background: #fff6e5; border-color: #efd9a6; }
+.roy-calc { background: var(--green-soft); border-radius: 10px; padding: 10px 12px; line-height: 1.7; margin: 8px 0 14px; }
+.roy-calc .big { font: 600 24px var(--sans); }
+@media (max-width: 700px) { .roy-tiles { grid-template-columns: 1fr; } }

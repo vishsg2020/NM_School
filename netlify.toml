@@ -107,6 +107,12 @@
   to = "/leave.html"
   status = 200
 
+# Royalty: the receiver checks a royalty payment and approves it (last 4 digits of his number), no login.
+[[redirects]]
+  from = "/r/*"
+  to = "/royalty.html"
+  status = 200
+
 # Family login (sign-in link, registration, family home). Must come before the app shell below.
 [[redirects]]
   from = "/sso"

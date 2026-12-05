@@ -98,12 +98,15 @@ async function renderGeneral(page, { query }) {
     </section>
 
     <section class="panel"><h2>Royalty</h2>
-      <p class="small muted">Royalty = this % of the Paid fees received in a month (shown on the Dashboard). A new rate applies from the month you choose; earlier months keep the rate they had.</p>
+      <p class="small muted">Royalty = this % of the Paid fees received (shown on the Dashboard, where payments to the receiver are recorded and he approves each one). A new rate applies from the month you choose; earlier months keep the rate they had.</p>
       <form id="roy-form" novalidate><div class="grid3">
         <div class="field"><label for="roy-from">Applies from *</label><input id="roy-from" name="from" type="month" value="${todayLocal().slice(0, 7)}"></div>
         <div class="field"><label for="roy-rate">Royalty rate (%) *</label><input id="roy-rate" name="rate" type="number" min="0" max="100" step="0.01" value="${roy.rates.at(-1)?.rate ?? ''}"></div>
-        <div class="field"><label for="roy-payee">Paid to</label><input id="roy-payee" name="payee" maxlength="100" value="${roy.rates.at(-1)?.payee || ''}" placeholder="e.g. Franchise owner"></div>
-      </div><button class="btn" type="submit">Save royalty rate</button></form>
+        <div class="field"><label for="roy-payee">Paid to</label><input id="roy-payee" name="payee" maxlength="100" value="${roy.rates.at(-1)?.payee || ''}" placeholder="e.g. Ajay"></div>
+      </div>
+      <div class="field"><label for="roy-phone">Their WhatsApp number</label><input id="roy-phone" name="payee_phone" type="tel" maxlength="30" value="${roy.payee_phone || ''}" placeholder="With country code, e.g. +91 98470 12345">
+        <div class="hint">Each royalty payment is sent to this number to approve; he types its last 4 digits.</div></div>
+      <button class="btn" type="submit">Save royalty</button></form>
       ${raw(roy.rates.length ? `<h3 class="small">Rates so far</h3><ul class="plain small">${[...roy.rates].reverse().map(x => `<li>From ${esc(fmtMonth(x.from))}: <b>${esc(x.rate)}%</b>${x.payee ? ' · ' + esc(x.payee) : ''}</li>`).join('')}</ul>` : '<p class="small"><b>Not set yet.</b> The Dashboard shows the royalty once a rate is saved.</p>')}
     </section>
 
@@ -264,7 +267,7 @@ async function renderGeneral(page, { query }) {
     const r = await api('POST', '/api/settings/email/test', {});
     toast(r.sent ? 'Test email sent: check your inbox' : r.reason, r.sent ? undefined : 'error');
   });
-  onSubmit(page.querySelector('#roy-form'), async v => { await api('PUT', '/api/settings/royalty', v); toast('Royalty rate saved'); reload(); });
+  onSubmit(page.querySelector('#roy-form'), async v => { await api('PUT', '/api/settings/royalty', v); toast('Royalty saved'); reload(); });
   onSubmit(page.querySelector('#fb-form'), async v => { await api('PUT', '/api/settings/feedback', v); toast('Feedback setting saved'); });
   onSubmit(page.querySelector('#g-form'), async v => {
     await api('PUT', '/api/settings/google', v);
