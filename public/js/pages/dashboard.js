@@ -225,7 +225,7 @@ async function renderInsights(box) {
         ${drop ? `<p class="small">Biggest drop: <b>${esc(drop.from.toLowerCase())} → ${esc(drop.to.toLowerCase())} (${drop.p}%)</b></p>` : ''}</section>
       <section class="panel"><h3>Active students</h3><p class="small muted">Students with a running course at each month's end</p>${areaChart(x.active, x.months)}</section>
       <section class="panel"><h3>Unpaid fees by age</h3><p class="small muted">${esc(inr(agTot))} unpaid · how late</p>
-        <div class="stack">${x.aging.map((a, i) => (a.amount ? `<i class="ag-${i}" style-f="${a.amount}" title="${esc(a.label)}: ${esc(inr(a.amount))}"></i>` : '')).join('')}</div>
+        <div class="agebar">${x.aging.map((a, i) => (a.amount ? `<i class="ag-${i}" style-f="${a.amount}" title="${esc(a.label)}: ${esc(inr(a.amount))}"></i>` : '')).join('')}</div>
         <div class="leg">${x.aging.map((a, i) => `<span><i class="ag-${i}"></i>${esc(a.label)} <b>${esc(inr(a.amount))}</b></span>`).join('')}</div>
         <h3 class="h-gap">Students by level</h3>${donut(x.levels)}</section>
       <section class="panel"><h3>Teacher load · ${MON(m0)}</h3><p class="small muted">Sessions booked of the monthly capacity · red = full</p>

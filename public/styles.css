@@ -1626,7 +1626,7 @@ a.kpi2:hover { border-color: var(--green); }
 .hb-t i.amb { background: #d9a43b; }
 .hb-t i.red { background: #b23a2b; }
 .hb-s { color: #6b776f; font-size: 12.5px; }
-.stack { display: flex; height: 20px; border-radius: 7px; overflow: hidden; gap: 2px; margin-top: 8px; background: #eef1ee; }
+.agebar { display: flex; height: 20px; border-radius: 7px; overflow: hidden; gap: 2px; margin-top: 8px; background: #eef1ee; }
 .leg { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font-size: 13px; }
 .leg i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; }
 .ag-0 { background: #9fc98a; } .ag-1 { background: #d9a43b; } .ag-2 { background: #c9702e; } .ag-3 { background: #b23a2b; }
