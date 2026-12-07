@@ -132,9 +132,9 @@ const officeStart = () => {
 function toOffice() {
   tracker.page(null);
   document.title = 'Signing in · Nalla Malayalam Language Academy';
-  app.innerHTML = `<div class="login-wrap"><div class="login-art"><img class="login-logo" src="img/logo-white.png" alt="" width="640" height="784"></div>
+  app.innerHTML = `<div class="login-wrap">${loginBrand()}
     <main class="login-form"><div class="sso-box" role="status"><h2>Signing you in</h2><p class="muted">Taking you to NM Office to sign in…</p>
-    <p class="small muted sso-alt">NM Office not opening? <a href="#/sign-in">Sign in with this app's own login</a></p></div></main></div>`;
+    <p class="small muted sso-alt">NM Office not opening? <a href="#/sign-in">Sign in with this app's own login</a></p></div></main>${loginTag()}</div>`;
   location.assign(officeStart());
 }
 /** Not signed in: straight to NM Office when single sign-in is on (auto), otherwise this app's sign-in page. */
@@ -144,27 +144,38 @@ async function needSignIn(message, auto) {
   renderLogin(message);
 }
 
+// Sign-in layout: the academy name first (with the form right after it on a phone), then the tagline.
+const loginBrand = () => `<header class="login-brand"><img class="login-logo" src="img/logo-white.png" alt="" width="640" height="784">
+  <h1>Nalla Malayalam <span>Language Academy</span></h1></header>`;
+const loginTag = () => `<aside class="login-tag"><p class="login-ml" lang="ml">ലോകത്ത് എവിടെയിരുന്നും <em>മലയാളം</em> പഠിക്കാം.</p>
+  <p class="login-en">Classes, students, teachers and fees, in one place.</p>
+  <ul class="login-chips"><li>Teachers</li><li>Families</li><li>Staff</li></ul>
+  <p class="login-foot">online.nallamalayalam.in · WhatsApp <a href="https://wa.me/919645209001">+91 96452 09001</a></p></aside>`;
+
 function renderLogin(message) {
   tracker.page(null); tracker.flush();
   document.title = 'Sign in · Nalla Malayalam Language Academy';
   app.innerHTML = html`<div class="login-wrap">
-    <div class="login-art">
-      <img class="login-logo" src="img/logo-white.png" alt="" width="640" height="784">
-      <h1 class="sr-only">Nalla Malayalam Language Academy</h1>
-      <p>Pre-tests, admissions, classes and fees for the online school, in one place.</p>
-    </div>
+    ${raw(loginBrand())}
     <main class="login-form">
       <form id="login" novalidate>
-        <h2>Sign in</h2>
+        <h2>Welcome back</h2>
         ${raw(message ? `<div class="notice info">${esc(message)}</div>` : '')}
         ${raw(ssoCfg.on ? `<a class="btn primary sso-btn" href="${esc(officeStart())}" id="sso-go">Sign in with NM Office</a>
           <div class="notice warn">Use the form below only when NM Office is down. You stay signed in for 30 days of use.</div>
-          <p class="muted small sso-or">or with this app's own login</p>` : '<p class="muted">Use the account your Manager created for you.</p>')}
-        <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="username" required></div>
-        <div class="field"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
-        <button class="btn ${ssoCfg.on ? '' : 'primary'}" type="submit">Sign in</button>
+          <p class="muted small sso-or">or with this app's own login</p>` : '<p class="login-sub">Teachers, staff and families: sign in with the email and password the Academy gave you.</p>')}
+        <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="username" placeholder="you@example.com" required></div>
+        <div class="field"><label for="password">Password</label><div class="pw-wrap"><input id="password" name="password" type="password" autocomplete="current-password" required>
+          <button class="pw-show" type="button" id="pw-show" aria-controls="password" aria-pressed="false">Show</button></div></div>
+        <button class="btn login-go ${ssoCfg.on ? '' : 'primary'}" type="submit">Sign in</button>
+        <p class="login-help">Forgot your password? Message us on WhatsApp: <a href="https://wa.me/919645209001">+91 96452 09001</a>. New teacher? Use the registration link the team sent you.</p>
       </form>
-    </main></div>`;
+    </main>
+    ${raw(loginTag())}</div>`;
+  document.getElementById('pw-show').addEventListener('click', e => {
+    const pw = document.getElementById('password'); const show = pw.type === 'password';
+    pw.type = show ? 'text' : 'password'; e.currentTarget.textContent = show ? 'Hide' : 'Show'; e.currentTarget.setAttribute('aria-pressed', String(show));
+  });
   const form = document.getElementById('login');
   onSubmit(form, async d => {
     if (!d.email || !d.password) throw new Error('Enter your email and password');
@@ -308,11 +319,11 @@ function demoBand(on) {
 function renderDowntime() {
   tracker.page(null);
   document.title = 'Downtime · Nalla Malayalam Language Academy';
-  app.innerHTML = `<div class="login-wrap"><div class="login-art"><img class="login-logo" src="img/logo-white.png" alt="" width="640" height="784"></div>
+  app.innerHTML = `<div class="login-wrap">${loginBrand()}
     <main class="login-form"><div class="downtime"><h2>Downtime</h2>
       <p>The app is being used for a training demo right now, so it is not available to teachers.</p>
       <p class="muted">Please try again a little later. You don't need to sign in again.</p>
-      <div class="row"><button class="btn primary" type="button" id="dt-retry">Try again</button><button class="btn" type="button" id="dt-out">Sign out</button></div></div></main></div>`;
+      <div class="row"><button class="btn primary" type="button" id="dt-retry">Try again</button><button class="btn" type="button" id="dt-out">Sign out</button></div></div></main>${loginTag()}</div>`;
   document.getElementById('dt-retry').addEventListener('click', () => boot());
   document.getElementById('dt-out').addEventListener('click', async () => { await api('POST', '/api/logout').catch(() => {}); state.me = null; renderLogin('You have signed out.'); });
 }
