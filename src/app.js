@@ -40,6 +40,7 @@ function createApp(realDb) {
   app.use('/api/family/students/:sid/photo', express.json({ limit: '3mb' })); // the child's photo from the family app
   app.use('/api/calls/import', express.json({ limit: '6mb' })); // sheet .xlsx as base64
   app.use('/api/teacher-join/file', express.json({ limit: '6mb' })); // teacher registration: photos and the ID proof
+  app.use('/api/my/profile/file', express.json({ limit: '6mb' })); // My profile: photos and the ID proof
   // NM Office change notices are signed over the raw body.
   app.use('/api/hooks/nm-office', express.json({ limit: '50kb', verify: (req, _res, buf) => { req.rawBody = buf; } }));
   app.use('/api/hooks/razorpay', express.json({ limit: '200kb', verify: (req, _res, buf) => { req.rawBody = buf; } }));
@@ -124,6 +125,7 @@ function createApp(realDb) {
   require('./routes/teachers')(app, ctx);
   require('./routes/teacher-join')(app, ctx);
   require('./routes/teacher-requests')(app, ctx);
+  require('./routes/teacher-profile')(app, ctx);
   require('./routes/candidates')(app, ctx);
   require('./routes/admissions')(app, ctx);
   require('./routes/payments')(app, ctx);

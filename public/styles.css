@@ -1644,3 +1644,36 @@ circle.dn-3, i.dn-3 { stroke: #7a9e6b; background: #7a9e6b; }
 @media (max-width: 1100px) { .kpis2 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 800px) { .kpis2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .g2 { grid-template-columns: 1fr; } .hb { grid-template-columns: 92px minmax(0, 1fr) 42px 52px; } }
 .g2 h3.h-gap { margin-top: 20px; }
+
+/* My profile (teachers) and the Manager's review of a profile change */
+.pf > * + * { margin-top: 16px; }
+.pf-top { display: flex; gap: 16px; align-items: flex-start; }
+.pf-who { flex: 1; min-width: 0; }
+.pf-av { width: 84px; height: 84px; border-radius: 50%; background: var(--green-soft); display: grid; place-items: center; font: 700 32px var(--sans); color: var(--green); flex: none; object-fit: cover; }
+.pf-h { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.pf-h h2 { margin: 0; }
+.pf-btns { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.pf-thumb { width: 56px; height: 56px; border-radius: 10px; object-fit: cover; border: 1px solid var(--line); }
+.pf .lbl { display: block; font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+.pf fieldset.field { border: 0; padding: 0; margin: 0 0 14px; min-width: 0; }
+.pf fieldset.field legend { font-weight: 600; font-size: 14px; margin-bottom: 6px; padding: 0; }
+.pf-wait { border: 1px solid #EED7A8; background: var(--turmeric-soft); border-radius: 10px; padding: 10px 12px; margin: 10px 0 14px; font-size: 14px; }
+.pf-wait-head { display: flex; justify-content: space-between; gap: 10px; align-items: center; flex-wrap: wrap; }
+.pf-wait p { margin: 8px 0 0; }
+.pf-diff { display: grid; grid-template-columns: minmax(90px, 140px) 1fr 1fr; gap: 6px 12px; font-size: 14px; margin-top: 8px; }
+.pf-diff > span { min-width: 0; overflow-wrap: anywhere; }
+.pf-diff .h { font-weight: 600; color: var(--muted); }
+.pf-diff s { color: #8a6a6a; }
+.pf-photos { display: flex; gap: 10px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+.pf-photos img { width: 120px; height: 120px; object-fit: cover; border-radius: 12px; border: 1px solid var(--line); }
+.pf-photos.two { gap: 20px; align-items: flex-start; }
+.pf-photos figure { margin: 0; }
+.pf-photos figcaption { font-weight: 600; color: var(--muted); font-size: 13px; margin-bottom: 4px; }
+@media (max-width: 640px) {
+  .pf-top { flex-direction: column; }
+  .pf-diff { grid-template-columns: 1fr; gap: 2px; }
+  .pf-diff > span:nth-child(3n+1) { font-weight: 600; margin-top: 8px; }
+  .pf-diff .h { display: none; }
+  .pf-diff .old::before { content: 'Now: '; color: var(--muted); }
+  .pf-diff .new::before { content: 'New: '; color: var(--muted); }
+}

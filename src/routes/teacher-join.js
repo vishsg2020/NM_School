@@ -42,6 +42,42 @@ const listOf = (v, allowed, name) => {
 };
 const opt = (v, list, name) => (v ? oneOf(v, list, { name }) : null);
 
+/** The checked values for one part of a teacher's profile (registration steps and My profile). */
+function sectionValues(section, b) {
+  if (section === 'personal') {
+    const v = {
+      name: str(b.name, { required: true, max: 100, name: 'Name' }),
+      dob: str(b.dob, { max: 10, name: 'Date of birth' }) || null,
+      location: str(b.location, { max: 80, name: 'City, country' }) || null,
+      time_zone: b.time_zone ? (tz.isZone(b.time_zone) ? b.time_zone : null) : null,
+      address: str(b.address, { max: 300, name: 'Postal address' }) || null,
+      qualifications: str(b.qualifications, { max: 200, name: 'Qualifications' }) || null,
+    };
+    if (v.dob && (!isValidDate(v.dob) || v.dob > '2010-01-01' || v.dob < '1930-01-01')) throw bad('Date of birth is not valid', { field: 'Date of birth' });
+    return v;
+  }
+  if (section === 'about') return { experience: opt(b.experience, EXPERIENCE, 'Teaching experience'), about: str(b.about, { max: 400, name: 'About you' }) || null };
+  if (section === 'teach') {
+    const v = {
+      levels: listOf(b.levels, LEVELS, 'Levels'), ages: listOf(b.ages, AGES, 'Ages'), languages: listOf(b.languages, LANGUAGES, 'Languages'),
+      supports_1to1: bool(b.supports_1to1) ? 1 : 0, supports_3to1: bool(b.supports_3to1) ? 1 : 0,
+      classes_per_day: opt(b.classes_per_day, PER_DAY, 'Classes a day'),
+    };
+    if (!v.supports_1to1 && !v.supports_3to1) v.supports_1to1 = 1;
+    return v;
+  }
+  if (section === 'website') return {
+    display_name: str(b.display_name, { max: 60, name: 'Display name' }) || null,
+    name_ml: str(b.name_ml, { max: 60, name: 'Name in Malayalam' }) || null,
+    web_bio: str(b.web_bio, { max: 600, name: 'Website bio' }) || null,
+    specialities: listOf(b.specialities, SPECIALITIES, 'Specialities'),
+    motto_ml: str(b.motto_ml, { max: 200, name: 'A line in Malayalam' }) || null,
+    favourite_work: str(b.favourite_work, { max: 120, name: 'Favourite book or poem' }) || null,
+    show_on_website: bool(b.show_on_website) ? 1 : 0,
+  };
+  throw bad('Unknown part of the profile');
+}
+
 /** A new code for a teacher (older unused codes stop working) and the WhatsApp message. */
 async function makeLink(t, req, teacher) {
   const digits = normPhone(teacher.phone);
@@ -207,37 +243,7 @@ module.exports.publicRoutes = (app, { db }) => {
     const step = oneOf(req.params.step, ['about', 'teach', 'hours', 'website'], { required: true, name: 'Step' });
     const b = req.body; const id = req.treg.teacher_id;
     const t = await db.get('SELECT id, employment_type FROM teachers WHERE id = ?', [id]);
-    let v;
-    if (step === 'about') {
-      v = {
-        name: str(b.name, { required: true, max: 100, name: 'Name' }),
-        dob: str(b.dob, { max: 10, name: 'Date of birth' }) || null,
-        location: str(b.location, { max: 80, name: 'City, country' }) || null,
-        time_zone: b.time_zone ? (tz.isZone(b.time_zone) ? b.time_zone : null) : null,
-        address: str(b.address, { max: 300, name: 'Postal address' }) || null,
-        qualifications: str(b.qualifications, { max: 200, name: 'Qualifications' }) || null,
-        experience: opt(b.experience, EXPERIENCE, 'Teaching experience'),
-        about: str(b.about, { max: 400, name: 'About you' }) || null,
-      };
-      if (v.dob && (!isValidDate(v.dob) || v.dob > '2010-01-01' || v.dob < '1930-01-01')) throw bad('Date of birth is not valid', { field: 'Date of birth' });
-    } else if (step === 'teach') {
-      v = {
-        levels: listOf(b.levels, LEVELS, 'Levels'), ages: listOf(b.ages, AGES, 'Ages'), languages: listOf(b.languages, LANGUAGES, 'Languages'),
-        supports_1to1: bool(b.supports_1to1) ? 1 : 0, supports_3to1: bool(b.supports_3to1) ? 1 : 0,
-        classes_per_day: opt(b.classes_per_day, PER_DAY, 'Classes a day'),
-      };
-      if (!v.supports_1to1 && !v.supports_3to1) v.supports_1to1 = 1;
-    } else if (step === 'website') {
-      v = {
-        display_name: str(b.display_name, { max: 60, name: 'Display name' }) || null,
-        name_ml: str(b.name_ml, { max: 60, name: 'Name in Malayalam' }) || null,
-        web_bio: str(b.web_bio, { max: 600, name: 'Website bio' }) || null,
-        specialities: listOf(b.specialities, SPECIALITIES, 'Specialities'),
-        motto_ml: str(b.motto_ml, { max: 200, name: 'A line in Malayalam' }) || null,
-        favourite_work: str(b.favourite_work, { max: 120, name: 'Favourite book or poem' }) || null,
-        show_on_website: bool(b.show_on_website) ? 1 : 0,
-      };
-    }
+    const v = step === 'hours' ? null : step === 'about' ? { ...sectionValues('personal', b), ...sectionValues('about', b) } : sectionValues(step, b);
     await db.tx(async tx => {
       if (step === 'hours') {
         const hours = H.tidy(b.hours || []);
@@ -340,5 +346,8 @@ module.exports.publicRoutes = (app, { db }) => {
   });
 };
 module.exports.WEB_FIELDS = WEB_FIELDS;
+module.exports.sectionValues = sectionValues;
+module.exports.readImage = readImage;
+module.exports.CHOICES = { levels: LEVELS, ages: AGES, languages: LANGUAGES, experience: EXPERIENCE, per_day: PER_DAY, specialities: SPECIALITIES };
 module.exports.BLOBS = BLOBS;
 module.exports.COOKIE = COOKIE;

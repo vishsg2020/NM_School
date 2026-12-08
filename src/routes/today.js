@@ -221,6 +221,17 @@ module.exports = (app, { db, access }) => {
             action: { type: 'teacher_ok', id: r.id, student: r.student_id, name: r.student_name } });
         }
       }
+      // Manager and Admin: a teacher's profile change to approve (photo, About, what they teach, website card).
+      if (can('teachers')) {
+        const { PART } = require('./teacher-profile');
+        const pr = await db.all(`SELECT r.id, r.section, r.changes, r.created_at, t.name AS teacher_name FROM teacher_profile_requests r JOIN teachers t ON t.id = r.teacher_id
+          WHERE r.status = 'Waiting' ORDER BY r.created_at`);
+        for (const r of pr) {
+          let keys = []; try { keys = Object.keys(JSON.parse(r.changes || '{}')); } catch { /* photo */ }
+          add('today', { kind: 'other', label: 'Profile change', title: r.teacher_name,
+            sub: `${PART[r.section]}${keys.length ? `: ${keys.length} change${keys.length === 1 ? '' : 's'}` : ''}`, action: { type: 'profile', id: r.id, label: 'Review', primary: true } });
+        }
+      }
       // Not on Today (only important items): study material to send and families not yet registered are counted
       // for a line under the board; they stay on the student pages and in Students → Family not registered.
       also.material = (await db.get(`SELECT COUNT(*)::int AS n FROM enrollments e JOIN students s ON s.id = e.student_id WHERE e.material_status = 'Pending' AND s.archived_at IS NULL`)).n;

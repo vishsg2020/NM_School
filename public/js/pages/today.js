@@ -32,6 +32,7 @@ function button(x) {
   if (a.type === 'risk') return `<div class="row tc-btns"><a class="btn small" href="#/student/${a.id}">Open</a><button class="btn small primary" type="button" data-called="${a.id}">Called the family</button></div>`;
   if (a.type === 'teacher_ok') return `<div class="row tc-btns"><button class="btn small primary" type="button" data-tok="${a.id}">Approve</button><a class="btn small" href="#/student/${a.student}">Change teacher</a></div>`;
   if (a.type === 'fee') return `<div class="row tc-btns"><button class="btn small" type="button" data-remind="${a.id}">Remind</button><button class="btn small primary" type="button" data-paid="${a.id}">Mark paid</button></div>`;
+  if (a.type === 'profile') return `<button class="btn small primary" type="button" data-profile="${a.id}">${esc(a.label || 'Review')}</button>`;
   const href = { candidate: `#/candidate/${a.id}`, lead: `#/lead/${a.id}`, student: `#/student/${a.id}`, leave: `#/leave?case=${a.id}`, teachers: '#/teachers', past: `#/past-classes?teacher=${a.id}` }[a.type];
   const label = a.label || (a.type === 'lead' ? 'Log call' : 'Open');
   const primary = a.primary || a.type === 'lead';
@@ -105,6 +106,7 @@ export async function render(page, { query }) {
   const byId = id => d.items.find(i => i.action && String(i.action.id) === String(id) && i.action.type === 'fee');
   page.onclick = e => {
     const c = e.target.closest('[data-class]'); if (c) { location.hash = `#/class/${c.dataset.class}`; return; }
+    const pr = e.target.closest('[data-profile]'); if (pr) { import('./my-profile.js').then(m => m.reviewProfileChange(pr.dataset.profile, reload)).catch(err => toast(err.message, 'error')); return; }
     const ok = e.target.closest('[data-tok]'); if (ok) { ok.disabled = true; import('./admissions.js').then(m => m.approveTeacher(ok.dataset.tok, reload)).catch(err => toast(err.message, 'error')).finally(() => { ok.disabled = false; }); return; }
     const r = e.target.closest('[data-remind]'); if (r) { sendReminder(r.dataset.remind, null, () => { toast('Reminder recorded'); reload(); }); return; }
     const k = e.target.closest('[data-called]'); if (k) { const x = d.items.find(i => i.action.type === 'risk' && String(i.action.id) === k.dataset.called); calledForm(x, reload); return; }

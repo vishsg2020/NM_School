@@ -11,6 +11,7 @@ import * as teachers from './pages/teachers.js';
 import * as reports from './pages/reports.js';
 import * as awardsPage from './pages/awards.js';
 import { renderMyHours, renderSuggestions, renderTeacherSuggestions } from './pages/teacher-self.js';
+import { renderMyProfile } from './pages/my-profile.js';
 import * as users from './pages/users.js';
 import * as settings from './pages/settings.js';
 import * as pay from './pages/pay.js';
@@ -72,7 +73,7 @@ const TEACHER_NAV = [
     { path: 'classes', label: 'Class Activity', area: 'classes' },
     { path: 'leave', label: 'Leave & holidays', area: 'leave' },
   ] },
-  { group: 'Me', items: [{ path: 'my-hours', label: 'My hours', teacher: true }, { path: 'suggestions', label: 'Suggestions', teacher: true }, SHARE] },
+  { group: 'Me', items: [{ path: 'my-profile', label: 'My profile', teacher: true }, { path: 'my-hours', label: 'My hours', teacher: true }, { path: 'suggestions', label: 'Suggestions', teacher: true }, SHARE] },
 ];
 // Area of each page, for view-only mode (pages a role may only view hide their change buttons).
 const PAGE_AREA = { dashboard: 'dashboard', today: 'dashboard', pretests: 'pretests', candidate: 'pretests', calls: 'calls', lead: 'calls', slots: 'slots', share: 'share', leave: 'leave', admissions: 'admissions',
@@ -97,6 +98,7 @@ const ROUTES = {
   teachers: teachers.render,
   reports: reports.render,
   awards: awardsPage.render,
+  'my-profile': renderMyProfile,
   'my-hours': renderMyHours,
   suggestions: renderSuggestions,
   'teacher-suggestions': renderTeacherSuggestions,
