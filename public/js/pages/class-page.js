@@ -16,6 +16,10 @@ const PHRASES = ['Great work today.', 'Lovely reading today.', 'Please revise th
 const OUTCOMES = [['Completed', '✓', 'Class held'], ['Student Absent', '✕', 'Student absent'], ['Teacher Absent', '!', "I couldn't take it"], ['Cancelled', '–', 'Cancelled']];
 const STATUS_TEXT = { Completed: 'Class held', 'Student Absent': 'Student absent', 'Teacher Absent': 'Teacher absent', Cancelled: 'Cancelled' };
 
+/** Teacher: "♥ Happy family" (tell the Manager this family is very happy), or what already happened. */
+const happyBtn = st => (st === 'no' ? '<button class="btn small" type="button" data-happy><span class="ww-heart" aria-hidden="true">♥</span> Happy family</button>'
+  : `<span class="small muted cp-happy-st">♥ ${st === 'yes' ? 'A Nalla Malayalam well-wisher' : 'Sent to the Manager'}</span>`);
+
 export async function renderClassPage(page, { id, classId = null }) {
   // classId: the page for one chosen class (opened from Today, the calendar, Class Activity or Past classes to update).
   const url = `/api/students/${id}/class-day${classId ? `?class=${classId}` : ''}`;
@@ -47,7 +51,7 @@ export async function renderClassPage(page, { id, classId = null }) {
   page.innerHTML = `<div class="cp">
     ${d.picked ? `<div class="notice info cp-picked" id="cp-picked"></div>` : ''}
     <div class="crumb small"><a href="#/students">Students</a> › ${esc(s.name)}</div>
-    <div class="cp-who"><h1>${esc(s.name)}</h1><a class="btn small" href="#/student/${s.id}?view=details">Student details</a></div>
+    <div class="cp-who"><h1>${esc(s.name)}</h1><a class="btn small" href="#/student/${s.id}?view=details">Student details</a>${s.happy_family ? `<span id="cp-happy">${happyBtn(s.happy_family)}</span>` : ''}</div>
     <div class="cp-facts">${co ? `<span class="chip">${esc(co.course)} · ${esc(co.class_mode)}</span><span class="chip">${co.done} of ${co.total} classes done</span>` : ''}
       ${s.family_now ? `<span class="chip g">Family's time now: ${esc(s.family_now)}</span>` : ''}${s.age ? `<span class="chip g">Age ${s.age}</span>` : ''}${s.ml_home ? `<span class="chip g">Malayalam at home: ${esc(s.ml_home.toLowerCase())}</span>` : ''}</div>
     <section class="cp-hero" id="cp-hero" aria-live="polite"></section>
@@ -58,6 +62,10 @@ export async function renderClassPage(page, { id, classId = null }) {
       <section class="panel" id="cp-next"></section>
     </div></div>`;
   const hero = page.querySelector('#cp-hero'); const log = page.querySelector('#cp-log');
+  page.querySelector('#cp-happy')?.addEventListener('click', e => {
+    if (!e.target.closest('[data-happy]')) return;
+    import('./well-wishers.js').then(m => m.happyFamilyForm(s.id, s.name, () => { page.querySelector('#cp-happy').innerHTML = happyBtn('sent'); })).catch(x => toast(x.message, 'error'));
+  });
   // Course end: mark Graduated, then the post-test (hidden until the course is ready).
   page.querySelectorAll('[data-grad-slot]').forEach(el => mountGraduation(el, Number(el.dataset.gradSlot), { onChange: () => refresh() }));
 

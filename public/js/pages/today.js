@@ -7,10 +7,10 @@ import { mountPushCard } from '../push.js';
 import { mountMyAwards } from './awards.js';
 import { paymentForm, sendReminder } from './admissions.js';
 
-const KIND = { class: 'cl', live: 'cl', fee: 'fe', demo: 'de', call: 'ca', course: 'co', paused: 'pa', risk: 'rk', other: 'ot' };
+const KIND = { class: 'cl', live: 'cl', fee: 'fe', demo: 'de', call: 'ca', course: 'co', paused: 'pa', risk: 'rk', ww: 'ww', other: 'ot' };
 const COLS = [['overdue', 'Overdue', 'do first'], ['today', 'Today', ''], ['upcoming', 'Coming up', 'get ready']];
 // Filter chips: each group's colour dot matches its cards' edge.
-const DOT = { classes: 'cl', setup: 'ot', calls: 'ca', demos: 'de', fees: 'fe', students: 'rk', leave: 'pa' };
+const DOT = { classes: 'cl', setup: 'ot', calls: 'ca', demos: 'de', fees: 'fe', students: 'rk', wellwishers: 'ww', leave: 'pa' };
 const FKEY = 'nm-today-filter';
 const remembered = { get: () => { try { return localStorage.getItem(FKEY) || ''; } catch { return ''; } }, set: v => { try { localStorage.setItem(FKEY, v); } catch { /* private mode */ } } };
 const LONG = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
@@ -32,6 +32,8 @@ function button(x) {
   if (a.type === 'risk') return `<div class="row tc-btns"><a class="btn small" href="#/student/${a.id}">Open</a><button class="btn small primary" type="button" data-called="${a.id}">Called the family</button></div>`;
   if (a.type === 'teacher_ok') return `<div class="row tc-btns"><button class="btn small primary" type="button" data-tok="${a.id}">Approve</button><a class="btn small" href="#/student/${a.student}">Change teacher</a></div>`;
   if (a.type === 'fee') return `<div class="row tc-btns"><button class="btn small" type="button" data-remind="${a.id}">Remind</button><button class="btn small primary" type="button" data-paid="${a.id}">Mark paid</button></div>`;
+  if (a.type === 'ww_share') return `<button class="btn small primary" type="button" data-wwround="${a.id}">${esc(a.label || 'Start')}</button>`;
+  if (a.type === 'ww_suggest') return `<div class="row tc-btns"><button class="btn small primary" type="button" data-wwadd="${a.id}">Add as well-wisher</button><button class="btn small" type="button" data-wwno="${a.id}">Not now</button></div>`;
   if (a.type === 'material') return `<button class="btn small primary" type="button" data-mat="${a.id}" data-addr="${esc(a.address || '')}">Mark sent</button> <a class="btn small" href="#/student/${a.student}">Open</a>`;
   if (a.type === 'profile') return `<button class="btn small primary" type="button" data-profile="${a.id}">${esc(a.label || 'Review')}</button>`;
   const href = { candidate: `#/candidate/${a.id}`, lead: `#/lead/${a.id}`, student: `#/student/${a.id}`, leave: `#/leave?case=${a.id}`, teachers: '#/teachers', past: `#/past-classes?teacher=${a.id}` }[a.type];
@@ -108,6 +110,10 @@ export async function render(page, { query }) {
   page.onclick = e => {
     const c = e.target.closest('[data-class]'); if (c) { location.hash = `#/class/${c.dataset.class}`; return; }
     const mt = e.target.closest('[data-mat]'); if (mt) { import('./students.js').then(m => m.materialForm({ id: mt.dataset.mat, material_address: mt.dataset.addr }, reload)).catch(err => toast(err.message, 'error')); return; }
+    const wr = e.target.closest('[data-wwround]'); if (wr) { import('./well-wishers.js').then(m => m.openShareRound(wr.dataset.wwround, reload)).catch(err => toast(err.message, 'error')); return; }
+    const wa = e.target.closest('[data-wwadd]'); if (wa) { const x = d.items.find(i => i.action.type === 'ww_suggest' && String(i.action.id) === wa.dataset.wwadd);
+      import('./well-wishers.js').then(m => m.wellWisherForm(x.action.student, x.action.name, reload, { teacher_name: x.action.teacher, note: x.action.note })).catch(err => toast(err.message, 'error')); return; }
+    const wn = e.target.closest('[data-wwno]'); if (wn) { import('./well-wishers.js').then(m => m.declineSuggestion(wn.dataset.wwno, reload)).catch(err => toast(err.message, 'error')); return; }
     const pr = e.target.closest('[data-profile]'); if (pr) { import('./my-profile.js').then(m => m.reviewProfileChange(pr.dataset.profile, reload)).catch(err => toast(err.message, 'error')); return; }
     const ok = e.target.closest('[data-tok]'); if (ok) { ok.disabled = true; import('./admissions.js').then(m => m.approveTeacher(ok.dataset.tok, reload)).catch(err => toast(err.message, 'error')).finally(() => { ok.disabled = false; }); return; }
     const r = e.target.closest('[data-remind]'); if (r) { sendReminder(r.dataset.remind, null, () => { toast('Reminder recorded'); reload(); }); return; }

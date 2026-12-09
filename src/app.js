@@ -161,6 +161,7 @@ function createApp(realDb) {
   require('./routes/at-risk')(app, ctx);
   require('./routes/family')(app, ctx);
   require('./routes/offers')(app, ctx);
+  require('./routes/well-wishers')(app, ctx);
   require('./routes/awards')(app, ctx);
   require('./routes/handovers')(app, ctx);
   require('./routes/targets')(app, ctx);

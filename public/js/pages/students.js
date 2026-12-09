@@ -11,6 +11,7 @@ import { feeLabel } from '../shared.js';
 import { openWaRound } from '../wa-round.js';
 import { waNumber } from '../share.js';
 import { devicePanel } from '../device-panel.js';
+import { wellWisherForm } from './well-wishers.js';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const slotText = e => (e.slot_days ? `${e.slot_days.split(',').map(d => DAYS[d]).join(', ')} at ${fmtTime(e.slot_time)} IST` : '—');
@@ -154,9 +155,10 @@ export async function renderProfile(page, { id, query = {} }) {
   page.innerHTML = html`
     <div class="page-head"><div class="head-with-photo">
       ${raw(s.photo_file_id ? `<img class="head-photo" src="/api/files/${s.photo_file_id}" alt="">` : '')}
-      <div><h1>${s.student_name} ${raw(s.flagged_at ? pill('⚑ Flagged', 'red').__raw : '')} ${raw(s.archived_at ? pill('Removed', 'red').__raw : '')}</h1>
+      <div><h1>${s.student_name} ${raw(s.flagged_at ? pill('⚑ Flagged', 'red').__raw : '')} ${raw(s.archived_at ? pill('Removed', 'red').__raw : '')}${raw(s.well_wisher ? `<button type="button" class="wwbadge" id="st-ww-badge" title="Well-wisher: edit">♥ Well-wisher${s.well_wisher.labels.length ? ` · ${s.well_wisher.labels.length} label${s.well_wisher.labels.length === 1 ? '' : 's'}` : ''}</button>` : '')}</h1>
       <div class="sub">${s.student_code} · ${s.lead_id} · Sales rep ${s.sales_rep_name}</div></div></div>
       <div class="actions">${raw(s.enrollments.some(e => ['Active', 'Upcoming', 'Paused'].includes(e.status) && !e.graduated_at) ? `<a class="btn primary" href="#/student/${s.id}?view=class">Today's class page</a>` : '')}<a class="btn" href="#/classes?student=${s.id}">Class activity</a><a class="btn" href="#/candidate/${s.candidate_id}">Onboarding record</a>
+        ${raw(isMgr && !s.archived_at && !s.well_wisher ? '<button class="btn" type="button" id="st-ww"><span class="ww-heart" aria-hidden="true">♥</span> Well-wisher</button>' : '')}
         ${raw(isMgr && !s.archived_at ? `<button class="btn" type="button" id="st-flag">${s.flagged_at ? 'Clear flag' : '⚑ Flag'}</button>` : '')}
         ${raw((isMgr && !s.archived_at) || isAdmin() ? `<details class="rowmenu st-more"><summary class="btn" aria-label="More for ${esc(s.student_name)}">⋯</summary><div class="rowmenu-list">${isMgr && !s.archived_at ? '<button type="button" class="danger-text" id="st-remove">Remove student</button>' : ''}${isAdmin() ? '<button type="button" class="danger-text" id="st-delall">Delete test entry…</button>' : ''}</div></details>` : '')}
         ${raw(s.archived_at && isAdmin() ? '<button class="btn primary" type="button" id="st-restore">Restore student</button>' : '')}</div></div>
@@ -719,6 +721,7 @@ function wireMonitor(box, s, reload) {
 
 function wireStudentActions(page, s, reload) {
   const $ = sel => page.querySelector(sel);
+  for (const b of [$('#st-ww'), $('#st-ww-badge')]) b?.addEventListener('click', () => wellWisherForm(s.id, s.student_name, reload));
   $('#st-flag')?.addEventListener('click', () => {
     if (s.flagged_at) {
       confirmBox({ title: 'Clear the flag?', message: s.flag_note, confirmLabel: 'Clear flag' }).then(async ok => { if (ok) { await api('DELETE', `/api/students/${s.id}/flag`, {}); toast('Flag cleared'); reload(); } });

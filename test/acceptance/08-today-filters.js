@@ -6,7 +6,7 @@ const test = h.sharedTest(() => {}, () => {});
 
 test('Today filters: groups per role, counts match the cards, every card in one group', async () => {
   const d = (await M.get('/api/today')).data;
-  assert.deepEqual(d.groups.map(g => g.key), ['classes', 'setup', 'calls', 'demos', 'fees', 'students', 'leave']);
+  assert.deepEqual(d.groups.map(g => g.key), ['classes', 'setup', 'calls', 'demos', 'fees', 'students', 'wellwishers', 'leave']);
   assert.equal(d.groups.find(g => g.key === 'setup').label, 'Admissions');
   for (const i of d.items) assert.ok(d.groups.some(g => g.key === i.group), `${i.label} → ${i.group}`);
   for (const g of d.groups) assert.equal(g.count, d.items.filter(i => i.group === g.key).length, g.key);

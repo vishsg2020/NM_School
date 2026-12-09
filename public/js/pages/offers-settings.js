@@ -44,8 +44,9 @@ export async function render(page) {
     </section>`;
 
   const reload = () => window.dispatchEvent(new Event('nm:rerender'));
-  const edit = o => {
+  const edit = async o => {
     const v = o || { kind: 'event', audience: 'all', active: 1 };
+    let wwLabels = []; try { wwLabels = await get('/api/ww-labels'); } catch { /* well-wishers not available */ }
     drawer({
       title: o ? 'Edit' : 'Add an event or offer',
       body: `<form id="of-form" novalidate>
@@ -58,6 +59,8 @@ export async function render(page) {
         <div class="grid2"><div class="field"><label for="of-url">Link</label><input id="of-url" name="link_url" maxlength="300" value="${esc(v.link_url || '')}" placeholder="https://www.nallamalayalam.in/…"></div>
           <div class="field"><label for="of-lbl">Button text</label><input id="of-lbl" name="link_label" maxlength="40" value="${esc(v.link_label || '')}" placeholder="See more"></div></div>
         <div class="field"><label for="of-aud">Who sees it</label><select id="of-aud" name="audience">${options([['all', 'All families'], ['active', 'Families with a running course']], v.audience)}</select></div>
+        ${wwLabels.length ? `<div class="field"><label for="of-ww">Share with well-wishers</label><select id="of-ww" name="ww_share">${options([['', 'No'], ['all', 'Yes: all well-wishers'], ...wwLabels.map(l => [l.key, `Yes: families labelled ${l.name}`])], v.ww_audience || '')}</select>
+          <div class="hint">Puts a "Share with well-wishers" card on Today until each family has been messaged or called.</div></div>` : ''}
         <label class="check"><input type="checkbox" name="active" ${v.active ? 'checked' : ''}> Showing</label>
       </form>`,
       foot: `${o ? '<button class="btn danger" type="button" id="of-del">Remove</button>' : ''}<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="of-form">Save</button>`,

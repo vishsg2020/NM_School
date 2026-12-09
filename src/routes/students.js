@@ -94,6 +94,10 @@ module.exports = (app, { db, access }) => {
     s.photo_file_id = files.find(f => f.kind === 'student_photo')?.id ?? null;
     s.device_check = await require('./device-check').forCandidate(db, s.candidate_id);
     if (s.device_check && req.user.role !== 'manager') delete s.device_check.token;
+    // Well-wisher: the labels for the Admin and Manager; for the teacher only whether a "Happy family" note is in.
+    const ww = await db.get('SELECT labels FROM well_wishers WHERE student_id = ?', [s.id]);
+    if (req.user.role === 'manager') s.well_wisher = ww ? { labels: ww.labels.split(',').filter(Boolean) } : null;
+    if (req.user.role === 'teacher') s.happy_family = ww ? 'yes' : (await db.get(`SELECT 1 AS x FROM well_wisher_suggestions WHERE student_id = ? AND status = 'Waiting'`, [s.id])) ? 'sent' : null;
     s.id_proof_file_id = req.user.role === 'manager' ? (files.find(f => f.kind === 'id_proof')?.id ?? null) : null;
     await require('../billing').issueReceipts(db, {}).catch(() => {});
     const rzp = require('../razorpay'); const live = (await require('../billing').liveState(db)).live;

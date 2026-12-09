@@ -188,11 +188,14 @@ module.exports = (app, { db, access }) => {
     // The next class still to update (before now, still Scheduled), for "Next class to update →".
     const todo = await db.get(`SELECT cl.id FROM classes cl WHERE cl.status = 'Scheduled' AND cl.scheduled_at < @now ${isMgr ? '' : 'AND cl.teacher_id = @tid'}
       AND cl.id <> @cur ORDER BY cl.scheduled_at LIMIT 1`, { now: istOf(now), tid: req.user.teacher_id || -1, cur: today ? today.id : -1 });
+    // Teacher: whether their "♥ Happy family" note is in (or the family is already a well-wisher).
+    const happy = req.user.role === 'teacher' ? ((await db.get('SELECT 1 AS x FROM well_wishers WHERE student_id = ?', [s.id])) ? 'yes'
+      : (await db.get(`SELECT 1 AS x FROM well_wisher_suggestions WHERE student_id = ? AND status = 'Waiting'`, [s.id])) ? 'sent' : 'no') : undefined;
     res.set('Cache-Control', 'no-store');
     res.json({
       picked: !!picked, next_todo: todo ? todo.id : null,
       now, start_before: START_BEFORE, no_show_after: NO_SHOW_AFTER,
-      student: { id: s.id, name: s.student_name, first: s.first_name || s.student_name.split(' ')[0], age: s.age, ml_home: s.ml_home, parent: s.parent_name, family_zone: s.family_tz || null, family_now: zoneNow },
+      student: { id: s.id, name: s.student_name, first: s.first_name || s.student_name.split(' ')[0], age: s.age, ml_home: s.ml_home, parent: s.parent_name, family_zone: s.family_tz || null, family_now: zoneNow, happy_family: happy },
       grad_ids,
       course: e ? { id: e.id, course: e.course, class_mode: e.class_mode, status: e.status, total: e.total_classes, done: e.completed_classes, teacher: e.teacher_name, meet_link: !!e.meet_link } : null,
       today: withMs(today), last: last || null, next: next.map(withMs), tips,

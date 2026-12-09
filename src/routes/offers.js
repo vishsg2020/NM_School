@@ -4,6 +4,7 @@
 const { audit } = require('../audit');
 const { bad, notFound, str, oneOf, int, idParam, bool, isValidDate, isValidDateTime, today } = require('../util');
 const AC = require('../after-course');
+const WW = require('./well-wishers');
 
 const REF_KEY = 'family_referral';
 const REF_DEFAULTS = {
@@ -65,15 +66,18 @@ module.exports = (app, { db, access }) => {
   const mgr = access.perm('students', { manager: true });
 
   app.get('/api/offers', mgr, async (_req, res) => {
-    const rows = await db.all(`SELECT o.*, u.name AS created_by_name, (SELECT COUNT(*)::int FROM family_offer_interest i WHERE i.offer_id = o.id) AS interested
+    const rows = await db.all(`SELECT o.*, u.name AS created_by_name, (SELECT COUNT(*)::int FROM family_offer_interest i WHERE i.offer_id = o.id) AS interested,
+        (SELECT sh.audience FROM ww_shares sh WHERE sh.offer_id = o.id) AS ww_audience
       FROM family_offers o LEFT JOIN users u ON u.id = o.created_by ORDER BY o.active DESC, COALESCE(o.event_at, o.created_at) DESC`);
     res.json({ offers: rows, referral: await referral(db), default_message: REF_DEFAULTS.message, today: today() });
   });
   app.post('/api/offers', mgr, async (req, res) => {
     const o = readOffer(req.body);
+    const ww = await WW.readAudience(db, req.body.ww_share);
     const r = await db.get(`INSERT INTO family_offers (kind, title, body, event_at, starts_on, ends_on, link_url, link_label, audience, active, created_by)
       VALUES (@kind, @title, @body, @event_at, @starts_on, @ends_on, @link_url, @link_label, @audience, @active, @by) RETURNING *`, { ...o, by: req.user.id });
     await audit(db, req.user, 'family_offer', r.id, 'created', null, o);
+    await WW.syncOffer(db, req.user, r, ww);
     res.status(201).json(r);
   });
   app.put('/api/offers/:id', mgr, async (req, res) => {
@@ -81,9 +85,11 @@ module.exports = (app, { db, access }) => {
     const before = await db.get('SELECT * FROM family_offers WHERE id = ?', [id]);
     if (!before) throw notFound('Offer');
     const o = readOffer(req.body);
+    const ww = await WW.readAudience(db, req.body.ww_share);
     const r = await db.get(`UPDATE family_offers SET kind=@kind, title=@title, body=@body, event_at=@event_at, starts_on=@starts_on, ends_on=@ends_on,
       link_url=@link_url, link_label=@link_label, audience=@audience, active=@active, updated_at=now_iso() WHERE id=@id RETURNING *`, { ...o, id });
     await audit(db, req.user, 'family_offer', id, 'updated', before, o);
+    await WW.syncOffer(db, req.user, r, ww);
     res.json(r);
   });
   app.delete('/api/offers/:id', mgr, async (req, res) => {

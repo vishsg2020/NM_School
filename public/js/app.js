@@ -12,6 +12,7 @@ import * as reports from './pages/reports.js';
 import * as awardsPage from './pages/awards.js';
 import { renderMyHours, renderSuggestions, renderTeacherSuggestions } from './pages/teacher-self.js';
 import { renderMyProfile } from './pages/my-profile.js';
+import { renderWellWishers } from './pages/well-wishers.js';
 import { renderKit } from './pages/kit.js';
 import * as users from './pages/users.js';
 import * as settings from './pages/settings.js';
@@ -46,6 +47,7 @@ const NAV = [
   { group: 'Students & families', items: [
     { path: 'students', label: 'Students', area: 'students' },
     { path: 'parents', label: 'Parents', area: 'students', manager: true },
+    { path: 'well-wishers', label: '♥ Well-wishers', area: 'students', manager: true },
     { path: 'payments', label: 'Payments', area: 'payments', badge: 'reminders_today' },
     SHARE,
   ] },
@@ -100,6 +102,7 @@ const ROUTES = {
   reports: reports.render,
   awards: awardsPage.render,
   'my-profile': renderMyProfile,
+  'well-wishers': renderWellWishers,
   kit: renderKit,
   'my-hours': renderMyHours,
   suggestions: renderSuggestions,
