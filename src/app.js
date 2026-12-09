@@ -41,6 +41,7 @@ function createApp(realDb) {
   app.use('/api/calls/import', express.json({ limit: '6mb' })); // sheet .xlsx as base64
   app.use('/api/teacher-join/file', express.json({ limit: '6mb' })); // teacher registration: photos and the ID proof
   app.use('/api/my/profile/file', express.json({ limit: '6mb' })); // My profile: photos and the ID proof
+  app.use('/api/kit', express.json({ limit: '6mb' })); // Teacher kit: learning aid files, the Meet background and logo
   // NM Office change notices are signed over the raw body.
   app.use('/api/hooks/nm-office', express.json({ limit: '50kb', verify: (req, _res, buf) => { req.rawBody = buf; } }));
   app.use('/api/hooks/razorpay', express.json({ limit: '200kb', verify: (req, _res, buf) => { req.rawBody = buf; } }));
@@ -120,12 +121,15 @@ function createApp(realDb) {
   require('./routes/family').publicRoutes(app, ctx);
   require('./routes/teacher-join').publicRoutes(app, ctx);
   require('./routes/royalty').publicRoutes(app, ctx);
+  require('./routes/device-check').publicRoutes(app, ctx);
   app.use('/api', requireAuth);
   require('./routes/users')(app, ctx);
   require('./routes/teachers')(app, ctx);
   require('./routes/teacher-join')(app, ctx);
   require('./routes/teacher-requests')(app, ctx);
   require('./routes/teacher-profile')(app, ctx);
+  require('./routes/teacher-kit')(app, ctx);
+  require('./routes/device-check')(app, ctx);
   require('./routes/candidates')(app, ctx);
   require('./routes/admissions')(app, ctx);
   require('./routes/payments')(app, ctx);
@@ -172,6 +176,8 @@ function createApp(realDb) {
   app.get('/m/:token', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'monitor.html')));
   app.get('/c/:token', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'leave.html')));
   app.get('/r/:token', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'royalty.html'))); // royalty receiver approves a payment
+  app.get('/d/:token', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'device-check.html'))); // family device check
+  app.get(/^\/whiteboard\/?$/, (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'whiteboard.html'))); // Teacher kit whiteboard
   app.get(/^\/stories\/books\/?$/, (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'stories-books.html')));
   app.get(/^\/stories\/teachers\/?$/, (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'stories-teachers.html')));
   app.get(/^\/stories\/before-now\/?$/, (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'stories-before-now.html')));

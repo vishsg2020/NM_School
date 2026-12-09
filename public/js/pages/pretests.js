@@ -1,5 +1,6 @@
 // Student Onboarding: the queue, the candidate page (journey, next step, delete) and the pre-test result form.
 import { state, api, get, esc, html, raw, pill, fmtDT, fmtStamp, fmtTime, table, drawer, onSubmit, options, opt, teacherOptions, setQuery, can, toast, go, stateBox, copyText, todayLocal, fmtDate, confirmBox, linkedFilters, wireLinked, clearLinked, isAdmin } from '../core.js';
+import { mountDevicePanel } from '../device-panel.js';
 import { openAdmission } from './admissions.js';
 import { familyAfter, shortName } from '../tz.js';
 import { wantPanel, wireWantPanel } from '../suggest.js';
@@ -324,6 +325,7 @@ export async function renderCandidate(page, { id }) {
     <div class="cols-3">
       <div class="stack">
         <section class="panel" id="result-panel"></section>
+        <div id="dvc-panel"></div>
         ${raw(can('teacher') ? '' : wantPanel(c))}
         ${raw(fold(whatsappPanel(c), c.whatsapp_group_at ? '✓ Created' : 'Not made yet'))}
         ${raw(c.onboarding === 'demo' ? fold(meetPanel(c), c.meet_link ? 'Link ready' : 'No link yet') : '')}
@@ -348,6 +350,7 @@ export async function renderCandidate(page, { id }) {
       </section>
     </div>`;
   const reload = () => renderCandidate(page, { id });
+  mountDevicePanel(page.querySelector('#dvc-panel'), c.id, { canSend: can('manager', 'sales') && c.status !== 'Cancelled' });
   wireMeetButtons(page, c); wireWhatsapp(page, c, reload); wireSteps(page, reload);
   wireOutcomes(page, () => c, () => reload());
   page.querySelector('[data-oc-ready]')?.addEventListener('click', async ev => {

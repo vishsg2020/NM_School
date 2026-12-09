@@ -9,9 +9,20 @@ import { calledForm } from './today.js';
 import { mountGraduation } from '../graduation.js';
 import { feeLabel } from '../shared.js';
 import { openWaRound } from '../wa-round.js';
+import { waNumber } from '../share.js';
+import { devicePanel } from '../device-panel.js';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const slotText = e => (e.slot_days ? `${e.slot_days.split(',').map(d => DAYS[d]).join(', ')} at ${fmtTime(e.slot_time)} IST` : '—');
+
+/** The open payment link under a pending fee: amount, valid till, the link, and Send on WhatsApp / Copy / Change. */
+function linkRow(e, p) {
+  if (!p || !p.link || p.status !== 'Pending') return '';
+  const l = p.link;
+  return `<tr class="pl-row"><td colspan="6"><div class="pl-box"><div class="pl-txt"><b>${l.mode === 'test' ? 'Test link' : 'Link ready'}</b> · ${esc(inr(l.amount))} · valid till ${esc(fmtDate(l.expires_at))} · <a href="${esc(l.short_url)}" target="_blank" rel="noopener">${esc(l.short_url.replace(/^https?:\/\//, ''))}</a>
+    <div class="small muted">Made${l.created_by_name ? ` by ${esc(l.created_by_name)}` : ' from the family page'}, ${esc(fmtStamp(l.created_at))}</div></div>
+    <div class="pl-btns"><button class="btn small primary" type="button" data-plwa="${p.id}">Send on WhatsApp</button><button class="btn small" type="button" data-plcopy="${esc(l.short_url)}">Copy</button><button class="btn small" type="button" data-plink="${p.id}">Change</button></div></div></td></tr>`;
+}
 
 export async function renderList(page, { query }) {
   let savedSort = null; try { savedSort = localStorage.getItem('nm.students.sort'); } catch { /* private mode */ }
@@ -158,6 +169,7 @@ export async function renderProfile(page, { id, query = {} }) {
       <div class="stack" id="enrollments"></div>
       <div class="stack">
         ${raw(isMgr && !s.archived_at ? '<section class="panel" id="fam-box"><h2>Links for this family</h2><p class="muted small">Loading…</p></section>' : '')}
+        <div id="dvc-panel"></div>
         <section class="panel"><div class="row"><h2>Details</h2><span class="spacer"></span>${raw(isMgr ? '<button class="btn small" type="button" id="edit-ident">Edit ID &amp; photos</button>' : '')}</div><dl class="facts">
           <dt>Student ID</dt><dd>${s.student_code}</dd>
           ${raw(isMgr ? `<dt>Aadhaar</dt><dd>${s.aadhaar_last4 ? 'XXXX XXXX ' + esc(s.aadhaar_last4) : '—'}</dd>` : '')}
@@ -183,6 +195,8 @@ export async function renderProfile(page, { id, query = {} }) {
   }));
   page.querySelector('#st-delall')?.addEventListener('click', async () => (await import('./pretests.js')).deleteEverythingForm({ candidate_id: s.candidate_id, student_name: s.student_name }));
   if (page.querySelector('#fam-box')) familyBox(page.querySelector('#fam-box'), s);
+  // The family's device check (camera, sound, internet …): the teacher sees it before class; Sales and the Manager can send it.
+  if (s.device_check || isMgr) devicePanel(page.querySelector('#dvc-panel'), s.device_check, { candidateId: s.candidate_id, canSend: isMgr && !s.archived_at, onChange: reload });
   wireStudentActions(page, s, reload);
   const wrap = page.querySelector('#enrollments');
   if (!s.enrollments.length) {
@@ -230,11 +244,11 @@ export async function renderProfile(page, { id, query = {} }) {
           { label: 'Status', cell: p => (p.status === 'Pending' && p.date < today ? pill('Overdue') : pill(p.status)).__raw },
           { label: 'Date', cell: p => `${esc(fmtDate(p.date))}<span class="sub">${p.status === 'Paid' ? 'received' : 'due'}${p.status === 'Pending' && s.fee_reminder && addDays(p.date, -s.fee_reminder.before) >= today ? ` · reminder ${esc(fmtDate(addDays(p.date, -s.fee_reminder.before)))}` : ''}</span>` },
           { label: 'Method', cell: p => esc([p.method, p.reference].filter(Boolean).join(' · ') || '—') },
-          { label: '', cls: 'cell-actions', cell: p => (p.status === 'Pending' && s.pay_links ? `<button class="btn small primary" type="button" data-plink="${p.id}" data-enr="${e.id}">Payment link</button> ` : '')
+          { label: '', cls: 'cell-actions', cell: p => (p.status === 'Pending' && s.pay_links && !p.link ? `<button class="btn small primary" type="button" data-plnow="${p.id}" data-enr="${e.id}" title="Makes the link at once: the fee (+ GST), valid a week after the due date">Payment link</button> ` : '')
             + (p.status === 'Paid' && p.receipt_no ? `<a class="btn small" href="/api/payments/${p.id}/receipt" target="_blank" rel="noopener" title="${esc(p.receipt_no)}">Receipt</a> ` : '')
             + `<button class="btn small" type="button" data-pay="${p.id}">Update</button>`
             + (e.status === 'Terminated' && p.status === 'Pending' ? ` <button class="btn small" type="button" data-waive="${p.id}">Waive</button>` : '') },
-        ], e.payments))}
+        ], e.payments, { rowAttr: p => `data-prow="${p.id}"` }).replace(/(<tr data-prow="(\d+)"[\s\S]*?<\/tr>)/g, (row, _m, id) => row + linkRow(e, e.payments.find(p => String(p.id) === id))))}
         ${raw(e.money.waived ? `<p class="small muted">Waived: ${esc(inr(e.money.waived))} (no longer owed).</p>` : '')}
         <p></p><div class="row"><button class="btn small" type="button" data-act="fee">Edit fee plan</button><button class="btn small" type="button" data-act="hist">Enrollment history</button></div>` : '')}
       ${raw(evaluationBlock(e, isMgr))}
@@ -283,7 +297,21 @@ export async function renderProfile(page, { id, query = {} }) {
     const e = s.enrollments.find(x => String(x.id) === panel.dataset.enr);
     const act = ev.target.closest('[data-act]')?.dataset.act;
     const pl = ev.target.closest('[data-plink]');
-    if (pl) { const en = s.enrollments.find(x => String(x.id) === pl.dataset.enr); const p = en.payments.find(x => String(x.id) === pl.dataset.plink); paymentLinkForm({ ...p, student_name: s.student_name }, null); return; }
+    if (pl) { const p = e.payments.find(x => String(x.id) === pl.dataset.plink); paymentLinkForm({ ...p, student_name: s.student_name }, reload); return; }
+    const now = ev.target.closest('[data-plnow]');
+    if (now) { now.disabled = true; api('POST', `/api/payments/${now.dataset.plnow}/link`, {}).then(r => { toast(r.mode === 'test' ? 'Test link ready' : 'Payment link ready'); reload(); }).catch(err => { now.disabled = false; toast(err.message, 'error'); }); return; }
+    const wa = ev.target.closest('[data-plwa]');
+    if (wa) { // opened now so the browser doesn't block it; the same link is reused
+      const w = window.open('', '_blank');
+      api('POST', `/api/payments/${wa.dataset.plwa}/link`, {}).then(r => {
+        const msg = r.message || `Namaskaram! Pay the Nalla Malayalam Language Academy fee securely online (UPI, cards, net banking): ${r.url}`;
+        const url = `https://wa.me/${waNumber(r.phone || s.phone || '')}?text=${encodeURIComponent(msg)}`;
+        if (w) w.location = url; else location.href = url;
+      }).catch(err => { if (w) w.close(); toast(err.message, 'error'); });
+      return;
+    }
+    const cp = ev.target.closest('[data-plcopy]');
+    if (cp) { copyText(cp.dataset.plcopy, 'Link copied'); return; }
     const pay = ev.target.closest('[data-pay]');
     const waive = ev.target.closest('[data-waive]');
     if (waive) waiveForm(e.payments.find(p => String(p.id) === waive.dataset.waive), reload);
@@ -659,7 +687,7 @@ async function applyEvaluation(e, s, after) {
     scheduleForm({ ...r, student_name: s.student_name }, after);
   } catch (err) { toast(err.message, 'error'); }
 }
-function materialForm(e, after) {
+export function materialForm(e, after) {
   drawer({
     title: 'Study material sent',
     body: html`<form id="mt-form" novalidate><p class="small">${e.material_address}</p>

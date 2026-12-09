@@ -113,6 +113,18 @@
   to = "/royalty.html"
   status = 200
 
+# Family device check: the family tests camera, microphone, sound and internet before class (no login).
+[[redirects]]
+  from = "/d/*"
+  to = "/device-check.html"
+  status = 200
+
+# Teacher kit: the whiteboard (four-line paper) teachers share in Meet.
+[[redirects]]
+  from = "/whiteboard"
+  to = "/whiteboard.html"
+  status = 200
+
 # Family login (sign-in link, registration, family home). Must come before the app shell below.
 [[redirects]]
   from = "/sso"

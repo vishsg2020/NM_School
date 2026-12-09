@@ -92,12 +92,19 @@ module.exports = (app, { db, access }) => {
       WHERE cl.enrollment_id = ANY(?::int[]) ORDER BY cl.scheduled_at DESC LIMIT 200`, [ids]) : [];
     const files = await db.all(`SELECT id, kind FROM pretest_files WHERE candidate_id = ? AND kind IN ('student_photo','id_proof') ORDER BY id DESC`, [s.candidate_id]);
     s.photo_file_id = files.find(f => f.kind === 'student_photo')?.id ?? null;
+    s.device_check = await require('./device-check').forCandidate(db, s.candidate_id);
+    if (s.device_check && req.user.role !== 'manager') delete s.device_check.token;
     s.id_proof_file_id = req.user.role === 'manager' ? (files.find(f => f.kind === 'id_proof')?.id ?? null) : null;
     await require('../billing').issueReceipts(db, {}).catch(() => {});
     const rzp = require('../razorpay'); const live = (await require('../billing').liveState(db)).live;
     const pay_links = req.user.role === 'manager' && rzp.configured() && (live || req.user.access_role === 'admin');
     if (req.user.role === 'manager') { // receipt numbers may have just been issued
       for (const e of enrollments) if (e.payments) for (const p of e.payments) if (p.status === 'Paid' && !p.receipt_no) p.receipt_no = (await db.get('SELECT receipt_no FROM payments WHERE id = ?', [p.id]) || {}).receipt_no;
+    }
+    if (pay_links) { // the open payment link under each pending fee (made once, shown until paid or expired)
+      const pend = enrollments.flatMap(e => (e.payments || []).filter(p => p.status === 'Pending').map(p => p.id));
+      const links = await require('../paylinks').openLinks(db, pend);
+      for (const e of enrollments) for (const p of e.payments || []) if (links[p.id]) p.link = links[p.id];
     }
     const rs = await require('../reminders').schedule(db).catch(() => null);
     res.json({ ...s, result, enrollments, classes, pay_links, pay_live: live, fee_reminder: rs && rs.enabled ? { before: rs.before, email: rs.email } : null });

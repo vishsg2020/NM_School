@@ -377,6 +377,14 @@ test('Round 3: business & GST settings, numbered PDF receipts, Razorpay links + 
     assert.equal(created.body.amount, 531000); assert.equal(created.body.currency, 'INR'); assert.equal(created.body.customer.contact, '+971507654321');
     assert.equal(created.auth, 'Basic ' + Buffer.from('rzp_test_abc123:sec').toString('base64'));
     assert.equal((await M.post(`/api/payments/${fin.id}/link`, {})).data.reused, true, 'same link while valid');
+    // One tap: valid until a week after the due date (at least a week from today), kept under the fee on the student page.
+    const finRow = await db.get('SELECT date FROM payments WHERE id = ?', [fin.id]);
+    const wk = d => new Date(Date.parse(d + 'T00:00:00Z') + 7 * 864e5).toISOString().slice(0, 10);
+    assert.equal(r.data.expires_at, [wk(require('../../src/util').today()), wk(finRow.date)].sort().pop());
+    assert.equal((await M.post(`/api/payments/${fin.id}/link`, {})).data.phone, '+971 50 765 4321');
+    const stPage = (await M.get(`/api/students/${enr.student_id}`)).data;
+    const shown = stPage.enrollments.flatMap(x => x.payments).find(x => x.id === fin.id).link;
+    assert.equal(shown.short_url, 'https://rzp.io/i/t1'); assert.equal(shown.amount, 5310); assert.ok(shown.created_by_name);
 
     // Go live with live keys.
     process.env.RAZORPAY_KEY_ID = 'rzp_live_xyz789';

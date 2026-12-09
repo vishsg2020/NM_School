@@ -1,4 +1,5 @@
 import { api, get, esc, html, raw, drawer, closeDrawer, onSubmit, options, toast, fmtTime, fmtDate, WEEKDAYS, confirmBox, ApiError, canEdit, can, copyText, stateBox, setQuery } from '../core.js';
+import { renderKitAdmin, onboardingDrawer } from './kit.js';
 import { shrinkImage, guessType, toBase64 } from '../files.js';
 import { mountHours, summaryLines } from '../hours-picker.js';
 
@@ -126,7 +127,7 @@ function setupLine(t) {
 /** Something to act on (the Needs attention filter). */
 const needsAttention = t => !t.login_email || !t.setup_day || ['fail', 'skipped'].includes(t.setup_result) || (t.late_starts || 0) > 0 || shortDays(t).length > 0 || !t.hours.length;
 
-function teacherCard(t, tab) {
+function teacherCard(t, tab, onb) {
   const tags = [t.supports_1to1 && '1:1', t.supports_3to1 && 'Groups', ...(t.levels ? t.levels.split(',') : ['All levels'])].filter(Boolean);
   const wa = waLink(t.phone);
   const short = shortDays(t);
@@ -135,7 +136,8 @@ function teacherCard(t, tab) {
   const cap = t.monthly_capacity;
   const pct = cap ? Math.min(100, Math.round((t.sessions_this_month / cap) * 100)) : 0;
   const status = tab === 'pipeline'
-    ? [dot(lg.tone, lg.text), dot(t.checked === 'Demo class done' ? 'g' : t.checked === 'Interview done' ? 'a' : 'n', esc(t.checked || 'Not checked yet'))]
+    ? [dot(lg.tone, lg.text), dot(t.checked === 'Demo class done' ? 'g' : t.checked === 'Interview done' ? 'a' : 'n', esc(t.checked || 'Not checked yet')),
+      ...(onb ? [dot(onb.done === onb.total ? 'g' : 'a', `Onboarding ${onb.done} of ${onb.total} · <button class="linkish" type="button" data-onb="${t.id}">Checklist</button>`)] : [])]
     : [dot(lg.tone, lg.text), (() => { const x = setupLine(t); return dot(x.tone, x.text); })(),
       ...(t.late_starts !== undefined ? [t.late_starts ? dot(t.late_starts >= 3 ? 'r' : 'a', `${t.late_starts} late start${t.late_starts === 1 ? '' : 's'} this month · about ${t.late_avg_min} min`) : dot('g', 'No late starts this month')] : [])];
   return `<article class="tl-card" aria-label="${esc(t.name)}">
@@ -160,16 +162,18 @@ function teacherCard(t, tab) {
 
 export async function render(page, { query = {} } = {}) {
   const all = await get('/api/teachers');
-  const tab = ['pipeline', 'inactive'].includes(query.tab) ? query.tab : 'teaching';
+  const tab = ['pipeline', 'inactive', 'kit'].includes(query.tab) ? query.tab : 'teaching';
   const groups = { teaching: all.filter(t => t.active), pipeline: all.filter(t => !t.active && t.pipeline), inactive: all.filter(t => !t.active && !t.pipeline) };
-  const rows = groups[tab];
+  const rows = groups[tab] || [];
   const f = { q: query.q || '', type: ['Regular', 'Freelance', 'attention'].includes(query.type) ? query.type : '', level: LEVELS.includes(query.level) ? query.level : '' };
   const attention = rows.filter(needsAttention).length;
+  const onb = tab === 'pipeline' ? await get('/api/teacher-onboarding').catch(() => ({})) : {};
   page.innerHTML = `<div class="page-head"><div><h1>Teachers</h1>
     <div class="sub">Working hours say when a teacher is on duty. Availability slots are the windows open for booking. Monthly capacity is the planning limit for teaching sessions.</div></div>
     <div class="actions"><button class="btn primary" type="button" id="add-t">Add teacher</button></div></div>
-    <div class="tabs" role="tablist">${[['teaching', 'Teaching'], ['pipeline', 'Pipeline'], ['inactive', 'Inactive']].map(([k, l]) =>
-      `<a role="tab" class="tab ${k === tab ? 'on' : ''}" aria-selected="${k === tab}" href="#/teachers${k === 'teaching' ? '' : '?tab=' + k}">${l} (${groups[k].length})</a>`).join('')}</div>
+    <div class="tabs" role="tablist">${[['teaching', 'Teaching'], ['pipeline', 'Pipeline'], ['inactive', 'Inactive'], ['kit', 'Teacher kit']].map(([k, l]) =>
+      `<a role="tab" class="tab ${k === tab ? 'on' : ''}" aria-selected="${k === tab}" href="#/teachers${k === 'teaching' ? '' : '?tab=' + k}">${l}${groups[k] ? ` (${groups[k].length})` : ''}</a>`).join('')}</div>
+    ${tab === 'kit' ? '<div id="kit-admin" class="stack"><p class="muted">Loading…</p></div>' : ''}
     ${tab === 'pipeline' ? '<p class="notice info">New teachers (they wait here after registering from the link) and freelance teachers who are ready but have no students yet. They don\'t show in Free class times or the class planner, and can\'t sign in, until you check their details and press <b>Start teaching</b>.</p>' : ''}
     <div id="t-hours"></div>
     ${rows.length ? `<div class="tl-tools" role="search">
@@ -180,13 +184,19 @@ export async function render(page, { query = {} } = {}) {
     </div>` : ''}
     <div id="t-list"></div>
     ${tab === 'teaching' && rows.length ? '<p class="small muted">Capacity = teaching sessions a month (a 3:1 group with three students is one session); going over shows a warning and does not block scheduling.</p>' : ''}`;
+  if (tab === 'kit') {
+    page.querySelectorAll('#t-hours, #t-list').forEach(x => x.remove());
+    page.querySelector('#add-t').addEventListener('click', () => quickForm(() => render(page, { query })));
+    renderKitAdmin(page.querySelector('#kit-admin'));
+    return;
+  }
   const list = page.querySelector('#t-list');
   const draw = () => {
     const q = f.q.trim().toLowerCase();
     const shown = rows.filter(t => (!q || `${t.name} ${t.phone || ''} ${t.email || ''} ${t.login_email || ''}`.toLowerCase().includes(q))
       && (!f.type || (f.type === 'attention' ? needsAttention(t) : t.employment_type === f.type))
       && (!f.level || !t.levels || t.levels.split(',').includes(f.level)));
-    list.innerHTML = shown.length ? `<div class="tl-list">${shown.map(t => teacherCard(t, tab)).join('')}</div>`
+    list.innerHTML = shown.length ? `<div class="tl-list">${shown.map(t => teacherCard(t, tab, onb[t.id])).join('')}</div>`
       : stateBox('empty', rows.length ? 'No teacher matches' : tab === 'pipeline' ? 'Nobody in the pipeline' : tab === 'inactive' ? 'No inactive teachers' : 'No teachers yet',
         rows.length ? 'Clear the search or the filter.' : tab === 'pipeline' ? 'Add teacher: they register from the link and wait here for you to review.' : tab === 'teaching' ? 'Add teachers before assigning pre-tests or classes.' : '');
     list.querySelectorAll('[data-w]').forEach(x => { x.style.width = `${Math.max(2, Number(x.dataset.w))}%`; });
@@ -204,10 +214,13 @@ export async function render(page, { query = {} } = {}) {
   page.querySelector('#add-t').addEventListener('click', () => quickForm(reload));
   hourRequests(page.querySelector('#t-hours'), reload);
   list.addEventListener('click', async e => {
+    const ob = e.target.closest('[data-onb]');
+    if (ob) { onboardingDrawer(ob.dataset.onb, reload); return; }
     const st = e.target.closest('[data-start]');
     if (st) {
       const t = rows.find(x => String(x.id) === st.dataset.start);
-      const ok = await confirmBox({ title: `Start teaching: ${t.name}?`, message: `${esc(t.name)} moves to Teaching and shows in Free class times, the class planner and teacher lists.${t.login_email ? ` Their login (${esc(t.login_email)}) starts working.` : ' Send the registration link, or create a login on the Users page, if they need to sign in.'}`, confirmLabel: 'Start teaching' });
+      const o = onb[t.id]; const left = o ? o.total - o.done : 0;
+      const ok = await confirmBox({ title: `Start teaching: ${t.name}?`, message: `${left ? `<b>${left} onboarding step${left === 1 ? ' is' : 's are'} not ticked yet</b> (Checklist). ` : ''}${esc(t.name)} moves to Teaching and shows in Free class times, the class planner and teacher lists.${t.login_email ? ` Their login (${esc(t.login_email)}) starts working.` : ' Send the registration link, or create a login on the Users page, if they need to sign in.'}`, confirmLabel: 'Start teaching' });
       if (!ok) return;
       await api('POST', `/api/teachers/${t.id}/start`, {}); toast(`${t.name} is now teaching`); reload(); return;
     }

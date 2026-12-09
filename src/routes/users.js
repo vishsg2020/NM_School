@@ -10,7 +10,8 @@ const PUBLIC = 'u.id, u.name, u.email, u.role, u.teacher_id, u.active, u.created
 module.exports = (app, { db, access, auth }) => {
   const { perm, requireAdmin: admin } = access;
   // Who is signed in, plus what their role may see and change (the menu and buttons follow this; the server checks it again).
-  app.get('/api/me', async (req, res) => res.json({ user: { ...req.user, perms: await access.permsFor(req.user.access_role) } }));
+  app.get('/api/me', async (req, res) => res.json({ user: { ...req.user, perms: await access.permsFor(req.user.access_role),
+    ...(req.user.teacher_id ? { kit: (await require('../teacher-kit').settings(db)).kit_for_teachers } : {}) } }));
 
   app.post('/api/me/password', async (req, res) => {
     const u = await db.get('SELECT * FROM users WHERE id = ?', [req.user.id]);

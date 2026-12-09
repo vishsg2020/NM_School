@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <title>Whiteboard · Nalla Malayalam Language Academy</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/img/favicon.png" type="image/png">
+  <meta name="theme-color" content="#6ABD45">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/js/whiteboard.js"></script>
+</head>
+<body class="wb-body">
+  <header class="wb-bar" role="toolbar" aria-label="Whiteboard tools">
+    <img src="/img/mark-green.png" alt="Nalla Malayalam Language Academy" class="wb-mark" width="160" height="164">
+    <div class="wb-group" role="group" aria-label="Pen colour">
+      <button type="button" class="wb-col on" data-col="#1f2a25" aria-label="Black"></button>
+      <button type="button" class="wb-col c-blue" data-col="#1d4ed8" aria-label="Blue"></button>
+      <button type="button" class="wb-col c-red" data-col="#c81e1e" aria-label="Red"></button>
+      <button type="button" class="wb-col c-green" data-col="#2e6a1c" aria-label="Green"></button>
+      <button type="button" class="wb-col c-orange" data-col="#e07a00" aria-label="Orange"></button>
+    </div>
+    <div class="wb-group" role="group" aria-label="Pen size">
+      <button type="button" class="wb-btn" data-size="3" aria-label="Thin pen">Thin</button>
+      <button type="button" class="wb-btn on" data-size="6" aria-label="Medium pen">Medium</button>
+      <button type="button" class="wb-btn" data-size="12" aria-label="Thick pen">Thick</button>
+    </div>
+    <div class="wb-group">
+      <button type="button" class="wb-btn" id="wb-eraser" aria-pressed="false">Eraser</button>
+      <button type="button" class="wb-btn" id="wb-undo">Undo</button>
+      <button type="button" class="wb-btn" id="wb-clear">Clear</button>
+    </div>
+    <label class="wb-paper">Paper <select id="wb-paper"><option value="four">Four lines</option><option value="plain">Plain</option><option value="squares">Squares</option></select></label>
+  </header>
+  <canvas id="wb" aria-label="Whiteboard: draw with the mouse, a finger or a pen"></canvas>
+</body>
+</html>

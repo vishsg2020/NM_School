@@ -31,7 +31,8 @@ async function ensureLink(db, paymentId, { user = null, amount = null, expiresOn
   if (p.status !== 'Pending') throw bad('This fee is already ' + p.status);
   const want = amount != null ? Math.round(Number(amount)) : await chargeFor(db, p);
   if (!(want >= 1)) throw bad('Amount should be at least ₹1', { field: 'Amount (₹)' });
-  const until = expiresOn || addDays(today(), LINK_DAYS);
+  // By default the link stays open until a week after the due date (and at least a week from today).
+  const until = expiresOn || [addDays(today(), LINK_DAYS), p.date ? addDays(String(p.date).slice(0, 10), LINK_DAYS) : ''].sort().pop();
   const mode = rzp.mode();
   const old = await db.get(`SELECT * FROM payment_links WHERE payment_id = ? AND status = 'created' ORDER BY id DESC LIMIT 1`, [p.id]);
   if (old && old.amount === want && old.expires_at >= today() && old.mode === mode && (!expiresOn || old.expires_at === expiresOn)) return { ...old, reused: true, payment: p };
@@ -83,4 +84,13 @@ async function closeLinks(db, paymentId) {
   }
 }
 
-module.exports = { ensureLink, markPaid, closeLinks, chargeFor, paymentRow, LINK_DAYS };
+/** The open link for each of these fees (for the student page). */
+async function openLinks(db, paymentIds) {
+  if (!paymentIds.length) return {};
+  const rows = await db.all(`SELECT DISTINCT ON (l.payment_id) l.payment_id, l.short_url, l.amount, l.expires_at, l.mode, l.created_at, u.name AS created_by_name
+    FROM payment_links l LEFT JOIN users u ON u.id = l.created_by
+    WHERE l.payment_id = ANY(?::int[]) AND l.status = 'created' AND l.expires_at >= ? AND l.mode = ? ORDER BY l.payment_id, l.id DESC`, [paymentIds, today(), rzp.mode()]);
+  return Object.fromEntries(rows.map(r => [r.payment_id, r]));
+}
+
+module.exports = { ensureLink, markPaid, closeLinks, chargeFor, paymentRow, openLinks, LINK_DAYS };

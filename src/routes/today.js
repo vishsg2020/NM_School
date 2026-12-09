@@ -232,6 +232,20 @@ module.exports = (app, { db, access }) => {
             sub: `${PART[r.section]}${keys.length ? `: ${keys.length} change${keys.length === 1 ? '' : 's'}` : ''}`, action: { type: 'profile', id: r.id, label: 'Review', primary: true } });
         }
       }
+      // Study books not sent and classes start within a week (or have started): the books should be there for class 1.
+      const td = today(); const soon = addDays(td, 7);
+      const books = await db.all(`SELECT e.id, e.student_id, e.course, e.class_mode, e.start_date, e.material_address, c.student_name,
+          (SELECT MIN(cl.scheduled_at) FROM classes cl WHERE cl.enrollment_id = e.id AND cl.status <> 'Cancelled') AS first_at
+        FROM enrollments e JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id
+        WHERE e.material_status = 'Pending' AND s.archived_at IS NULL AND e.status IN ('Active', 'Upcoming') AND e.start_date <= ? ORDER BY e.start_date, e.id`, [soon]);
+      for (const r of books) {
+        const first = String(r.first_at || r.start_date || '').slice(0, 10);
+        const days = Math.round((Date.parse(first) - Date.parse(td)) / 864e5);
+        const place = String(r.material_address || '').split(/[,\n]/).map(x => x.trim()).filter(Boolean).slice(-2).join(', ');
+        add(days < 0 ? 'overdue' : 'today', { kind: 'other', label: 'Books not sent', title: `${r.student_name} · ${r.course} ${r.class_mode}`,
+          sub: `${days < 0 ? `Classes started ${dd(first)}` : days === 0 ? 'Class 1 is today' : `Class 1 on ${dd(first)} · in ${days} day${days === 1 ? '' : 's'}`}${place ? ` · ${place}` : ''}`,
+          action: { type: 'material', id: r.id, student: r.student_id, name: r.student_name, address: r.material_address, label: 'Mark sent', primary: true } });
+      }
       // Not on Today (only important items): study material to send and families not yet registered are counted
       // for a line under the board; they stay on the student pages and in Students → Family not registered.
       also.material = (await db.get(`SELECT COUNT(*)::int AS n FROM enrollments e JOIN students s ON s.id = e.student_id WHERE e.material_status = 'Pending' AND s.archived_at IS NULL`)).n;

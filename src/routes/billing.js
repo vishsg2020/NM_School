@@ -126,7 +126,7 @@ module.exports = (app, { db, access }) => {
     try { l = await paylinks.ensureLink(db, id, { user: req.user, amount, expiresOn: until, base: baseUrl(req) }); }
     catch (e) { if (e.status) throw e; throw bad(e.message); }
     const m = await reminders.message(db, l.payment, { base: baseUrl(req), user: req.user }).catch(() => null);
-    res.json({ url: l.short_url, amount: l.amount, expires_at: l.expires_at, mode: l.mode, reused: l.reused, live, message: m && m.link ? m.text : null });
+    res.json({ url: l.short_url, amount: l.amount, expires_at: l.expires_at, mode: l.mode, reused: l.reused, live, message: m && m.link ? m.text : null, phone: l.payment.phone || null });
   });
 
   // ---------- Receipts ----------

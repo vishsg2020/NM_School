@@ -60,6 +60,18 @@ async function checkSlot(db, { enrollment, teacher, start, duration, excludeId =
     }
   }
 
+  // A short break between a teacher's classes (Settings → Teachers): warn, and say the first time that leaves the gap.
+  const gap = (await require('../teacher-kit').settings(db)).class_gap_min;
+  if (gap > 0) {
+    const mins = (a, b) => (Date.parse(`${b}:00Z`) - Date.parse(`${a}:00Z`)) / 60000;
+    for (const r of rows) {
+      if (r.teacher_id !== teacher.id || overlaps(r) || r.student_id === enrollment.student_id) continue;
+      const rEnd = addMinutes(r.scheduled_at, r.duration_min);
+      const before = mins(rEnd, start); const after = mins(end, r.scheduled_at);
+      if (before >= 0 && before < gap) { warnings.push(`Too close to another class: ${teacher.name}'s class on ${start.slice(0, 10)} ends at ${rEnd.slice(11)} and this one starts at ${start.slice(11)}. Teachers need ${gap} minutes between classes; ${addMinutes(rEnd, gap).slice(11)} would leave the gap.`); break; }
+      if (after >= 0 && after < gap) { warnings.push(`Too close to another class: this one ends at ${end.slice(11)} and ${teacher.name}'s next class on ${start.slice(0, 10)} starts at ${r.scheduled_at.slice(11)}. Teachers need ${gap} minutes between classes.`); break; }
+    }
+  }
   // Soft checks (configuration-based).
   const wd = weekdayOf(start); const st = start.slice(11); const et = end.slice(11);
   const crossesMidnight = end.slice(0, 10) !== start.slice(0, 10);

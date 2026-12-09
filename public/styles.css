@@ -1677,3 +1677,82 @@ circle.dn-3, i.dn-3 { stroke: #7a9e6b; background: #7a9e6b; }
   .pf-diff .old::before { content: 'Now: '; color: var(--muted); }
   .pf-diff .new::before { content: 'New: '; color: var(--muted); }
 }
+
+/* Student page: the open payment link under a pending fee */
+tr.pl-row td { border-top: 0; padding-top: 0; }
+.pl-box { display: flex; gap: 8px 16px; align-items: center; flex-wrap: wrap; border: 1px solid #cfe3c4; background: var(--green-soft); border-radius: 10px; padding: 8px 12px; font-size: 14px; }
+.pl-txt { min-width: 0; flex: 1 1 280px; overflow-wrap: anywhere; }
+.pl-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+@media (max-width: 820px) {
+  table.responsive tr:has(+ tr.pl-row) { border-bottom: 0; }
+  table.responsive tr.pl-row { border-bottom: 1px solid var(--line); padding: 0 0 10px; }
+  table.responsive tr.pl-row td { display: block; padding: 0 12px; }
+  table.responsive tr.pl-row td::before { content: none; }
+}
+
+/* Family device check page (wider than the other family pages, for the camera and the list side by side) */
+.fb-card.dc-card { max-width: 920px; }
+.dc-card .sc-grid .panel { box-shadow: none; }
+.sc-hint { margin: 6px 0 0; text-align: right; }
+
+/* Device check results on the candidate and student pages */
+.dvc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+.dvc { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+.dvc b { display: block; font-size: 14px; margin-bottom: 2px; }
+.dvc.s-ok b { color: var(--green); }
+.dvc.s-tip b { color: #9a6a10; }
+.dvc.s-bad b { color: #b42318; }
+
+/* Teacher kit (teachers' page, the Manager's tab) and the onboarding checklist */
+.kit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-bottom: 16px; }
+.kit-grid .panel { margin: 0; }
+.kit-wb { height: 120px; border-radius: 10px; border: 1px solid var(--line); margin: 8px 0 12px; display: flex; align-items: center; padding-left: 18px;
+  font: 500 28px 'Noto Sans Malayalam', var(--sans); color: var(--green);
+  background: #fff repeating-linear-gradient(#fff 0 22px, #c9d9f0 22px 23px, #fff 23px 30px, #f2b8b8 30px 31px, #fff 31px 38px, #c9d9f0 38px 39px, #fff 39px 52px); }
+.kit-bg { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); margin: 8px 0 10px; display: block; }
+.kit-files { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; align-items: start; }
+.kit-files figure { margin: 0; }
+.kit-logo { width: 100%; max-width: 120px; aspect-ratio: 1; object-fit: contain; border-radius: 10px; border: 1px solid var(--line); background: #fff; margin: 8px 0 6px; display: block; }
+.kit-lv { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 10px; }
+.kit-aids { display: grid; }
+.kit-aid { display: flex; gap: 8px 14px; align-items: flex-start; justify-content: space-between; padding: 10px 2px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.kit-aid:first-child { border-top: 0; }
+.kit-aid-t { min-width: 0; flex: 1 1 260px; overflow-wrap: anywhere; }
+.kit-aid-b { display: flex; gap: 6px; flex-wrap: wrap; }
+.kit-grp { font-weight: 600; font-size: 13px; color: var(--muted); margin: 14px 0 4px; }
+.kit-steps { margin: 0; padding-left: 20px; font-size: 14px; }
+.kit-steps li { padding: 2px 0; }
+.kit-sw { display: flex; gap: 12px; align-items: center; }
+.kit-fs { border: 0; padding: 0; margin: 0 0 14px; min-width: 0; }
+.kit-fs legend { font-weight: 600; font-size: 14px; margin-bottom: 6px; padding: 0; }
+.switch { position: relative; display: inline-block; width: 44px; height: 26px; flex: none; }
+.switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; z-index: 1; }
+.switch span { position: absolute; inset: 0; border-radius: 13px; background: #c7cfc9; transition: background .15s; }
+.switch span::after { content: ''; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.switch input:checked + span { background: var(--green); }
+.switch input:checked + span::after { transform: translateX(18px); }
+.switch input:focus-visible + span { outline: 2px solid var(--brand); outline-offset: 2px; }
+.switch input:disabled + span { opacity: .55; }
+.st-row { display: grid; grid-template-columns: 140px 1fr auto; gap: 8px; margin-bottom: 8px; }
+.onb-bar { height: 8px; border-radius: 5px; background: #e6ebe7; overflow: hidden; }
+.onb-bar i { display: block; height: 100%; background: var(--brand); }
+.onb { list-style: none; margin: 0; padding: 0; }
+.onb li { border-top: 1px solid var(--line); }
+.onb li:first-child { border-top: 0; }
+.onb-row { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; font-size: 14px; cursor: pointer; }
+.onb-row input { margin-top: 3px; width: 18px; height: 18px; flex: none; }
+.onb-by { display: block; }
+@media (max-width: 640px) { .kit-files { grid-template-columns: 1fr; } .st-row { grid-template-columns: 1fr auto; } .st-row select { grid-column: 1 / -1; } }
+
+/* Teacher kit whiteboard (its own tab, shared in Meet) */
+.wb-body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: #fff; overflow: hidden; }
+.wb-bar { display: flex; gap: 10px 16px; align-items: center; flex-wrap: wrap; padding: 8px 12px; border-bottom: 3px solid var(--brand); background: var(--paper); }
+.wb-mark { width: 30px; height: auto; }
+.wb-group { display: flex; gap: 6px; align-items: center; }
+.wb-col { width: 28px; height: 28px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--line); background: #1f2a25; cursor: pointer; padding: 0; }
+.wb-col.c-blue { background: #1d4ed8; } .wb-col.c-red { background: #c81e1e; } .wb-col.c-green { background: #2e6a1c; } .wb-col.c-orange { background: #e07a00; }
+.wb-col.on { box-shadow: 0 0 0 3px var(--brand); }
+.wb-btn { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 6px 10px; font: 500 14px var(--sans); cursor: pointer; }
+.wb-btn.on { background: var(--green); color: #fff; border-color: var(--green); }
+.wb-paper { font-size: 14px; display: flex; gap: 6px; align-items: center; }
+#wb { flex: 1; width: 100%; touch-action: none; cursor: crosshair; display: block; }

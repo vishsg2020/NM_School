@@ -38,3 +38,4 @@ require('./acceptance/33-dashboard-insights');
 require('./acceptance/34-teacher-approval');
 require('./acceptance/35-css-layout');
 require('./acceptance/36-teacher-profile');
+require('./acceptance/37-teacher-suggestions');
