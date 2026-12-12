@@ -16,6 +16,7 @@ import { renderMyProfile } from './pages/my-profile.js';
 import { renderWellWishers } from './pages/well-wishers.js';
 import { renderKit } from './pages/kit.js';
 import { renderBusiness } from './pages/business.js';
+import { renderFeeRequests } from './fee-change.js';
 import * as users from './pages/users.js';
 import * as settings from './pages/settings.js';
 import * as pay from './pages/pay.js';
@@ -83,7 +84,7 @@ const TEACHER_NAV = [
 ];
 // Area of each page, for view-only mode (pages a role may only view hide their change buttons).
 const PAGE_AREA = { dashboard: 'dashboard', today: 'dashboard', pretests: 'pretests', candidate: 'pretests', calls: 'calls', lead: 'calls', slots: 'slots', share: 'share', leave: 'leave', admissions: 'admissions',
-  payments: ['payments', 'chase'], parents: 'students', students: 'students', student: 'students', calendar: 'classes', classes: 'classes', class: 'classes', 'past-classes': 'classes', teachers: 'teachers', pay: 'teachers', reports: 'reports', awards: 'teachers', 'teacher-suggestions': 'teachers', usage: 'reports', journey: 'dashboard', 'setup-check': 'classes' };
+  payments: ['payments', 'chase'], 'fee-requests': ['payments', 'chase'], parents: 'students', students: 'students', student: 'students', calendar: 'classes', classes: 'classes', class: 'classes', 'past-classes': 'classes', teachers: 'teachers', pay: 'teachers', reports: 'reports', awards: 'teachers', 'teacher-suggestions': 'teachers', usage: 'reports', journey: 'dashboard', 'setup-check': 'classes' };
 const READ_ONLY_PAGES = new Set(['dashboard', 'reports']); // nothing to change there anyway
 const isTeacher = () => !!(state.me && state.me.access_role === 'teacher');
 const isSales = () => !!(state.me && state.me.access_role === 'sales');
@@ -109,6 +110,7 @@ const ROUTES = {
   'well-wishers': renderWellWishers,
   business: renderBusiness,
   pages: renderAllPages,
+  'fee-requests': renderFeeRequests,
   kit: renderKit,
   'my-hours': renderMyHours,
   suggestions: renderSuggestions,
@@ -335,7 +337,7 @@ async function route() {
   const name = parts[0] || 'dashboard';
   const page = document.getElementById('page');
   document.querySelectorAll('[data-nav]').forEach(a => a.toggleAttribute('aria-current', false));
-  const navName = { class: 'classes', candidate: 'pretests', student: 'students', journey: 'dashboard', usage: 'reports', 'setup-check': 'today' }[name] || name;
+  const navName = { 'fee-requests': 'payments', class: 'classes', candidate: 'pretests', student: 'students', journey: 'dashboard', usage: 'reports', 'setup-check': 'today' }[name] || name;
   document.querySelectorAll(`[data-nav="${navName}"]`).forEach(a => a.setAttribute('aria-current', 'page'));
   countUse(navName);
   const fn = ROUTES[name];

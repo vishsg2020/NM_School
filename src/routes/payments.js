@@ -78,6 +78,7 @@ module.exports = (app, { db, access }) => {
              (SELECT f.note FROM payment_followups f WHERE f.payment_id = p.id AND f.kind = 'note' ORDER BY f.id DESC LIMIT 1) AS last_note,
              (SELECT f.next_date FROM payment_followups f WHERE f.payment_id = p.id AND f.next_date IS NOT NULL ORDER BY f.id DESC LIMIT 1) AS next_date,
              (SELECT f.follow_status FROM payment_followups f WHERE f.payment_id = p.id AND f.kind = 'note' ORDER BY f.id DESC LIMIT 1) AS last_status,
+             (SELECT fr.id FROM fee_change_requests fr WHERE fr.status = 'Pending' AND (fr.payment_id = p.id OR (fr.scope = 'course' AND fr.enrollment_id = p.enrollment_id AND p.stage <> 'Extra')) LIMIT 1) AS fee_request_id,
              (SELECT f.contacted_on FROM payment_followups f WHERE f.payment_id = p.id AND f.kind = 'note' AND f.contacted_on IS NOT NULL ORDER BY f.id DESC LIMIT 1) AS last_contacted_on
       FROM payments p JOIN enrollments e ON e.id = p.enrollment_id
       JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id

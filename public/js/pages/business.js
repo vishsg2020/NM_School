@@ -17,7 +17,11 @@ const margin = n => (n == null ? '—' : n < -100 ? 'costs above fees' : `${n}%`
 const thisMonth = () => new Date().toISOString().slice(0, 7);
 const addM = (m, n) => { const [y, mm] = m.split('-').map(Number); const d = new Date(Date.UTC(y, mm - 1 + n, 1)); return d.toISOString().slice(0, 7); };
 
-let cache = null; // { month, at, d }
+let cache = null; // { month, basis, at, d }
+// Fees earned (classes taught × fee per class) or Fees received (cash in): the whole page follows it; kept on this device.
+const BASIS_KEY = 'nm:business-basis';
+const readBasis = () => { try { return localStorage.getItem(BASIS_KEY) === 'received' ? 'received' : 'earned'; } catch { return 'earned'; } };
+const saveBasis = b => { try { localStorage.setItem(BASIS_KEY, b); } catch { /* private window */ } };
 const fresh = () => { cache = null; };
 
 /** "▲ 5.6% vs November" (green when the change is good). */
@@ -33,10 +37,12 @@ export async function renderBusiness(page, ctx) {
   const q = (ctx && ctx.query) || {};
   const tab = TABS.some(t => t[0] === q.tab) ? q.tab : 'overview';
   const month = /^\d{4}-\d{2}$/.test(q.month || '') ? q.month : thisMonth();
-  if (!cache || cache.month !== month || Date.now() - cache.at > 5 * 60 * 1000) {
+  const basis = readBasis();
+  if (!cache || cache.month !== month || cache.basis !== basis || Date.now() - cache.at > 5 * 60 * 1000) {
     page.innerHTML = '<div class="state" role="status"><span class="loading">Working out the figures</span><p class="small muted">This can take a few seconds.</p></div>';
-    cache = { month, at: Date.now(), d: await get(`/api/business?month=${month}`) };
+    cache = { month, basis, at: Date.now(), d: await get(`/api/business?month=${month}&basis=${basis}`) };
   }
+  const earnedOn = basis === 'earned';
   const d = cache.d;
   const reload = () => { fresh(); window.dispatchEvent(new Event('nm:rerender')); };
   const link = (t, m = month) => `#/business?tab=${t}${m !== thisMonth() ? `&month=${m}` : ''}`;
@@ -44,12 +50,14 @@ export async function renderBusiness(page, ctx) {
   const open = d.plans.filter(p => p.status === 'To do' || p.status === 'In progress').length;
   const count = { advisor: d.advisor.suggestions.length, plans: open };
   page.innerHTML = `
-    <div class="page-head"><div><h1>Business</h1><div class="sub">Admin only. Fees received (cash in, without GST) against what the month cost. Teacher pay, sales pay and royalty come from the app; ads and other costs you enter.</div></div>
-      <div class="actions"><select id="bz-month" aria-label="Month">${options(months.map(m => [m, fmtMonth(m)]), month)}</select><button class="btn primary" type="button" id="bz-add">+ Add a cost</button></div></div>
+    <div class="page-head"><div><h1>Business</h1><div class="sub">Admin only. ${earnedOn ? 'Income is fees earned from classes taught this month (each class × that student’s fee per class)' : 'Income is fees received this month (cash in)'}, without GST, against what the month cost. Teacher pay, sales pay and royalty come from the app; ads and other costs you enter.</div></div>
+      <div class="actions"><div class="seg" role="radiogroup" aria-label="Income"><label><input type="radio" name="bz-basis" value="earned" ${earnedOn ? 'checked' : ''}><span>Fees earned</span></label><label><input type="radio" name="bz-basis" value="received" ${earnedOn ? '' : 'checked'}><span>Fees received</span></label></div>
+      <select id="bz-month" aria-label="Month">${options(months.map(m => [m, fmtMonth(m)]), month)}</select><button class="btn primary" type="button" id="bz-add">+ Add a cost</button></div></div>
     <nav class="tabs bz-tabs" aria-label="Business">${TABS.map(([k, l]) => `<a class="tab ${k === tab ? 'on' : ''}" href="${link(k)}" ${k === tab ? 'aria-current="page"' : ''}>${esc(l)}${count[k] ? `<b>${count[k]}</b>` : ''}</a>`).join('')}</nav>
     <div id="bz-body"></div>`;
   const body = page.querySelector('#bz-body');
   ({ overview, marketing, advisor, plans, costs })[tab](body, d, reload, link);
+  page.querySelectorAll('[name=bz-basis]').forEach(r => r.addEventListener('change', () => { saveBasis(r.value); window.dispatchEvent(new Event('nm:rerender')); }));
   page.querySelector('#bz-month').addEventListener('change', e => { location.hash = `#/business?tab=${tab}${e.target.value !== thisMonth() ? `&month=${e.target.value}` : ''}`; });
   page.querySelector('#bz-add').addEventListener('click', () => costForm(null, d, month, reload));
   // Widths and heights from the figures (the page's security rules allow setting them from script only).
@@ -69,7 +77,8 @@ function overview(body, d) {
   const teach = m.lines[0].amount + m.lines[1].amount;
   body.innerHTML = `
     <div class="bz-kpis">
-      ${kpi('Fees received (cash in)', money(m.income), `${delta(m.income, o.prev.income, prevName)}${o.year_ago.income ? ` · ${delta(m.income, o.year_ago.income, yearName)}` : ''}`)}
+      ${kpi(o.basis === 'received' ? 'Fees received (cash in)' : 'Fees earned from classes', money(m.income), `${o.basis === 'received' ? '' : `${num(m.earned_classes)} class${m.earned_classes === 1 ? '' : 'es'} taught · `}${delta(m.income, o.prev.income, prevName)}${o.year_ago.income ? ` · ${delta(m.income, o.year_ago.income, yearName)}` : ''}
+        <br><span class="muted">${o.basis === 'received' ? `Earned from classes: ${money(m.income_earned)}` : `Received (cash in): ${money(m.income_received)}`}</span>`)}
       ${kpi('Costs', money(m.costs), delta(m.costs, o.prev.costs, prevName, { goodUp: false }))}
       ${kpi('Profit', money(m.profit), `Margin ${margin(m.margin)}${m.margin != null && o.prev.margin != null && m.margin > -100 && o.prev.margin > -100 ? ' · ' + delta(m.margin, o.prev.margin, prevName, { pts: true }) : ''}`, `dark ${m.profit < 0 ? 'loss' : ''}`)}
       ${kpi('Active students', num(s.active), `${s.new} new, ${s.renewed} renewed, ${s.left} left`)}
@@ -82,7 +91,7 @@ function overview(body, d) {
     </div>
     <div class="bz-two">
       <section class="panel"><h2>Last 12 months</h2>${chart(o.trend)}
-        <div class="bz-legend"><span><i class="inc"></i>Fees received</span><span><i class="cost"></i>Costs</span><span><i class="line"></i>Profit</span></div></section>
+        <div class="bz-legend"><span><i class="inc"></i>${o.basis === 'received' ? 'Fees received' : 'Fees earned'}</span><span><i class="cost"></i>Costs</span><span><i class="line"></i>Profit</span></div></section>
       <section class="panel"><h2>Where the money goes</h2>
         <div class="bz-stack" role="img" aria-label="Costs by kind">${m.lines.filter(l => l.amount > 0).map((l, i) => `<span class="c${m.lines.indexOf(l)}" data-w="${(l.amount / total) * 100}" title="${esc(l.label)}"></span>`).join('')}</div>
         <div class="bz-lines">${m.lines.map((l, i) => `<div class="bz-line"><i class="c${i}"></i><span>${esc(l.label)}</span><b>${money(l.amount)}</b><span class="muted">${Math.round((l.amount / total) * 100)}%</span></div>`).join('')}</div>
@@ -106,13 +115,13 @@ function overview(body, d) {
       </section>
       <section class="panel"><h2>Classes and cash</h2>
         ${kv('Classes taught', '', num(c.taught))}
-        ${kv('Fees per class', c.few_classes ? 'shown from 10 classes a month' : 'fees received ÷ classes taught', money(c.income_per_class))}
+        ${kv('Fees per class', c.few_classes ? 'shown from 10 classes a month' : `fees ${o.basis === 'received' ? 'received' : 'earned'} ÷ classes taught`, money(c.income_per_class))}
         ${kv('Teacher cost per class', c.few_classes ? 'shown from 10 classes a month' : `teachers ${money(teach)} ÷ classes`, money(c.teacher_cost_per_class))}
         ${kv('Fees due this month collected', `${money(c.due_collected)} of ${money(c.due_total)}`, pc(c.collected_pct))}
         ${kv('Overdue now', c.overdue_count ? `${c.overdue_count} fee${c.overdue_count === 1 ? '' : 's'}${c.oldest_overdue ? ` · oldest ${DAY(c.oldest_overdue)}` : ''}` : 'nothing overdue', `<a href="#/payments?status=Overdue">${money(c.overdue)}</a>`, c.overdue ? 'warn' : '')}
       </section>
     </div>
-    <p class="small muted bz-foot">Fees received are counted on the day they were paid${m.income_gross !== m.income ? `, without GST (with GST ${money(m.income_gross)})` : ''}. Payment fees are an estimate. Regular teachers count with their full salary.</p>`;
+    <p class="small muted bz-foot">Fees earned: each completed class × the course fee ÷ classes in the package, plus extra-class charges. Fees received: money paid that month${m.income_gross !== m.income_received ? ` (with GST ${money(m.income_gross)})` : ''}. Both without GST. Costs are the same either way. Payment fees are an estimate. Regular teachers count with their full salary.</p>`;
 }
 
 /** 12-month bars (fees, costs) and the profit line, as an SVG. */
@@ -128,7 +137,7 @@ function chart(trend) {
   const ticks = []; for (let v = min; v <= top + step / 2; v += step) ticks.push(v);
   const short = v => { const a = Math.abs(v); const t = a >= 100000 ? `${Math.round(a / 10000) / 10}L` : a >= 1000 ? `${Math.round(a / 1000)}k` : String(Math.round(a)); return (v < 0 ? '−' : '') + t; };
   const pts = trend.map((t, i) => `${L + cw * i + cw / 2},${y(t.profit)}`).join(' ');
-  return `<div class="bz-chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Fees received, costs and profit for the last 12 months">
+  return `<div class="bz-chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Fees, costs and profit for the last 12 months">
     ${ticks.map(v => `<line class="grid" x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text class="ax" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${short(v)}</text>`).join('')}
     ${trend.map((t, i) => { const x = L + cw * i + cw / 2; return `
       <rect class="inc" x="${x - bw - 1}" y="${y(Math.max(0, t.income))}" width="${bw}" height="${Math.max(0, y(0) - y(Math.max(0, t.income)))}"><title>${esc(fmtMonth(t.month))}: fees ${money(t.income)}</title></rect>
@@ -158,7 +167,7 @@ function marketing(body, d) {
         ${card('Calls to reach a lead', mk.reach.calls_per_reached == null ? '—' : mk.reach.calls_per_reached, mk.reach.not_available_pct != null ? `${mk.reach.not_available_pct}% of calls “Not Available”` : '')}
         ${card('Price comes up', pc(mk.price_issue_pct), 'of interested leads said “Price issue”', mk.price_issue_pct >= 20 ? 'warn' : '')}
         ${card('Pipeline', money(pipe.value), `${pipe.interested} interested + ${pipe.demos_ahead} demos ahead × ${pipe.conversion}% join × ${money(pipe.first_fee)} first fee`, 'good')}
-        ${card('Ads as % of fees received', pc(mk.ads_pct_income), `sales pay ${pc(mk.sales_pct_income)}`)}
+        ${card(`Ads as % of fees ${d.overview.basis === 'received' ? 'received' : 'earned'}`, pc(mk.ads_pct_income), `sales pay ${pc(mk.sales_pct_income)}`)}
       </div>
       <div class="bz-two">
         <div><h3>By sales rep</h3>${mk.reps.length ? `<div class="table-wrap"><table class="bz-t"><thead><tr><th>Rep</th><th class="n">Leads</th><th class="n">Demo → admit</th><th class="n">New students</th><th class="n">Fees from their students</th><th class="n">Pay</th><th class="n">₹ in per ₹ paid</th></tr></thead><tbody>

@@ -117,6 +117,7 @@ module.exports = (app, { db, access }) => {
   // ---------- Payment links ----------
   app.post('/api/payments/:id/link', perm(['payments', 'chase']), async (req, res) => {
     const id = idParam(req.params.id);
+    if (await require('./fee-requests').waitingFor(db, id)) throw bad('A fee change for this fee is waiting for the Admin. Send the link once it is decided.');
     const live = (await billing.liveState(db)).live;
     if (!live && req.user.access_role !== 'admin') throw forbidden('Online payments are not live yet. The Admin can make test links in the meantime.');
     const amount = req.body.amount != null && req.body.amount !== '' ? int(req.body.amount, { min: 1, max: 10_000_000, name: 'Amount (₹)' }) : null;
@@ -155,6 +156,7 @@ module.exports = (app, { db, access }) => {
     const p = await paylinks.paymentRow(db, idParam(req.params.id));
     if (!p) throw notFound('Payment');
     if (p.status !== 'Pending') throw bad('This fee is already ' + p.status);
+    if (await require('./fee-requests').waitingFor(db, p.id)) throw bad('A fee change for this fee is waiting for the Admin. Send the reminder once it is decided.');
     res.json({ ...(await reminders.message(db, p, { base: baseUrl(req), user: req.user })), phone: p.phone });
   });
 };

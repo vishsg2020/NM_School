@@ -1,6 +1,7 @@
-import { isAdmin, api, get, esc, html, raw, pill, inr, fmtDate, fmtDT, fmtTime, table, can, setQuery, options, stateBox, todayLocal, drawer, onSubmit, toast, starsText, feedbackUrl, copyText, fmtStamp, linkedFilters, wireLinked, clearLinked, confirmBox, addDays, state, canView } from '../core.js';
+import { isAdmin, canEdit, api, get, esc, html, raw, pill, inr, fmtDate, fmtDT, fmtTime, table, can, setQuery, options, stateBox, todayLocal, drawer, onSubmit, toast, starsText, feedbackUrl, copyText, fmtStamp, linkedFilters, wireLinked, clearLinked, confirmBox, addDays, state, canView } from '../core.js';
 import { renderClassPage } from './class-page.js';
-import { paymentForm, feePlanForm, enrollmentForm, openAdmission, paymentLinkForm } from './admissions.js';
+import { paymentForm, feePlanForm, enrollmentForm, openAdmission, paymentLinkForm, sendReminder } from './admissions.js';
+import { feeChangeForm } from '../fee-change.js';
 import { scheduleForm } from './classes.js';
 import { historyList } from '../history.js';
 import { shrinkImage, guessType, toBase64 } from '../files.js';
@@ -246,6 +247,10 @@ export async function renderProfile(page, { id, query = {} }) {
           { label: 'Status', cell: p => (p.status === 'Pending' && p.date < today ? pill('Overdue') : pill(p.status)).__raw },
           { label: 'Date', cell: p => `${esc(fmtDate(p.date))}<span class="sub">${p.status === 'Paid' ? 'received' : 'due'}${p.status === 'Pending' && s.fee_reminder && addDays(p.date, -s.fee_reminder.before) >= today ? ` · reminder ${esc(fmtDate(addDays(p.date, -s.fee_reminder.before)))}` : ''}</span>` },
           { label: 'Method', cell: p => esc([p.method, p.reference].filter(Boolean).join(' · ') || '—') },
+          // Dec 2026: chasing a fee (Sales too, on their own students): Send link to pay, or ask the Admin to change the fee.
+          ...(canEdit(['payments', 'chase']) ? [{ label: '', cls: 'cell-chase', cell: p => (p.status !== 'Pending' ? ''
+            : p.fee_request_id ? `<span class="pill amber">Fee change waiting</span> <a class="btn small" href="#/fee-requests/${p.fee_request_id}">See request</a>`
+              : `${s.pay_live ? `<button class="btn small primary ro-ok" type="button" data-sendpay="${p.id}">Send link to pay</button> ` : ''}<button class="btn small" type="button" data-feechange="${p.id}">Change fee…</button>`) }] : []),
           { label: '', cls: 'cell-actions', cell: p => (p.status === 'Pending' && s.pay_links && !p.link ? `<button class="btn small primary" type="button" data-plnow="${p.id}" data-enr="${e.id}" title="Makes the link at once: the fee (+ GST), valid a week after the due date">Payment link</button> ` : '')
             + (p.status === 'Paid' && p.receipt_no ? `<a class="btn small" href="/api/payments/${p.id}/receipt" target="_blank" rel="noopener" title="${esc(p.receipt_no)}">Receipt</a> ` : '')
             + `<button class="btn small" type="button" data-pay="${p.id}">Update</button>`
@@ -296,6 +301,10 @@ export async function renderProfile(page, { id, query = {} }) {
     const panel = ev.target.closest('[data-enr]'); if (!panel) return;
     const e = s.enrollments.find(x => String(x.id) === panel.dataset.enr);
     const act = ev.target.closest('[data-act]')?.dataset.act;
+    const sp = ev.target.closest('[data-sendpay]');
+    if (sp) { sendReminder(sp.dataset.sendpay, null, reload); return; }
+    const fc = ev.target.closest('[data-feechange]');
+    if (fc) { const p = e.payments.find(x => String(x.id) === fc.dataset.feechange); feeChangeForm({ ...p, student_name: s.student_name, course: e.course, total_fee: e.money.total_fee }, reload); return; }
     const pl = ev.target.closest('[data-plink]');
     if (pl) { const p = e.payments.find(x => String(x.id) === pl.dataset.plink); paymentLinkForm({ ...p, student_name: s.student_name }, reload); return; }
     const now = ev.target.closest('[data-plnow]');

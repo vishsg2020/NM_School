@@ -109,6 +109,7 @@ async function autoLinks(db, { base = '' } = {}) {
   const rows = await db.all(`SELECT p.id FROM payments p JOIN enrollments e ON e.id = p.enrollment_id JOIN students s ON s.id = e.student_id
     WHERE p.status = 'Pending' AND p.amount > 0 AND p.date <= ? AND e.status IN ('Active', 'Upcoming', 'Paused', 'Completed') AND s.archived_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM payment_links l WHERE l.payment_id = p.id AND l.status = 'created' AND l.expires_at >= ? AND l.mode = ?)
+      AND NOT EXISTS (SELECT 1 FROM fee_change_requests r WHERE r.status = 'Pending' AND (r.payment_id = p.id OR (r.scope = 'course' AND r.enrollment_id = p.enrollment_id AND p.stage <> 'Extra')))
     ORDER BY p.date LIMIT 40`, [addDays(today(), AUTO_DAYS), today(), rzp.mode()]);
   let made = 0;
   for (const r of rows) {

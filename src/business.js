@@ -41,6 +41,20 @@ async function received(db, m) {
   return { net: round(net), gross, online, count: rows.length };
 }
 
+/** Fees earned in a month (Dec 2026): each completed class × that course's fee per class (course fee ÷ classes in the
+ *  package), plus extra-class charges dated in the month; without GST when the fee includes it. */
+async function earned(db, m) {
+  const rows = await db.all(`SELECT substr(cl.scheduled_at,1,10) AS day, e.total_fee, e.total_classes FROM classes cl JOIN enrollments e ON e.id = cl.enrollment_id
+    WHERE cl.status = 'Completed' AND substr(cl.scheduled_at,1,10) BETWEEN ? AND ? AND e.total_classes > 0`, [monthStart(m), monthEnd(m)]);
+  const extra = await db.all(`SELECT amount, date FROM payments WHERE stage = 'Extra' AND status IN ('Paid', 'Pending') AND date BETWEEN ? AND ?`, [monthStart(m), monthEnd(m)]);
+  const b = await billing.business(db);
+  const netOf = (amt, day) => (b.gst_registered && b.gst_mode === 'inclusive' && (!b.gst_from || day >= b.gst_from) ? (amt * 100) / (100 + Number(b.gst_percent || 18)) : amt);
+  let net = 0;
+  for (const r of rows) net += netOf(r.total_fee / r.total_classes, r.day);
+  for (const x of extra) net += netOf(x.amount, x.date);
+  return { net: round(net), classes: rows.length, extra: extra.length };
+}
+
 /** Ads and other costs entered for a month (repeating costs included). */
 async function enteredCosts(db, m) {
   const rows = await db.all(`SELECT c.*, u.name AS by_name FROM business_costs c LEFT JOIN users u ON u.id = c.created_by
@@ -63,19 +77,22 @@ async function salesPay(db, m) {
 const cache = new Map();
 const CACHE_MS = 10 * 60 * 1000;
 function clearCache() { cache.clear(); }
-async function money(db, m, { light = false } = {}) {
-  const key = `${require('./demo-context').inDemo() ? 'demo' : 'real'}:${m}`;
+// basis: 'earned' (default: fees earned from classes taught) or 'received' (cash in). Costs are the same either way.
+const BASES = ['earned', 'received'];
+async function money(db, m, { light = false, basis = 'earned' } = {}) {
+  const key = `${require('./demo-context').inDemo() ? 'demo' : 'real'}:${basis}:${m}`;
   if (light && m < today().slice(0, 7)) {
     const hit = cache.get(key);
     if (hit && Date.now() - hit.at < CACHE_MS) return hit.v;
-    const v = await moneyNow(db, m, { light: true });
+    const v = await moneyNow(db, m, { light: true, basis });
     cache.set(key, { at: Date.now(), v });
     return v;
   }
-  return moneyNow(db, m, { light });
+  return moneyNow(db, m, { light, basis });
 }
-async function moneyNow(db, m, { light = false } = {}) {
+async function moneyNow(db, m, { light = false, basis = 'earned' } = {}) {
   const inc = await received(db, m);
+  const ern = await earned(db, m);
   const pay = await require('./routes/pay').statement(db, m);
   const tReg = pay.teachers.filter(t => t.employment_type === 'Regular').reduce((a, t) => a + t.total, 0);
   const tFree = pay.teachers.filter(t => t.employment_type !== 'Regular').reduce((a, t) => a + t.total, 0);
@@ -96,18 +113,20 @@ async function moneyNow(db, m, { light = false } = {}) {
     { key: 'other', label: 'Other (named)', amount: other },
   ];
   const costs = lines.reduce((a, l) => a + l.amount, 0);
-  const out = { month: m, income: inc.net, income_gross: inc.gross, payments: inc.count, costs, profit: inc.net - costs, margin: pct(inc.net - costs, inc.net), lines };
+  const income = basis === 'received' ? inc.net : ern.net;
+  const out = { month: m, basis, income, income_received: inc.net, income_earned: ern.net, earned_classes: ern.classes, income_gross: inc.gross, payments: inc.count,
+    costs, profit: income - costs, margin: pct(income - costs, income), lines };
   if (!light) Object.assign(out, { entered, sales, teacher_pay: pay });
   return out;
 }
 
 /** The whole Business page for a month. */
-async function overview(db, m) {
-  const cur = await money(db, m);
-  const prev = await money(db, addMonths(m, -1), { light: true });
-  const yearAgo = await money(db, addMonths(m, -12), { light: true });
+async function overview(db, m, basis = 'earned') {
+  const cur = await money(db, m, { basis });
+  const prev = await money(db, addMonths(m, -1), { light: true, basis });
+  const yearAgo = await money(db, addMonths(m, -12), { light: true, basis });
   const trend = [];
-  for (let i = 11; i >= 0; i--) { const mm = addMonths(m, -i); const x = i === 0 ? cur : i === 1 ? prev : await money(db, mm, { light: true }); trend.push({ month: mm, income: x.income, costs: x.costs, profit: x.profit }); }
+  for (let i = 11; i >= 0; i--) { const mm = addMonths(m, -i); const x = i === 0 ? cur : i === 1 ? prev : await money(db, mm, { light: true, basis }); trend.push({ month: mm, income: x.income, costs: x.costs, profit: x.profit }); }
   const from = monthStart(m); const to = monthEnd(m); const td = today();
 
   // Students
@@ -149,7 +168,7 @@ async function overview(db, m) {
   const overdue = await db.get(`SELECT COALESCE(SUM(amount),0)::int amt, COUNT(*)::int n, MIN(date) oldest FROM payments WHERE status = 'Pending' AND date < ?`, [td]);
 
   return {
-    month: m, today: td, money: cur, prev: { income: prev.income, costs: prev.costs, profit: prev.profit, margin: prev.margin },
+    month: m, basis, today: td, money: cur, prev: { income: prev.income, costs: prev.costs, profit: prev.profit, margin: prev.margin },
     year_ago: { income: yearAgo.income, profit: yearAgo.profit }, trend,
     students: { active: students, new: newS, renewed: renewedS, left, booked },
     per_student: students ? { income: round(cur.income / students), costs: round(cur.costs / students), profit: round(profitPer), teachers: round(teacherCost / students) } : null,
@@ -164,7 +183,7 @@ async function overview(db, m) {
 }
 
 /** Marketing and sales for a month. */
-async function marketing(db, m, base) {
+async function marketing(db, m, base, basis = 'earned') {
   const from = monthStart(m); const to = monthEnd(m); const td = today();
   const fromTs = new Date(Date.parse(`${from}T00:00:00+05:30`)).toISOString(); const toTs = new Date(Date.parse(`${to}T23:59:59+05:30`)).toISOString();
   const leads = await db.all(`SELECT l.id, l.created_at, l.assigned_rep_id, l.candidate_id,
@@ -189,7 +208,7 @@ async function marketing(db, m, base) {
   const sales = await salesPay(db, m);
   const salesCost = sales.reduce((a, s) => a + s.salary + s.incentive + s.bonus, 0);
   const newS = (await db.get(`SELECT COUNT(*)::int n FROM enrollments WHERE renewal_of IS NULL AND admission_date BETWEEN ? AND ?`, [from, to])).n;
-  const income = (await received(db, m)).net;
+  const income = basis === 'received' ? (await received(db, m)).net : (await earned(db, m)).net;
 
   // Speed: first call within 24 hours.
   const called = leads.filter(l => l.first_call);
@@ -257,4 +276,4 @@ async function marketing(db, m, base) {
   };
 }
 
-module.exports = { clearCache, overview, marketing, money, received, enteredCosts, addMonths, monthStart, monthEnd, country, AD_CHANNELS, GATEWAY_PCT };
+module.exports = { clearCache, overview, marketing, money, received, earned, BASES, enteredCosts, addMonths, monthStart, monthEnd, country, AD_CHANNELS, GATEWAY_PCT };

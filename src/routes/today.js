@@ -5,14 +5,14 @@
 //   upcoming – the next day (get ready)
 // Each section only shows when the person's role can see that area (Settings → Roles & access), and Sales / Teachers
 // see only their own records. Nothing is stored: every item is worked out from the records each time.
-const { bad, isValidDate, today, nowParts, addDays, addMinutes, daysBetween, MONTHS } = require('../util');
+const { bad, isValidDate, today, nowParts, addDays, addMinutes, daysBetween, MONTHS, inr } = require('../util');
 const { nowMs } = require('../onboarding');
 const RISK = require('../at-risk');
 
 const PAUSED_DAYS = 7;
 /** Filter groups on the Today page, in the order the chips show. */
 const GROUPS = [['classes', 'Classes'], ['setup', 'Admissions'], ['calls', 'Calls'], ['demos', 'Demos'], ['fees', 'Fees'], ['students', 'Students to check'], ['wellwishers', 'Well-wishers'], ['plans', 'Plans'], ['leave', 'Leave']];
-const GROUP_OF = { class: 'classes', live: 'classes', call: 'calls', demo: 'demos', fee: 'fees', course: 'students', paused: 'students', risk: 'students', ww: 'wellwishers', plan: 'plans' };
+const GROUP_OF = { class: 'classes', live: 'classes', call: 'calls', demo: 'demos', fee: 'fees', course: 'students', paused: 'students', risk: 'students', ww: 'wellwishers', plan: 'plans', feereq: 'fees' };
 const groupOf = i => GROUP_OF[i.kind] || (i.action && i.action.type === 'leave' ? 'leave' : 'setup');
 /** Now in IST 'YYYY-MM-DDTHH:MM' (tests pin it with NOW_OVERRIDE, or the day with TODAY_OVERRIDE). */
 function nowIst() {
@@ -290,6 +290,17 @@ module.exports = (app, { db, access }) => {
     // Well-wishers: things to share still to finish, and teachers' happy-family suggestions (Admin and Manager).
     if (can('students') && mgr && day === t) {
       for (const x of await require('./well-wishers').todayCards(db)) add(x.bucket, x);
+    }
+
+    // Fee change requests from Sales waiting for the Admin.
+    if (user.access_role === 'admin' && day === t) {
+      const reqs = await db.all(`SELECT r.id, r.scope, r.old_amount, r.new_amount, r.old_total, r.new_total, r.reason, r.requested_at, c.student_name, p.stage, p.inst_no, p.inst_of, u.name AS by_name
+        FROM fee_change_requests r JOIN enrollments e ON e.id = r.enrollment_id JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id
+        LEFT JOIN payments p ON p.id = r.payment_id LEFT JOIN users u ON u.id = r.requested_by WHERE r.status = 'Pending' ORDER BY r.requested_at`);
+      for (const r of reqs) {
+        const what = r.scope === 'course' ? `course fee ${inr(r.old_total)} → ${inr(r.new_total)}` : `${r.stage === 'Extra' ? 'extra-class charge' : r.inst_of > 1 ? `instalment ${r.inst_no} of ${r.inst_of}` : 'fee'}: ${inr(r.old_amount)} → ${inr(r.new_amount)}`;
+        add('today', { kind: 'feereq', label: 'Fee change', title: `${r.student_name} · ${what}`, sub: `“${r.reason}” · from ${r.by_name || 'someone'}`, action: { type: 'feereq', id: r.id } });
+      }
     }
 
     // Plans from the Business page's Advisor that this person owns (any role).

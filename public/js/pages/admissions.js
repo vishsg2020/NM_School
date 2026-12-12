@@ -8,6 +8,8 @@ import { shrinkImage, guessType, toBase64 } from '../files.js';
 import { suggestTeachers } from '../suggest.js';
 import { familyLabel } from '../tz.js';
 import { waNumber } from '../share.js';
+import { feeChangeForm } from '../fee-change.js';
+const isSales = () => !!(state.me && state.me.access_role === 'sales');
 
 const METHODS = ['UPI', 'Bank Transfer', 'Cash', 'Card', 'Razorpay', 'Other'];
 const COURSES = ['Starter', 'Reader', 'Writer', 'Malayalam Master'];
@@ -501,7 +503,13 @@ export async function renderPayments(page, { query }) {
         { label: 'Method / ref', cell: x => esc([x.method, x.reference].filter(Boolean).join(' · ') || '—') },
         { label: 'Contact', cell: x => `${esc(x.parent_name || '')}<span class="sub">${esc(x.phone)}</span>` },
         { label: 'Follow-up', cell: x => followCell(x) },
-        { label: 'Actions', cls: 'cell-actions', cell: x => (x.status === 'Pending' ? `${rt && rt.can_link ? `<button class="btn small primary" type="button" data-link="${x.id}">Payment link${rt.live ? '' : ' (test)'}</button> ` : ''}${rt && rt.live ? `<button class="btn small" type="button" data-remind-live="${x.id}">WhatsApp reminder</button>` : `<a class="btn small ${rt && rt.can_link ? '' : 'primary'}" target="_blank" rel="noopener" data-remind="${x.id}" href="${esc(whatsappUrl(x, remind, r.today))}">WhatsApp reminder</a>`} <button class="btn small" type="button" data-note="${x.id}">Note</button> ` : '')
+        { label: 'Actions', cls: 'cell-actions', cell: x => (x.status === 'Pending' ? (x.fee_request_id
+            ? `<span class="pill amber">Fee change waiting</span> <a class="btn small" href="#/fee-requests/${x.fee_request_id}">See request</a> `
+            : rt && rt.live
+              // Live: one tap makes the link if needed and opens WhatsApp with the reminder and link (Dec 2026).
+              ? `<button class="btn small primary" type="button" data-remind-live="${x.id}">Send link to pay</button> ${rt.can_link && !isSales() ? `<button class="btn small" type="button" data-link="${x.id}">Link options</button> ` : ''}`
+              : `${rt && rt.can_link ? `<button class="btn small primary" type="button" data-link="${x.id}">Payment link (test)</button> ` : ''}<a class="btn small ${rt && rt.can_link ? '' : 'primary'}" target="_blank" rel="noopener" data-remind="${x.id}" href="${esc(whatsappUrl(x, remind, r.today))}">WhatsApp reminder</a> `)
+            + `<button class="btn small" type="button" data-note="${x.id}">Note</button> ${x.fee_request_id ? '' : `<button class="btn small" type="button" data-feechange="${x.id}">Change fee…</button> `}` : '')
           + (x.status === 'Paid' && x.receipt_no ? `<a class="btn small" href="/api/payments/${x.id}/receipt" target="_blank" rel="noopener" title="${esc(x.receipt_no)}">Receipt</a> ` : '')
           + `${canEdit('payments') ? `<button class="btn small" type="button" data-pay="${x.id}">Update</button> ` : ''}<button class="btn small" type="button" data-hist="${x.id}">History</button>` },
       ], rows, { empty: 'No payments match these filters' });
@@ -533,7 +541,7 @@ export async function renderPayments(page, { query }) {
       ${rows2.map(x => `<tr><td data-label="Student"><a href="#/student/${x.student_id}">${esc(x.student_name)}</a>${x.email ? '<span class="sub">has email</span>' : ''}</td>
         <td data-label="Fee">${esc(feeLabel(x))} ${esc(inr(x.amount))}<span class="sub">due ${esc(fmtDate(x.date))}</span></td>
         <td data-label="Why today">${esc(x.why)}${x.over_limit ? `<span class="sub">${x.reminders} reminders already: call the family</span>` : ''}</td>
-        <td class="cell-actions">${x.done ? `<span class="pill green">Sent${x.sent_today && x.sent_today.includes('email') ? ' (email)' : ''}</span>` : x.over_limit ? '' : `<button class="btn small primary" type="button" data-remind-live="${x.id}" data-rule="${x.rule}">Send on WhatsApp</button>`}</td></tr>`).join('')}
+        <td class="cell-actions">${x.done ? `<span class="pill green">Sent${x.sent_today && x.sent_today.includes('email') ? ' (email)' : ''}</span>` : x.over_limit ? '' : `<button class="btn small primary" type="button" data-remind-live="${x.id}" data-rule="${x.rule}">${rt.live ? 'Send link to pay' : 'Send on WhatsApp'}</button>`}</td></tr>`).join('')}
       </tbody></table></div>`;
   }
   page.querySelector('#p-rem').addEventListener('click', e => { const b = e.target.closest('[data-remind-live]'); if (b) sendReminder(b.dataset.remindLive, b.dataset.rule, load); });
@@ -550,6 +558,8 @@ export async function renderPayments(page, { query }) {
     }
     const nt = e.target.closest('[data-note]');
     if (nt) { followUpForm(rows.find(x => String(x.id) === nt.dataset.note), load); return; }
+    const fc = e.target.closest('[data-feechange]');
+    if (fc) { feeChangeForm(rows.find(x => String(x.id) === fc.dataset.feechange), load); return; }
     const p = e.target.closest('[data-pay]'); const h = e.target.closest('[data-hist]');
     if (p) paymentForm(rows.find(x => String(x.id) === p.dataset.pay), load);
     if (h) {

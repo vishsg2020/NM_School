@@ -1961,3 +1961,48 @@ progress.ww-bar::-moz-progress-bar { background: var(--green); border-radius: 9p
 .ap-t span { font-size: 13px; color: var(--muted); }
 .ap-tile .count { background: var(--brand); color: var(--brand-ink); font-size: 12px; border-radius: 10px; padding: 0 7px; font-weight: 700; }
 @media (max-width: 600px) { .ap-tiles { grid-template-columns: 1fr 1fr; gap: 8px; } .ap-tile { flex-direction: column; align-items: flex-start; padding: 12px; gap: 8px; } .ap-tile .count { position: absolute; } .ap-tile { position: relative; } .ap-tile .count { top: 10px; right: 10px; } }
+
+/* Dec 2026: chasing buttons that stay on view-only pages (Sales on their own students) */
+body[data-ro] .main .btn.primary.ro-ok, body[data-ro] .drawer-foot .btn.primary.ro-ok { display: inline-flex !important; }
+.cell-chase { text-align: right; }
+@media (min-width: 900px) { .cell-chase { white-space: nowrap; } }
+@media (max-width: 700px) { .cell-chase { text-align: left; } .cell-chase .btn { margin: 2px 4px 2px 0; } }
+.cell-chase .btn + .btn { margin-left: 4px; }
+.fl-pay .seg { margin: 6px 0 12px; }
+
+/* My classes (teachers, Dec 2026): a day at a time */
+.mc-strip { display: flex; gap: 6px; overflow-x: auto; margin: 4px 0 14px; padding-bottom: 4px; scroll-snap-type: x proximity; }
+.mc-d { flex: none; min-width: 66px; text-align: center; border: 1px solid var(--line); border-radius: 10px; padding: 6px 4px; background: var(--surface); font-size: 13px; color: var(--ink); text-decoration: none; scroll-snap-align: center; }
+.mc-d b { display: block; font-size: 17px; }
+.mc-d i { display: block; font-style: normal; font-size: 11px; color: var(--muted); }
+.mc-d i.open { color: var(--red); font-weight: 700; }
+.mc-d.on { background: var(--green); border-color: var(--green); color: #fff; }
+.mc-d.on i, .mc-d.on i.open { color: #E6F3DF; }
+.mc-h { margin: 4px 0 10px; }
+.mc-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+.mc-done { background: var(--paper); }
+.mc-top { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 10px; }
+.mc-tm { font: 700 18px var(--sans); }
+.mc-seg { flex-wrap: wrap; margin-bottom: 8px; }
+.mc-seg span { padding: 8px 12px; }
+.mc-seg input:checked + span { background: var(--green); color: #fff; font-weight: 600; }
+.mc-stu { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 0; border-top: 1px solid var(--line); }
+.mc-stu .mc-seg { margin: 0; }
+.mc-snote { flex-basis: 100%; }
+.mc-notice { margin: 4px 0 8px; }
+.mc-notice .mc-seg, .mc-snote .mc-seg { margin: 4px 0 0 6px; vertical-align: middle; }
+.mc-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-top: 6px; }
+.mc-two .field { margin-bottom: 6px; }
+.mc-bar { position: sticky; bottom: 0; background: var(--surface); border-top: 1px solid var(--line); padding: 12px 0; display: flex; gap: 12px; align-items: center; justify-content: flex-end; z-index: 5; }
+.mc-list { display: grid; gap: 8px; }
+.mc-uday { display: flex; justify-content: space-between; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; color: var(--ink); text-decoration: none; }
+@media (max-width: 600px) {
+  .mc-two { grid-template-columns: minmax(0, 1fr); }
+  .mc-seg span { padding: 8px 9px; font-size: 13px; }
+  .mc-out { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .mc-out label + label span { border-left: 0; }
+  .mc-out label:nth-child(even) span { border-left: 1px solid var(--line); }
+  .mc-out label:nth-child(n+3) span { border-top: 1px solid var(--line); }
+  .mc-out span { text-align: center; }
+  .mc-bar { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+}

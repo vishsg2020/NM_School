@@ -117,6 +117,8 @@ async function renderGeneral(page, { query }) {
         <div class="field"><label for="rem-pd">Payment details shown to parents</label><textarea id="rem-pd" name="payment_details" rows="3" maxlength="500" placeholder="e.g. UPI: yourname@bank · A/c 1234… IFSC …">${rem.payment_details}</textarea>
           <div class="hint">${raw(rem.payment_details ? '' : '<b>Not set yet.</b> Add your UPI ID or bank details so parents know where to pay.')}</div></div>
         <div class="field"><label for="rem-t">Message</label><textarea id="rem-t" name="template" rows="5" maxlength="2000">${rem.template}</textarea></div>
+        <div class="field"><label for="rem-aw">Admin's WhatsApp for fee change requests</label><input id="rem-aw" name="admin_whatsapp" type="tel" maxlength="30" value="${rem.admin_whatsapp || ''}" placeholder="+91 96452 09001">
+          <div class="hint">When Sales ask to change a fee, “Send to Admin on WhatsApp” opens a chat with this number.</div></div>
         <div class="row"><button class="btn" type="submit">Save reminder settings</button><button class="btn" type="button" id="rem-default">Use the default message</button></div>
       </form>
     </section>

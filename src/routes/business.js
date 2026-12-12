@@ -10,9 +10,9 @@ const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const pickMonth = m => (m && MONTH_RE.test(m) ? (m > thisMonth() ? thisMonth() : m) : thisMonth());
 const CHECK_DAYS = 30; // a plan is checked this many days after it was made
 
-async function everything(db, month, base) {
-  const o = await B.overview(db, month);
-  const mk = await B.marketing(db, month, base);
+async function everything(db, month, base, basis = 'earned') {
+  const o = await B.overview(db, month, basis);
+  const mk = await B.marketing(db, month, base, basis);
   const adv = await A.suggestions(db, o, mk);
   return { o, mk, adv };
 }
@@ -22,7 +22,8 @@ module.exports = (app, { db, access }) => {
 
   app.get('/api/business', admin, async (req, res) => {
     const month = pickMonth(req.query.month);
-    const { o, mk, adv } = await everything(db, month);
+    const basis = B.BASES.includes(req.query.basis) ? req.query.basis : 'earned';
+    const { o, mk, adv } = await everything(db, month, undefined, basis);
     delete o.money.teacher_pay; // the details stay on the pay statement
     res.set('Cache-Control', 'no-store');
     res.json({ overview: o, marketing: mk, advisor: adv, plans: await plans(), channels: B.AD_CHANNELS,

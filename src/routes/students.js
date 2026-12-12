@@ -111,6 +111,11 @@ module.exports = (app, { db, access }) => {
       const links = await require('../paylinks').openLinks(db, pend);
       for (const e of enrollments) for (const p of e.payments || []) if (links[p.id]) p.link = links[p.id];
     }
+    if (req.user.role !== 'teacher') { // a fee change waiting for the Admin pauses Send link to pay for that fee
+      for (const e of enrollments) for (const p of e.payments || []) {
+        if (p.status === 'Pending') p.fee_request_id = (await require('./fee-requests').waitingFor(db, p.id) || {}).id || null;
+      }
+    }
     const rs = await require('../reminders').schedule(db).catch(() => null);
     res.json({ ...s, result, enrollments, classes, pay_links, pay_live: live, fee_reminder: rs && rs.enabled ? { before: rs.before, email: rs.email } : null });
   });

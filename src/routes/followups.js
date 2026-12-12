@@ -23,12 +23,14 @@ module.exports = (app, { db , access }) => {
   const reminderSettings = async () => ({
     template: (await setting(db, 'reminder_template')).trim() || DEFAULT_TEMPLATE,
     payment_details: await setting(db, 'payment_details'),
+    admin_whatsapp: (await setting(db, 'admin_whatsapp')).trim() || '+91 96452 09001',
     default_template: DEFAULT_TEMPLATE,
   });
   app.get('/api/settings/reminders', perm(['payments', 'chase']), async (_req, res) => res.json(await reminderSettings()));
   app.put('/api/settings/reminders', admin, async (req, res) => {
     await save(db, 'reminder_template', str(req.body.template, { name: 'Message', max: 2000 }) || '', req.user.id);
     await save(db, 'payment_details', str(req.body.payment_details, { name: 'Payment details', max: 500 }) || '', req.user.id);
+    if (req.body.admin_whatsapp !== undefined) await save(db, 'admin_whatsapp', str(req.body.admin_whatsapp, { name: "Admin's WhatsApp number", max: 30 }) || '', req.user.id);
     res.json(await reminderSettings());
   });
 

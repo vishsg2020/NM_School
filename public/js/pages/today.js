@@ -7,7 +7,7 @@ import { mountPushCard } from '../push.js';
 import { mountMyAwards } from './awards.js';
 import { paymentForm, sendReminder } from './admissions.js';
 
-const KIND = { class: 'cl', live: 'cl', fee: 'fe', demo: 'de', call: 'ca', course: 'co', paused: 'pa', risk: 'rk', ww: 'ww', plan: 'pl', other: 'ot' };
+const KIND = { class: 'cl', live: 'cl', fee: 'fe', demo: 'de', call: 'ca', course: 'co', paused: 'pa', risk: 'rk', ww: 'ww', plan: 'pl', feereq: 'fe', other: 'ot' };
 const COLS = [['overdue', 'Overdue', 'do first'], ['today', 'Today', ''], ['upcoming', 'Coming up', 'get ready']];
 // Filter chips: each group's colour dot matches its cards' edge.
 const DOT = { classes: 'cl', setup: 'ot', calls: 'ca', demos: 'de', fees: 'fe', students: 'rk', wellwishers: 'ww', plans: 'pl', leave: 'pa' };
@@ -35,6 +35,7 @@ function button(x) {
   if (a.type === 'ww_share') return `<button class="btn small primary" type="button" data-wwround="${a.id}">${esc(a.label || 'Start')}</button>`;
   if (a.type === 'ww_suggest') return `<div class="row tc-btns"><button class="btn small primary" type="button" data-wwadd="${a.id}">Add as well-wisher</button><button class="btn small" type="button" data-wwno="${a.id}">Not now</button></div>`;
   if (a.type === 'material') return `<button class="btn small primary" type="button" data-mat="${a.id}" data-addr="${esc(a.address || '')}">Mark sent</button> <a class="btn small" href="#/student/${a.student}">Open</a>`;
+  if (a.type === 'feereq') return `<div class="row tc-btns"><a class="btn small primary" href="#/fee-requests/${a.id}">Approve or decline</a></div>`;
   if (a.type === 'plan') return `<div class="row tc-btns">${a.status === 'To do' ? `<button class="btn small" type="button" data-plan="${a.id}" data-st="In progress">Started</button>` : ''}<button class="btn small primary" type="button" data-plan="${a.id}" data-st="Done">Done</button></div>`;
   if (a.type === 'profile') return `<button class="btn small primary" type="button" data-profile="${a.id}">${esc(a.label || 'Review')}</button>`;
   const href = { candidate: `#/candidate/${a.id}`, lead: `#/lead/${a.id}`, student: `#/student/${a.id}`, leave: `#/leave?case=${a.id}`, teachers: '#/teachers', past: `#/past-classes?teacher=${a.id}` }[a.type];

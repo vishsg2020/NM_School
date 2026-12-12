@@ -45,7 +45,7 @@ const METRICS = {
   cost_per_student: { label: 'Cost to get a student (₹)', better: 'down', get: (o, mk) => mk.cost_per_student },
   leads: { label: 'Leads added in the month', better: 'up', get: (o, mk) => mk.funnel[0].n },
   new_students: { label: 'New students in the month', better: 'up', get: o => o.students.new },
-  teacher_share: { label: 'Teacher pay as % of fees received', better: 'down', get: o => (o.money.income ? Math.round(((o.money.lines[0].amount + o.money.lines[1].amount) / o.money.income) * 100) : null) },
+  teacher_share: { label: 'Teacher pay as % of fees', better: 'down', get: o => (o.money.income ? Math.round(((o.money.lines[0].amount + o.money.lines[1].amount) / o.money.income) * 100) : null) },
 };
 
 /**
@@ -171,7 +171,7 @@ function rules(o, mk, x) {
   const tShare = METRICS.teacher_share.get(o);
   add('teacher_share', 'money', 'project', tShare != null && tShare > 55 && {
     title: 'Teacher pay takes too much of the fees',
-    why: `Teacher pay is ${tShare}% of the fees received this month. Most healthy tutoring businesses keep it under 50%.`,
+    why: `Teacher pay is ${tShare}% of the fees ${o.basis === 'received' ? 'received' : 'earned'} this month. Most healthy tutoring businesses keep it under 50%.`,
     steps: ['Fill regular teachers’ paid hours before giving classes to freelance teachers.', 'Offer more 3:1 groups (one teacher, three fees).', 'Review fees for new admissions.'],
     impact: Math.round(o.money.income * ((tShare - 50) / 100)), impact_note: 'getting to 50%', metric: 'teacher_share' });
   for (const t of x.idle_regular) {
@@ -211,7 +211,7 @@ function rules(o, mk, x) {
     impact: null, impact_note: 'protect the margin', metric: 'margin' });
   add('loss', 'money', 'project', o.money.income > 0 && o.money.profit < 0 && {
     title: 'The month is running at a loss',
-    why: `Costs ${inr(o.money.costs)} are above fees received ${inr(o.money.income)}.`,
+    why: `Costs ${inr(o.money.costs)} are above fees ${o.basis === 'received' ? 'received' : 'earned'} ${inr(o.money.income)}.`,
     steps: ['Collect overdue fees first.', 'Pause ads that are not bringing students.', 'Fill regular teachers’ hours before using freelance teachers.'],
     impact: -o.money.profit, impact_note: 'to break even', metric: 'margin' });
   add('enter_costs', 'money', 'quick', x.day >= 5 && o.money.lines.find(l => l.key === 'ads').amount === 0 && o.money.lines.find(l => l.key === 'other').amount === 0 && {

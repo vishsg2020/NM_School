@@ -1,5 +1,6 @@
 import { partText } from './leave.js';
 import { MONTHS_LONG as MONTHS } from '../shared.js';
+import { renderMyClasses } from './my-classes.js';
 import {
   state, api, get, esc, html, raw, pill, fmtDate, fmtTime, fmtDT, table, drawer, onSubmit, options, opt, teacherOptions,
   setQuery, can, toast, todayLocal, addDays, stateBox, ApiError, WEEKDAYS, starInput, wireStars, starsText, feedbackUrl, copyText,
@@ -14,6 +15,9 @@ const savedView = () => { try { return localStorage.getItem(VIEW_KEY); } catch {
 const saveView = v => { try { localStorage.setItem(VIEW_KEY, v); } catch { /* private mode */ } };
 
 export async function renderActivity(page, { query }) {
+  // Teachers (Dec 2026): My classes, updated a day at a time; the full list is the "All classes" tab.
+  const teacherView = state.me && state.me.access_role === 'teacher';
+  if (teacherView && query.tab !== 'all') return renderMyClasses(page, { query });
   const f = Object.fromEntries(KEYS.map(k => [k, query[k] || '']));
   const isMgr = can('manager');
   const view = (query.view || savedView() || 'list') === 'month' ? 'month' : 'list';
@@ -27,7 +31,8 @@ export async function renderActivity(page, { query }) {
       <label><input type="radio" name="view" value="list" ${view === 'list' ? 'checked' : ''}><span>List</span></label>
       <label><input type="radio" name="view" value="month" ${view === 'month' ? 'checked' : ''}><span>Month</span></label>
     </div></div></div>
-    <form class="filters" id="cf" role="search" aria-label="Filter classes">
+    ${raw(teacherView ? '<nav class="tabs" aria-label="My classes"><a class="tab" href="#/classes">By day</a><a class="tab" href="#/classes?tab=update">To update</a><a class="tab on" href="#/classes?tab=all">All classes</a></nav>' : '')}
+    <form class="filters" id="cf" role="search" aria-label="Filter classes">${raw(teacherView ? '<input type="hidden" name="tab" value="all">' : '')}
       <div class="field"><label for="c-student">Student</label><select id="c-student" name="student">${raw(options(students.map(s => [s.id, s.student_name + ' (' + s.lead_id + ')']), f.student, 'All students'))}</select></div>
       ${raw(isMgr ? `<div class="field"><label for="c-teacher">Teacher</label><select id="c-teacher" name="teacher">${opt('', 'All teachers', f.teacher)}${teacherOptions(f.teacher, { activeOnly: false, blank: null })}</select></div>` : '')}
       <div class="field"><label for="c-status">Status</label><select id="c-status" name="status">${raw(opt('', 'All statuses', f.status) + opt('needs_update', 'Past, not yet updated', f.status) + options(STATUSES, f.status))}</select></div>
