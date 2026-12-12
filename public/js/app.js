@@ -15,6 +15,7 @@ import { renderMyHours, renderSuggestions, renderTeacherSuggestions } from './pa
 import { renderMyProfile } from './pages/my-profile.js';
 import { renderWellWishers } from './pages/well-wishers.js';
 import { renderKit } from './pages/kit.js';
+import { renderBusiness } from './pages/business.js';
 import * as users from './pages/users.js';
 import * as settings from './pages/settings.js';
 import * as pay from './pages/pay.js';
@@ -65,6 +66,7 @@ const NAV = [
     // Teacher pay is hidden from the menu (Dec 2026): pay will move to NM Office. The page still opens at #/pay.
   ] },
   { group: 'Admin', items: [
+    { path: 'business', label: 'Business', admin: true, icon: 'business' },
     { path: 'reports', label: 'Reports', area: 'reports', icon: 'reports' },
     { path: 'settings', label: 'Settings', admin: true, icon: 'settings' },
   ] },
@@ -105,6 +107,8 @@ const ROUTES = {
   awards: awardsPage.render,
   'my-profile': renderMyProfile,
   'well-wishers': renderWellWishers,
+  business: renderBusiness,
+  pages: renderAllPages,
   kit: renderKit,
   'my-hours': renderMyHours,
   suggestions: renderSuggestions,
@@ -160,6 +164,13 @@ const loginTag = () => `<aside class="login-tag"><p class="login-ml" lang="ml">�
   <p class="login-en">Classes, students, teachers and fees, in one place.</p>
   <ul class="login-chips"><li>Teachers</li><li>Families</li><li>Staff</li></ul>
   <p class="login-foot">online.nallamalayalam.in · WhatsApp <a href="https://wa.me/919645209001">+91 96452 09001</a></p></aside>`;
+
+/** After Sign out: the address becomes the sign-in page (the last page is not left in the address bar or history). */
+function signedOut() {
+  state.me = null;
+  history.replaceState(null, '', '#/sign-in');
+  renderLogin('You have signed out.');
+}
 
 function renderLogin(message) {
   tracker.page(null); tracker.flush();
@@ -223,10 +234,27 @@ function navHtml(me) {
   const most = all.filter(i => i.path !== 'today').sort((a, b) => score(b) - score(a)).slice(0, MOST_N - 1);
   const today = all.find(i => i.path === 'today');
   const top = [today, ...most].filter(Boolean);
-  let open = false; try { open = localStorage.getItem(`nm:nav-all:${me.id}`) === '1'; } catch { /* private window */ }
   return `<li class="nav-group" aria-hidden="true">Most used</li>${top.map(i => navLink(i, me)).join('')}
-    <li><button type="button" class="nav-all" id="nav-all" aria-expanded="${open}" aria-controls="nav-all-list">${navIcon('all')}<span class="nav-l">All pages</span><span class="nav-caret" aria-hidden="true">▾</span></button>
-      <ul class="nav nav-sub" id="nav-all-list"${open ? '' : ' hidden'}>${groups.map(g => (g.group ? `<li class="nav-group" aria-hidden="true">${esc(g.group)}</li>` : '') + g.items.map(i => navLink(i, me)).join('')).join('')}</ul></li>`;
+    <li><a href="#/pages" data-nav="pages">${navIcon('all')}<span class="nav-l">All pages</span></a></li>`;
+}
+
+// What each page is for, on the All pages tiles.
+const HINT = {
+  today: 'What needs doing now', dashboard: 'Figures at a glance', calls: 'Leads to call and follow up', pretests: 'Demos and getting started',
+  slots: 'Free class times by teacher', admissions: 'New admissions to set up', students: 'Students and their courses', parents: 'Families and the family app',
+  'well-wishers': 'Our happiest families', payments: 'Fees, reminders and receipts', share: 'Send a link to a family', calendar: 'Classes by day and week',
+  classes: 'Every class and its status', 'past-classes': 'Classes still to update', leave: 'Leave and holidays', teachers: 'Teachers and their hours',
+  'teacher-suggestions': 'Ideas from teachers', awards: 'Teacher awards', business: 'Money, marketing and the Advisor', reports: 'Reports and downloads', settings: 'Fees, users, access, offers',
+};
+/** All pages: every page this person can open, as tiles in the menu's groups. */
+function renderAllPages(page) {
+  const me = state.me;
+  const groups = (isTeacher() ? TEACHER_NAV : NAV).map(g => ({ ...g, items: g.items.filter(showItem) })).filter(g => g.items.length);
+  page.innerHTML = `<div class="page-head"><div><h1>All pages</h1><div class="sub">Everything you can open. The pages you use most are at the top of the menu.</div></div></div>
+    ${groups.map(g => `<section class="ap-group">${g.group ? `<h2>${esc(g.group)}</h2>` : ''}<div class="ap-tiles">${g.items.map(i => {
+      const n = i.badge ? (document.querySelector(`.side [data-badge="${i.badge}"]`) || {}).textContent : '';
+      return `<a class="ap-tile" href="#/${i.path}">${navIcon(i.icon)}<span class="ap-t"><b>${esc(me.access_role === 'sales' && i.salesLabel ? i.salesLabel : i.label)}</b>${HINT[i.path] ? `<span>${esc(HINT[i.path])}</span>` : ''}</span>${n && n !== '0' ? `<span class="count">${esc(n)}</span>` : ''}</a>`;
+    }).join('')}</div></section>`).join('')}`;
 }
 
 function renderShell() {
@@ -257,7 +285,7 @@ function renderShell() {
   document.getElementById('logout').addEventListener('click', async () => {
     await turnOff(api, '/api/push').catch(() => {}); // no pushes for this person on a shared computer after signing out
     await api('POST', '/api/logout').catch(() => {});
-    state.me = null; renderLogin('You have signed out.');
+    signedOut();
   });
   const side = document.getElementById('side'); const mb = document.getElementById('menu-btn');
   // Hide the side menu (wide screens): remembered on this computer, per person.
@@ -267,13 +295,6 @@ function renderShell() {
   document.getElementById('nav-hide').addEventListener('click', () => setNav(true));
   document.getElementById('nav-show').addEventListener('click', () => setNav(false));
   mb.addEventListener('click', () => { const o = side.classList.toggle('open'); mb.setAttribute('aria-expanded', o); });
-  // "All pages": open or closed as this person left it (this computer or phone).
-  const allBtn = document.getElementById('nav-all');
-  allBtn?.addEventListener('click', () => {
-    const open = allBtn.getAttribute('aria-expanded') !== 'true';
-    allBtn.setAttribute('aria-expanded', String(open)); document.getElementById('nav-all-list').hidden = !open;
-    try { open ? localStorage.setItem(`nm:nav-all:${me.id}`, '1') : localStorage.removeItem(`nm:nav-all:${me.id}`); } catch { /* private window */ }
-  });
   side.addEventListener('click', e => { if (e.target.closest('a')) { side.classList.remove('open'); mb.setAttribute('aria-expanded', 'false'); } });
 }
 
@@ -326,7 +347,7 @@ async function route() {
   const lvl = a => Math.max(...[].concat(a).map(x => ['none', 'view', 'edit'].indexOf(access(x))));
   document.body.toggleAttribute('data-ro', Boolean(area && (can('manager') || isSales()) && lvl(area) === 1 && !READ_ONLY_PAGES.has(area)));
   if (!fn) { page.innerHTML = stateBox('error', 'Page not found', 'Use the menu to find what you need.'); return; }
-  if ((area && !canView(area)) || (name === 'settings' && !isAdmin())) { page.innerHTML = stateBox('error', 'You do not have access to this page', 'Ask the Admin if you need it (Settings → Roles & access).'); return; }
+  if ((area && !canView(area)) || ((name === 'settings' || name === 'business') && !isAdmin())) { page.innerHTML = stateBox('error', 'You do not have access to this page', 'Ask the Admin if you need it (Settings → Roles & access).'); return; }
   if (ROUTES[name]) tracker.page(name);
   const t0 = performance.now();
   page.innerHTML = stateBox('loading');
@@ -374,7 +395,7 @@ function renderDowntime() {
       <p class="muted">Please try again a little later. You don't need to sign in again.</p>
       <div class="row"><button class="btn primary" type="button" id="dt-retry">Try again</button><button class="btn" type="button" id="dt-out">Sign out</button></div></div></main>${loginTag()}</div>`;
   document.getElementById('dt-retry').addEventListener('click', () => boot());
-  document.getElementById('dt-out').addEventListener('click', async () => { await api('POST', '/api/logout').catch(() => {}); state.me = null; renderLogin('You have signed out.'); });
+  document.getElementById('dt-out').addEventListener('click', async () => { await api('POST', '/api/logout').catch(() => {}); signedOut(); });
 }
 window.addEventListener('nm:demo', e => {
   demoBand(e.detail.on);

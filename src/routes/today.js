@@ -11,8 +11,8 @@ const RISK = require('../at-risk');
 
 const PAUSED_DAYS = 7;
 /** Filter groups on the Today page, in the order the chips show. */
-const GROUPS = [['classes', 'Classes'], ['setup', 'Admissions'], ['calls', 'Calls'], ['demos', 'Demos'], ['fees', 'Fees'], ['students', 'Students to check'], ['wellwishers', 'Well-wishers'], ['leave', 'Leave']];
-const GROUP_OF = { class: 'classes', live: 'classes', call: 'calls', demo: 'demos', fee: 'fees', course: 'students', paused: 'students', risk: 'students', ww: 'wellwishers' };
+const GROUPS = [['classes', 'Classes'], ['setup', 'Admissions'], ['calls', 'Calls'], ['demos', 'Demos'], ['fees', 'Fees'], ['students', 'Students to check'], ['wellwishers', 'Well-wishers'], ['plans', 'Plans'], ['leave', 'Leave']];
+const GROUP_OF = { class: 'classes', live: 'classes', call: 'calls', demo: 'demos', fee: 'fees', course: 'students', paused: 'students', risk: 'students', ww: 'wellwishers', plan: 'plans' };
 const groupOf = i => GROUP_OF[i.kind] || (i.action && i.action.type === 'leave' ? 'leave' : 'setup');
 /** Now in IST 'YYYY-MM-DDTHH:MM' (tests pin it with NOW_OVERRIDE, or the day with TODAY_OVERRIDE). */
 function nowIst() {
@@ -292,9 +292,12 @@ module.exports = (app, { db, access }) => {
       for (const x of await require('./well-wishers').todayCards(db)) add(x.bucket, x);
     }
 
+    // Plans from the Business page's Advisor that this person owns (any role).
+    if (day === t) for (const x of await require('./business').todayCards(db, user.id, t)) add(x.bucket, x);
+
     // Groups this person can have cards in (the same checks as the sections above), for the filter chips.
     const has = { classes: can('classes') && (mgr || teacher), setup: can('admissions') && mgr, calls: can('calls') && (mgr || sales),
-      demos: can('pretests') || (teacher && can('results')), fees: can('payments') && mgr, students: can('students') && (mgr || teacher), wellwishers: can('students') && mgr, leave: can('leave') && mgr };
+      demos: can('pretests') || (teacher && can('results')), fees: can('payments') && mgr, students: can('students') && (mgr || teacher), wellwishers: can('students') && mgr, plans: items.some(i => i.kind === 'plan'), leave: can('leave') && mgr };
     for (const i of items) i.group = groupOf(i);
     const groups = GROUPS.filter(([k]) => has[k]).map(([key, label]) => ({ key, label, count: items.filter(i => i.group === key).length }));
 

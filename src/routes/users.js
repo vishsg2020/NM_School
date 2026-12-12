@@ -5,7 +5,7 @@ const { audit } = require('../audit');
 const { bad, notFound, conflict, str, oneOf, int, bool } = require('../util');
 const { ROLES, ROLE_NAMES, AREAS, EDITABLE, DEFAULTS, normalize } = require('../access');
 
-const PUBLIC = 'u.id, u.name, u.email, u.role, u.teacher_id, u.active, u.created_at';
+const PUBLIC = 'u.id, u.name, u.email, u.role, u.teacher_id, u.active, u.created_at, u.monthly_salary'; // these routes are Admin only
 
 module.exports = (app, { db, access, auth }) => {
   const { perm, requireAdmin: admin } = access;
@@ -75,8 +75,10 @@ module.exports = (app, { db, access, auth }) => {
       if (await db.get('SELECT 1 AS x FROM users WHERE teacher_id = ?', [teacherId])) throw conflict('This teacher already has a login');
     }
     if (await db.get('SELECT 1 AS x FROM users WHERE lower(email) = lower(?)', [email])) throw conflict('A user with this email already exists');
-    const r = await db.get('INSERT INTO users (name, email, password_hash, role, teacher_id) VALUES (?,?,?,?,?) RETURNING id',
-      [name, email, hashPassword(b.password), role, teacherId]);
+    const salary = role === 'sales' && b.monthly_salary !== undefined && b.monthly_salary !== '' && b.monthly_salary !== null ? int(b.monthly_salary, { min: 0, max: 10000000, name: 'Monthly salary' }) : null;
+    const r = await db.get('INSERT INTO users (name, email, password_hash, role, teacher_id, monthly_salary) VALUES (?,?,?,?,?,?) RETURNING id',
+      [name, email, hashPassword(b.password), role, teacherId, salary]);
+    if (salary != null) require('../business').clearCache();
     await audit(db, req.user, 'user', r.id, 'created', null, { name, email, role, teacher_id: teacherId });
     res.status(201).json(await db.get(`SELECT ${PUBLIC} FROM users u WHERE id = ?`, [r.id]));
   });
@@ -93,6 +95,8 @@ module.exports = (app, { db, access, auth }) => {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(next.email)) throw bad('Enter a valid email address', { field: 'Email' });
       if (await db.get('SELECT 1 AS x FROM users WHERE lower(email) = lower(?) AND id <> ?', [next.email, before.id])) throw conflict('A user with this email already exists');
     }
+    // Sales: fixed monthly salary (Business page). Empty clears it.
+    if (b.monthly_salary !== undefined) next.monthly_salary = b.monthly_salary === '' || b.monthly_salary === null ? null : int(b.monthly_salary, { min: 0, max: 10000000, name: 'Monthly salary' });
     if (b.active !== undefined) {
       next.active = bool(b.active) ? 1 : 0;
       if (!next.active && before.id === req.user.id) throw bad('You cannot deactivate your own account');
@@ -112,7 +116,7 @@ module.exports = (app, { db, access, auth }) => {
       if (!others) throw bad('At least one active Admin is required');
     }
     await db.tx(async t => {
-      await t.run('UPDATE users SET name = ?, email = ?, active = ?, role = ?, teacher_id = ? WHERE id = ?', [next.name, next.email, next.active, next.role, next.teacher_id, before.id]);
+      await t.run('UPDATE users SET name = ?, email = ?, active = ?, role = ?, teacher_id = ?, monthly_salary = ? WHERE id = ?', [next.name, next.email, next.active, next.role, next.teacher_id, next.role === 'sales' ? next.monthly_salary : null, before.id]);
       if (b.password) {
         await t.run('UPDATE users SET password_hash = ? WHERE id = ?', [hashPassword(b.password), before.id]);
         await t.run('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?', [before.id, before.id === req.user.id ? req.sessionHash || '' : '']);
@@ -121,6 +125,7 @@ module.exports = (app, { db, access, auth }) => {
       if (!next.active || next.role !== before.role) await t.run('DELETE FROM sessions WHERE user_id = ?', [before.id]); // sign out after a role change
       await audit(t, req.user, 'user', before.id, 'updated', before, next);
     });
+    if (next.monthly_salary !== before.monthly_salary) require('../business').clearCache(); // Business page totals use it
     res.json(await db.get(`SELECT ${PUBLIC} FROM users u WHERE id = ?`, [before.id]));
   });
 

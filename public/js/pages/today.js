@@ -7,10 +7,10 @@ import { mountPushCard } from '../push.js';
 import { mountMyAwards } from './awards.js';
 import { paymentForm, sendReminder } from './admissions.js';
 
-const KIND = { class: 'cl', live: 'cl', fee: 'fe', demo: 'de', call: 'ca', course: 'co', paused: 'pa', risk: 'rk', ww: 'ww', other: 'ot' };
+const KIND = { class: 'cl', live: 'cl', fee: 'fe', demo: 'de', call: 'ca', course: 'co', paused: 'pa', risk: 'rk', ww: 'ww', plan: 'pl', other: 'ot' };
 const COLS = [['overdue', 'Overdue', 'do first'], ['today', 'Today', ''], ['upcoming', 'Coming up', 'get ready']];
 // Filter chips: each group's colour dot matches its cards' edge.
-const DOT = { classes: 'cl', setup: 'ot', calls: 'ca', demos: 'de', fees: 'fe', students: 'rk', wellwishers: 'ww', leave: 'pa' };
+const DOT = { classes: 'cl', setup: 'ot', calls: 'ca', demos: 'de', fees: 'fe', students: 'rk', wellwishers: 'ww', plans: 'pl', leave: 'pa' };
 const FKEY = 'nm-today-filter';
 const remembered = { get: () => { try { return localStorage.getItem(FKEY) || ''; } catch { return ''; } }, set: v => { try { localStorage.setItem(FKEY, v); } catch { /* private mode */ } } };
 const LONG = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
@@ -35,6 +35,7 @@ function button(x) {
   if (a.type === 'ww_share') return `<button class="btn small primary" type="button" data-wwround="${a.id}">${esc(a.label || 'Start')}</button>`;
   if (a.type === 'ww_suggest') return `<div class="row tc-btns"><button class="btn small primary" type="button" data-wwadd="${a.id}">Add as well-wisher</button><button class="btn small" type="button" data-wwno="${a.id}">Not now</button></div>`;
   if (a.type === 'material') return `<button class="btn small primary" type="button" data-mat="${a.id}" data-addr="${esc(a.address || '')}">Mark sent</button> <a class="btn small" href="#/student/${a.student}">Open</a>`;
+  if (a.type === 'plan') return `<div class="row tc-btns">${a.status === 'To do' ? `<button class="btn small" type="button" data-plan="${a.id}" data-st="In progress">Started</button>` : ''}<button class="btn small primary" type="button" data-plan="${a.id}" data-st="Done">Done</button></div>`;
   if (a.type === 'profile') return `<button class="btn small primary" type="button" data-profile="${a.id}">${esc(a.label || 'Review')}</button>`;
   const href = { candidate: `#/candidate/${a.id}`, lead: `#/lead/${a.id}`, student: `#/student/${a.id}`, leave: `#/leave?case=${a.id}`, teachers: '#/teachers', past: `#/past-classes?teacher=${a.id}` }[a.type];
   const label = a.label || (a.type === 'lead' ? 'Log call' : 'Open');
@@ -114,6 +115,7 @@ export async function render(page, { query }) {
     const wa = e.target.closest('[data-wwadd]'); if (wa) { const x = d.items.find(i => i.action.type === 'ww_suggest' && String(i.action.id) === wa.dataset.wwadd);
       import('./well-wishers.js').then(m => m.wellWisherForm(x.action.student, x.action.name, reload, { teacher_name: x.action.teacher, note: x.action.note })).catch(err => toast(err.message, 'error')); return; }
     const wn = e.target.closest('[data-wwno]'); if (wn) { import('./well-wishers.js').then(m => m.declineSuggestion(wn.dataset.wwno, reload)).catch(err => toast(err.message, 'error')); return; }
+    const pl = e.target.closest('[data-plan]'); if (pl) { pl.disabled = true; api('POST', `/api/plans/${pl.dataset.plan}/status`, { status: pl.dataset.st }).then(() => { toast(pl.dataset.st === 'Done' ? 'Plan done. The Admin is told.' : 'Marked as started'); reload(); }).catch(err => { pl.disabled = false; toast(err.message, 'error'); }); return; }
     const pr = e.target.closest('[data-profile]'); if (pr) { import('./my-profile.js').then(m => m.reviewProfileChange(pr.dataset.profile, reload)).catch(err => toast(err.message, 'error')); return; }
     const ok = e.target.closest('[data-tok]'); if (ok) { ok.disabled = true; import('./admissions.js').then(m => m.approveTeacher(ok.dataset.tok, reload)).catch(err => toast(err.message, 'error')).finally(() => { ok.disabled = false; }); return; }
     const r = e.target.closest('[data-remind]'); if (r) { sendReminder(r.dataset.remind, null, () => { toast('Reminder recorded'); reload(); }); return; }

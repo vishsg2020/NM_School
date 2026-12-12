@@ -42,7 +42,7 @@ export async function render(page) {
   page.querySelector('#u-list').innerHTML = table([
     { label: 'Name', cell: u => `${esc(u.name)}${u.id === state.me.id ? ' <span class="muted">(you)</span>' : ''}<span class="sub">${esc(u.email)}</span>` },
     { label: 'Role', cell: u => pill(roleName(u.role), { admin: 'green', manager: 'green', viewer: 'amber' }[u.role] || '').__raw + (u.teacher_name ? `<span class="sub">${esc(u.teacher_name)}</span>` : '') },
-    { label: 'Created', cell: u => esc(fmtStamp(u.created_at)) },
+    { label: 'Created', cell: u => esc(fmtStamp(u.created_at)) + (u.role === 'sales' ? `<span class="sub">${u.monthly_salary != null ? `Salary ₹${Number(u.monthly_salary).toLocaleString('en-IN')} a month` : 'Salary not entered'}</span>` : '') },
     { label: 'Status', cell: u => pill(u.active ? 'Active' : 'Inactive').__raw },
     { label: 'Actions', cls: 'cell-actions', cell: u => `<button class="btn small" type="button" data-edit="${u.id}" data-demo-ok>${isDemo() ? 'Open' : 'Edit'}</button>` },
   ], users);
@@ -69,6 +69,8 @@ function userForm(u, teachers, users, after) {
         <div class="hint">${self ? 'You cannot change your own role.' : 'Admin: everything, plus users, roles and settings. Report Viewer: figures only, no changes. Changing a role signs the person out.'}</div></div>
       <div class="field ${u?.role === 'teacher' ? '' : 'hidden'}" id="u-teacher-f"><label for="u-teacher">Teacher record *</label><select id="u-teacher" name="teacher_id">${raw(options(freeTeachers.map(t => [t.id, t.name]), u?.teacher_id || '', freeTeachers.length ? 'Select' : 'No teacher without a login'))}</select>
         <div class="hint">Add the teacher on the Teachers page first.</div></div>
+      <div class="field ${(u?.role || 'sales') === 'sales' ? '' : 'hidden'}" id="u-salary-f"><label for="u-salary">Monthly salary (₹)</label><input id="u-salary" name="monthly_salary" type="number" min="0" step="1" inputmode="numeric" value="${u?.monthly_salary ?? ''}">
+        <div class="hint">Fixed pay each month, before incentives. Used only on the Business page (sales cost, cost per new student).</div></div>
       <div class="field"><label for="u-pw">${editing ? 'New password' : 'Password *'}</label><input id="u-pw" name="password" type="password" minlength="8" autocomplete="new-password">
         <div class="hint">${editing ? 'Leave blank to keep the current password. ' : ''}At least 8 characters. Share it privately.</div></div>
       ${raw(editing && u.id !== state.me.id ? `<label class="check"><input type="checkbox" name="active" ${u.active ? 'checked' : ''}> Can sign in</label>` : '')}
@@ -79,16 +81,18 @@ function userForm(u, teachers, users, after) {
       if (editing) mountSessions(d.querySelector('#u-sessions'), u);
       if (isDemo()) { form.querySelectorAll('input, select').forEach(x => { x.disabled = true; }); d.querySelector('[type=submit][form=u-form]')?.setAttribute('disabled', ''); }
       const role = form.querySelector('#u-role');
-      role?.addEventListener('change', () => d.querySelector('#u-teacher-f').classList.toggle('hidden', role.value !== 'teacher'));
+      role?.addEventListener('change', () => { d.querySelector('#u-teacher-f').classList.toggle('hidden', role.value !== 'teacher'); d.querySelector('#u-salary-f').classList.toggle('hidden', role.value !== 'sales'); });
       onSubmit(form, async v => {
         if (editing) {
           const body = { name: v.name, email: v.email };
           if (!self && v.role && v.role !== u.role) { body.role = v.role; if (v.role === 'teacher') body.teacher_id = v.teacher_id; }
           if (v.password) body.password = v.password;
           if (v.active !== undefined) body.active = v.active;
+          if ((body.role || u.role) === 'sales') body.monthly_salary = v.monthly_salary ?? '';
           await api('PATCH', `/api/users/${u.id}`, body);
         } else {
           if (v.role !== 'teacher') delete v.teacher_id;
+          if (v.role !== 'sales') delete v.monthly_salary;
           await api('POST', '/api/users', v);
         }
         close(); toast(editing ? 'User saved' : 'User added'); after();
