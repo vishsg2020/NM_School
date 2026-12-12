@@ -79,6 +79,45 @@ module.exports = (app, { db, access }) => {
     res.json(await student(s.id));
   });
 
+  // ---------- Class WhatsApp group (Dec 2026) ----------
+  // The app cannot make WhatsApp groups (only green-tick business accounts can, through WhatsApp's paid API), so it
+  // helps: the group name, who to add and a welcome message. The Manager makes the group on a phone and pastes the link;
+  // the teacher's class page and the family app then show "Open class group".
+  const ACADEMY_WA = '+91 96452 09001';
+  app.get('/api/students/:id/class-group', perm('students'), async (req, res) => {
+    mgrOnly(req);
+    const s = await db.get(`SELECT s.id, c.whatsapp_link, c.whatsapp_group_at, c.student_name, c.first_name, c.parent_name, c.phone, u.name AS set_by
+      FROM students s JOIN candidates c ON c.id = s.candidate_id LEFT JOIN users u ON u.id = c.whatsapp_group_by WHERE s.id = ?`, [idParam(req.params.id)]);
+    if (!s) throw notFound('Student');
+    const e = await db.get(`SELECT e.course, t.name AS teacher, t.phone AS teacher_phone FROM enrollments e JOIN teachers t ON t.id = e.teacher_id
+      WHERE e.student_id = ? ORDER BY CASE e.status WHEN 'Active' THEN 0 WHEN 'Upcoming' THEN 1 WHEN 'Paused' THEN 2 ELSE 3 END, e.id DESC LIMIT 1`, [s.id]);
+    const first = s.first_name || String(s.student_name || '').split(' ')[0];
+    res.json({
+      url: s.whatsapp_link, at: s.whatsapp_group_at, set_by: s.set_by,
+      name: `${first} · Malayalam class · NM`.slice(0, 100),
+      members: [
+        { who: `Parent${s.parent_name ? ` (${s.parent_name})` : ''}`, phone: s.phone },
+        e ? { who: `Teacher ${e.teacher}`, phone: e.teacher_phone || null } : null,
+        { who: 'Nalla Malayalam Language Academy', phone: ACADEMY_WA },
+      ].filter(Boolean),
+      message: `Namaskaram! 🙏 This is ${first}'s Malayalam class group with ${e ? `Teacher ${e.teacher}` : 'the teacher'} and the Nalla Malayalam Language Academy team. We'll share class updates, homework and news here. For fees or anything else, the team is here too.`,
+    });
+  });
+  // The same link as the onboarding step's "WhatsApp group" (candidates.whatsapp_link).
+  app.put('/api/students/:id/class-group', perm('students'), async (req, res) => {
+    mgrOnly(req);
+    const s = await db.get('SELECT s.id, c.id AS cid, c.whatsapp_link, c.whatsapp_group_at FROM students s JOIN candidates c ON c.id = s.candidate_id WHERE s.id = ?', [idParam(req.params.id)]);
+    if (!s) throw notFound('Student');
+    const url = str(req.body.url, { max: 300, name: 'Group invite link' }) || null;
+    if (url && !/^https:\/\/\S+$/.test(url)) throw bad('Paste the group invite link, e.g. https://chat.whatsapp.com/AbCd…', { field: 'Group invite link' });
+    await db.tx(async t => {
+      await t.run('UPDATE candidates SET whatsapp_link = ?, updated_at = now_iso() WHERE id = ?', [url, s.cid]);
+      if (url && !s.whatsapp_group_at) await t.run('UPDATE candidates SET whatsapp_group_at = now_iso(), whatsapp_group_by = ? WHERE id = ?', [req.user.id, s.cid]);
+      await audit(t, req.user, 'candidate', s.cid, 'whatsapp_link', { whatsapp_link: s.whatsapp_link }, { whatsapp_link: url });
+    });
+    res.json({ ok: true, url });
+  });
+
   // ---------- Monitor link (no login) ----------
   app.post('/api/students/:id/monitor-link', perm('students'), async (req, res) => {
     mgrOnly(req);
@@ -88,7 +127,7 @@ module.exports = (app, { db, access }) => {
     if (!off && s.monitor_token && !renew) return res.json({ token: s.monitor_token });
     const token = off ? null : linkToken(crypto.randomBytes(18).toString('base64url'));
     await db.tx(async t => {
-      await t.run('UPDATE students SET monitor_token = ? WHERE id = ?', [token, s.id]);
+      await t.run('UPDATE students SET monitor_token = ?, monitor_off = ? WHERE id = ?', [token, off ? 1 : 0, s.id]);
       await audit(t, req.user, 'student', s.id, off ? 'monitor_link_off' : renew ? 'monitor_link_renewed' : 'monitor_link_created', null, null);
     });
     res.status(off ? 200 : 201).json({ token });
@@ -128,4 +167,14 @@ module.exports.publicRoutes = (app, { db }) => {
       }),
     });
   });
+};
+
+/** The Monitor (progress) page is on for every student (Dec 2026) unless the Manager switched it off: makes the link. */
+module.exports.ensureMonitor = async (db, studentId) => {
+  const s = await db.get('SELECT monitor_token, monitor_off, archived_at FROM students WHERE id = ?', [studentId]);
+  if (!s || s.archived_at || s.monitor_off) return s ? s.monitor_token || null : null;
+  if (s.monitor_token) return s.monitor_token;
+  const token = linkToken(crypto.randomBytes(18).toString('base64url'));
+  await db.run('UPDATE students SET monitor_token = ? WHERE id = ? AND monitor_token IS NULL', [token, studentId]);
+  return (await db.get('SELECT monitor_token FROM students WHERE id = ?', [studentId])).monitor_token;
 };

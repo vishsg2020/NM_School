@@ -93,4 +93,28 @@ async function openLinks(db, paymentIds) {
   return Object.fromEntries(rows.map(r => [r.payment_id, r]));
 }
 
-module.exports = { ensureLink, markPaid, closeLinks, chargeFor, paymentRow, openLinks, LINK_DAYS };
+const AUTO_DAYS = 3; // a fee's link is made this many days before it is due (Dec 2026)
+
+/** Online paying is on: the Admin switched payments live and live Razorpay keys are set. */
+async function payingOn(db) {
+  return rzp.configured() && rzp.mode() === 'live' && (await billing.liveState(db)).live;
+}
+
+/**
+ * Automatic links (scheduled, hourly): every pending fee due within AUTO_DAYS days (or overdue) of a running course
+ * gets its payment link, so the family sees Pay now and the team's reminders carry the link. Returns how many were made.
+ */
+async function autoLinks(db, { base = '' } = {}) {
+  if (!(await payingOn(db))) return 0;
+  const rows = await db.all(`SELECT p.id FROM payments p JOIN enrollments e ON e.id = p.enrollment_id JOIN students s ON s.id = e.student_id
+    WHERE p.status = 'Pending' AND p.amount > 0 AND p.date <= ? AND e.status IN ('Active', 'Upcoming', 'Paused', 'Completed') AND s.archived_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM payment_links l WHERE l.payment_id = p.id AND l.status = 'created' AND l.expires_at >= ? AND l.mode = ?)
+    ORDER BY p.date LIMIT 40`, [addDays(today(), AUTO_DAYS), today(), rzp.mode()]);
+  let made = 0;
+  for (const r of rows) {
+    try { await ensureLink(db, r.id, { base }); made++; } catch (e) { console.error('auto link', r.id, e.message); }
+  }
+  return made;
+}
+
+module.exports = { ensureLink, markPaid, closeLinks, chargeFor, paymentRow, openLinks, autoLinks, payingOn, LINK_DAYS, AUTO_DAYS };

@@ -234,7 +234,8 @@ test('Round 4: fee reminders, missed classes and extra charges, teacher pay stat
   assert.equal(e1.end_date, '2026-10-14'); // Mon/Wed/Fri from 5 Oct, 5 classes
   r = await M.put('/api/settings/reminders', { payment_details: 'UPI: school@bank', template: 'Hi {parent}, {stage} {amount} {due}. {payment_details}' });
   assert.equal(r.data.payment_details, 'UPI: school@bank');
-  assert.equal((await S.get('/api/settings/reminders')).status, 403);
+  assert.equal((await S.get('/api/settings/reminders')).status, 200, 'Sales chase fees with the same message (Dec 2026)');
+  assert.equal((await S.put('/api/settings/reminders', { template: 'x' })).status, 403);
   const chase = (await M.get('/api/payments?status=chase')).data.rows;
   assert.ok(chase.every(x => x.status === 'Pending' && x.date <= '2026-10-22'), 'chase = overdue or due within 7 days');
   const fin1 = chase.find(x => x.enrollment_id === e1.id && x.stage === 'Final');
@@ -244,7 +245,7 @@ test('Round 4: fee reminders, missed classes and extra charges, teacher pay stat
   assert.equal(dash.fees_to_chase_amount, chase.reduce((s, x) => s + x.amount, 0));
   r = await M.post(`/api/payments/${fin1.id}/reminders`, {});
   assert.equal(r.status, 201); assert.equal(r.data.reminders, 1);
-  assert.equal((await S.post(`/api/payments/${fin1.id}/reminders`, {})).status, 403);
+  assert.ok([403, 404].includes((await S.post(`/api/payments/${fin1.id}/reminders`, {})).status), 'Sales: only their own students’ fees');
   const adv1 = (await M.get(`/api/payments?enrollment=${e1.id}&stage=Advance`)).data.rows[0];
   assert.equal((await M.post(`/api/payments/${adv1.id}/reminders`, {})).status, 400); // already Paid
   assert.equal((await M.post(`/api/payments/${fin1.id}/notes`, {})).status, 400);
@@ -344,7 +345,7 @@ test('Round 4: fee reminders, missed classes and extra charges, teacher pay stat
   assert.ok(fin.some(x => x.id === s3), 'a course with 2 classes left is finishing soon');
   const renewBody = { course: 'Reader', class_mode: '1:1', total_classes: 30, teacher_id: tp, start_date: '2026-10-19', slot_days: [1, 3, 5], slot_time: '18:00',
     total_fee: 7500, advance: { amount: 3750, status: 'Pending', date: '2026-10-17' }, final: { amount: 3750, status: 'Pending', date: '2026-11-17' } };
-  assert.equal((await S.post(`/api/enrollments/${e3.id}/renew`, renewBody)).status, 403);
+  assert.ok([403, 404].includes((await S.post(`/api/enrollments/${e3.id}/renew`, renewBody)).status), 'Sales cannot renew');
   assert.equal((await M.post(`/api/enrollments/${e3.id}/renew`, { ...renewBody, total_fee: 7000 })).status, 422); // Advance + Final must add up
   const key = 'renew-' + Date.now();
   r = await M.post(`/api/enrollments/${e3.id}/renew`, { ...renewBody, idempotency_key: key });

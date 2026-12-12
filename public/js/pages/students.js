@@ -263,9 +263,7 @@ export async function renderProfile(page, { id, query = {} }) {
   // Below the current course: what the family said, and the family WhatsApp group.
   const firstPanel = wrap.querySelector('[data-enr]');
   if (firstPanel && !s.archived_at) {
-    if (canView('pretests') && !state.me.teacher_id) firstPanel.insertAdjacentHTML('afterend', whatsappBox(s));
     if (isMgr) firstPanel.insertAdjacentHTML('afterend', '<section class="panel" id="ff-box"><h2>Family feedback</h2><p class="muted small">Loading…</p></section>');
-    wireWhatsappBox(wrap, s, reload);
     if (isMgr) familyFeedback(wrap.querySelector('#ff-box'), s);
   }
   // Teacher handover (Manager): an open one sits at the top until both teachers confirm; then it folds further down.
@@ -293,7 +291,7 @@ export async function renderProfile(page, { id, query = {} }) {
       }).catch(() => {});
     }
   }
-  wrap.querySelectorAll('[data-grad-slot]').forEach(el => mountGraduation(el, Number(el.dataset.gradSlot), { onChange: reload }));
+  if (state.me.access_role !== 'sales') wrap.querySelectorAll('[data-grad-slot]').forEach(el => mountGraduation(el, Number(el.dataset.gradSlot), { onChange: reload }));
   wrap.addEventListener('click', ev => {
     const panel = ev.target.closest('[data-enr]'); if (!panel) return;
     const e = s.enrollments.find(x => String(x.id) === panel.dataset.enr);
@@ -349,23 +347,6 @@ export async function renderProfile(page, { id, query = {} }) {
       }).catch(err => toast(err.message, 'error'));
     }
     if (act === 'hist') get(`/api/enrollments/${e.id}`).then(full => drawer({ title: 'Enrollment history', body: historyList(full.history) }));
-  });
-}
-
-/** The family WhatsApp group: only its invite link, and a button to open it. */
-function whatsappBox(s) {
-  return `<section class="panel" id="wa-box"><h2>WhatsApp group</h2>
-    <form class="row wa-row" id="wa-form" novalidate><label class="sr-only" for="wa-link">Group invite link</label>
-      <input id="wa-link" name="link" type="url" maxlength="300" placeholder="Paste the group invite link: https://chat.whatsapp.com/…" value="${esc(s.whatsapp_link || '')}">
-      <button class="btn small" type="submit">Save</button>${s.whatsapp_link ? `<a class="btn small primary" href="${esc(s.whatsapp_link)}" target="_blank" rel="noopener">Open group</a>` : ''}</form>
-    <p class="err-text small" role="alert" data-err></p></section>`;
-}
-function wireWhatsappBox(root, s, reload) {
-  const f = root.querySelector('#wa-form'); if (!f) return;
-  f.addEventListener('submit', async ev => {
-    ev.preventDefault(); const err = root.querySelector('#wa-box [data-err]'); err.textContent = '';
-    try { await api('PUT', `/api/candidates/${s.candidate_id}/whatsapp-link`, { link: f.link.value.trim() }); toast('Group link saved'); reload(); }
-    catch (e) { err.textContent = e.message; }
   });
 }
 
@@ -468,7 +449,7 @@ function gradTop(e, s, isMgr) {
 }
 /** Fill the post-test figure; open the post-test fold while it still needs doing. */
 async function gradStats(box, e) {
-  if (!box) return;
+  if (!box || state.me.access_role === 'sales') return; // graduation is for the Manager and the teacher
   let d; try { d = await get(`/api/enrollments/${e.id}/graduation`); } catch { return; }
   const pt = d.post_test; const tile = box.querySelector('[data-pt]');
   const fold = box.parentElement.querySelector('[data-pt-fold]');
@@ -803,9 +784,15 @@ async function familyBox(box, s) {
     ${row('★', 'Family login', f.registered_at ? pill('Registered', 'green').__raw : pill('Not registered', 'amber').__raw,
     `Everything about ${esc(first)} in one place: next class and Join, homework, fees, rating. ${f.last_login_at ? `Last sign-in ${esc(fmtStamp(f.last_login_at))}${f.signed_in_phones ? ` · ${f.signed_in_phones} phone${f.signed_in_phones === 1 ? '' : 's'}` : ''}` : 'Not signed in yet'}${f.last_link ? ` · last link ${esc(fmtStamp(f.last_link.created_at))}, ${linkState}` : ''}`,
     `<button class="btn small primary" type="button" id="fam-link">${f.registered_at ? 'Send sign-in link' : 'Send registration link'}</button>${f.signed_in_phones ? '<button class="btn small" type="button" id="fam-out">Sign out on all phones</button>' : ''}<button class="btn small" type="button" id="fam-hist">Student history</button>`, true)}
-    ${row('◉', 'Monitor page', monitorUrl ? pill('On', 'green').__raw : pill('Off', 'grey').__raw, 'Read-only progress, for a grandparent or sponsor.',
+    ${row('◉', 'Monitor page', monitorUrl ? pill('On', 'green').__raw : pill('Off', 'grey').__raw,
+    monitorUrl ? 'Read-only progress for grandparents or a sponsor. On for every student; the family also sees it in their app (Me → Progress page).' : 'Switched off for this family.',
     monitorUrl ? '<button class="btn small" type="button" id="st-monitor">Copy</button><button class="btn small" type="button" id="st-monitor-new">New link</button><button class="btn small" type="button" id="st-monitor-off">Switch off</button>'
-      : '<button class="btn small" type="button" id="st-monitor">Make and copy</button>')}`;
+      : '<button class="btn small" type="button" id="st-monitor">Switch on and copy</button>')}
+    ${row('👥', 'Class WhatsApp group', f.class_group ? pill('Ready', 'green').__raw : pill('Not made yet', 'amber').__raw,
+    f.class_group ? `Parent, teacher and the Nalla Malayalam team. The teacher and the family app show “Class group”.${f.class_group.at ? ` Made ${esc(fmtStamp(f.class_group.at))}.` : ''}`
+      : 'Parent, teacher and the Nalla Malayalam team. Make it on your phone, then paste its invite link here.',
+    f.class_group ? `<a class="btn small" href="${esc(f.class_group.url)}" target="_blank" rel="noopener">Open</a><button class="btn small" type="button" id="st-group">Change</button>`
+      : '<button class="btn small primary" type="button" id="st-group">Make class group</button>')}`;
   box.querySelector('#fam-link').addEventListener('click', () => familyLinkDrawer(s.id, !!f.registered_at, () => familyBox(box, s)));
   box.querySelector('#fam-hist').addEventListener('click', () => get(`/api/students/${s.id}/history`).then(h => drawer({ title: `Student history · ${s.student_name}`, body: historyList(h) })));
   box.querySelector('#fam-out')?.addEventListener('click', async () => {
@@ -813,6 +800,31 @@ async function familyBox(box, s) {
     await api('POST', `/api/students/${s.id}/family-signout`, {}); toast('Signed out on all phones'); familyBox(box, s);
   });
   wireMonitor(box, s, () => familyBox(box, s));
+  box.querySelector('#st-group')?.addEventListener('click', () => classGroupForm(s, () => familyBox(box, s)));
+}
+
+/** Class WhatsApp group helper: group name, who to add, a welcome message, then paste the invite link. */
+async function classGroupForm(s, after) {
+  let g; try { g = await get(`/api/students/${s.id}/class-group`); } catch (e) { toast(e.message, 'error'); return; }
+  drawer({
+    title: 'Class WhatsApp group',
+    body: html`<form id="cg-form" novalidate>
+      <p class="small muted">WhatsApp only lets green-tick business accounts make groups from an app, so this takes a minute on your phone:</p>
+      <ol class="cg-steps">
+        <li>In WhatsApp: <b>New group</b>, named <span class="cg-name">${g.name}</span> <button class="linkbtn" type="button" data-copy="name">Copy name</button></li>
+        <li>Add these people:<ul class="cg-mem">${raw(g.members.map(m => `<li>${esc(m.who)} · <b>${esc(m.phone || 'number not saved')}</b></li>`).join(''))}</ul></li>
+        <li>Send the welcome message <button class="linkbtn" type="button" data-copy="msg">Copy message</button><div class="pre-line msg-box small">${g.message}</div></li>
+        <li>Group info → <b>Invite via link</b> → copy the link and paste it here:</li>
+      </ol>
+      <div class="field"><label for="cg-url">Group invite link</label><input id="cg-url" name="url" inputmode="url" placeholder="https://chat.whatsapp.com/…" value="${g.url || ''}"></div>
+    </form>`,
+    foot: `${g.url ? '<button class="btn danger" type="button" id="cg-rm">Remove link</button>' : ''}<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="cg-form">Save link</button>`,
+    onMount: (d, close) => {
+      d.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', () => copyText(b.dataset.copy === 'name' ? g.name : g.message, 'Copied')));
+      d.querySelector('#cg-rm')?.addEventListener('click', async () => { await api('PUT', `/api/students/${s.id}/class-group`, { url: '' }); close(); toast('Link removed'); after(); });
+      onSubmit(d.querySelector('#cg-form'), async v => { await api('PUT', `/api/students/${s.id}/class-group`, v); close(); toast('Class group saved'); after(); });
+    },
+  });
 }
 
 /** The registration / sign-in link as a WhatsApp message (after admission, and from the Family login box). */

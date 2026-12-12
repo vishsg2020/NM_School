@@ -1,3 +1,4 @@
+import { navIcon } from './nav-icons.js';
 import { state, api, get, esc, html, raw, roleName, parseHash, can, canView, access, isAdmin, loadLookups, toast, onSubmit, stateBox, closeDrawer, confirmBox, isDemo } from './core.js';
 import { turnOff } from './push.js';
 import * as dashboard from './pages/dashboard.js';
@@ -35,54 +36,55 @@ const app = document.getElementById('app');
 
 // Each menu item belongs to an access area (Settings → Roles & access); admin: true = Admin only.
 // A fixed order that follows the day: today's work, a lead → demo → admission, students and families, classes, the team, admin.
-const SHARE = { path: 'share', label: 'Share with a family', area: 'share' };
+const SHARE = { path: 'share', label: 'Share with a family', area: 'share', icon: 'share' };
 const NAV = [
-  { group: null, items: [{ path: 'today', label: 'Today', area: 'dashboard', badge: 'today_total' }, { path: 'dashboard', label: 'Dashboard', area: 'dashboard' }] },
+  { group: null, items: [{ path: 'today', label: 'Today', area: 'dashboard', badge: 'today_total', icon: 'today' }, { path: 'dashboard', label: 'Dashboard', area: 'dashboard', icon: 'dashboard' }] },
   { group: 'Sales & onboarding', items: [
-    { path: 'calls', label: 'Calls', area: 'calls' },
-    { path: 'pretests', label: 'Student Onboarding', area: 'pretests', badge: 'onboarding_attention' },
-    { path: 'slots', label: 'Free class times', area: 'slots' },
-    { path: 'admissions', label: 'Admissions', area: 'admissions', badge: 'awaiting_setup' },
+    { path: 'calls', label: 'Calls', area: 'calls', icon: 'calls' },
+    { path: 'pretests', label: 'Student Onboarding', area: 'pretests', badge: 'onboarding_attention', icon: 'onboarding', short: 'Onboarding' },
+    { path: 'slots', label: 'Free class times', area: 'slots', icon: 'slots' },
+    { path: 'admissions', label: 'Admissions', area: 'admissions', badge: 'awaiting_setup', icon: 'admissions' },
   ] },
   { group: 'Students & families', items: [
-    { path: 'students', label: 'Students', area: 'students' },
-    { path: 'parents', label: 'Parents', area: 'students', manager: true },
-    { path: 'well-wishers', label: '♥ Well-wishers', area: 'students', manager: true },
-    { path: 'payments', label: 'Payments', area: 'payments', badge: 'reminders_today' },
+    { path: 'students', label: 'Students', area: 'students', icon: 'students', salesLabel: 'My students' },
+    { path: 'parents', label: 'Parents', area: 'students', manager: true, icon: 'profile' },
+    { path: 'well-wishers', label: 'Well-wishers', area: 'students', manager: true, icon: 'parents' },
+    { path: 'payments', label: 'Payments', area: ['payments', 'chase'], badge: 'reminders_today', icon: 'payments', salesLabel: 'Fees to chase' },
     SHARE,
   ] },
   { group: 'Classes', items: [
-    { path: 'calendar', label: 'Calendar', area: 'classes' },
-    { path: 'classes', label: 'Class Activity', area: 'classes' },
-    { path: 'past-classes', label: 'Past classes to update', area: 'classes', manager: true },
-    { path: 'leave', label: 'Leave & holidays', area: 'leave' },
+    { path: 'calendar', label: 'Calendar', area: 'classes', icon: 'calendar' },
+    { path: 'classes', label: 'Class Activity', area: 'classes', icon: 'classes' },
+    { path: 'past-classes', label: 'Past classes to update', area: 'classes', manager: true, icon: 'past' },
+    { path: 'leave', label: 'Leave & holidays', area: 'leave', icon: 'leave' },
   ] },
   { group: 'Team', items: [
-    { path: 'teachers', label: 'Teachers', area: 'teachers', badge: 'hour_requests' },
-    { path: 'teacher-suggestions', label: 'Teacher suggestions', area: 'teachers', manager: true, badge: 'teacher_suggestions' },
-    { path: 'awards', label: 'Awards', area: 'teachers', manager: true },
+    { path: 'teachers', label: 'Teachers', area: 'teachers', badge: 'hour_requests', icon: 'teachers' },
+    { path: 'teacher-suggestions', label: 'Teacher suggestions', area: 'teachers', manager: true, badge: 'teacher_suggestions', icon: 'idea' },
+    { path: 'awards', label: 'Awards', area: 'teachers', manager: true, icon: 'award' },
     // Teacher pay is hidden from the menu (Dec 2026): pay will move to NM Office. The page still opens at #/pay.
   ] },
   { group: 'Admin', items: [
-    { path: 'reports', label: 'Reports', area: 'reports' },
-    { path: 'settings', label: 'Settings', admin: true },
+    { path: 'reports', label: 'Reports', area: 'reports', icon: 'reports' },
+    { path: 'settings', label: 'Settings', admin: true, icon: 'settings' },
   ] },
 ];
 // Teachers get a short menu of their own.
 const TEACHER_NAV = [
-  { group: null, items: [{ path: 'today', label: 'Today', area: 'dashboard', badge: 'today_total' }] },
+  { group: null, items: [{ path: 'today', label: 'Today', area: 'dashboard', badge: 'today_total', icon: 'today' }] },
   { group: 'Classes', items: [
-    { path: 'calendar', label: 'Calendar', area: 'classes' },
-    { path: 'classes', label: 'Class Activity', area: 'classes' },
-    { path: 'leave', label: 'Leave & holidays', area: 'leave' },
+    { path: 'calendar', label: 'Calendar', area: 'classes', icon: 'calendar' },
+    { path: 'classes', label: 'Class Activity', area: 'classes', icon: 'classes' },
+    { path: 'leave', label: 'Leave & holidays', area: 'leave', icon: 'leave' },
   ] },
-  { group: 'Me', items: [{ path: 'my-profile', label: 'My profile', teacher: true }, { path: 'kit', label: 'Teacher kit', teacher: true, kit: true }, { path: 'my-hours', label: 'My hours', teacher: true }, { path: 'suggestions', label: 'Suggestions', teacher: true }, SHARE] },
+  { group: 'Me', items: [{ path: 'my-profile', label: 'My profile', teacher: true, icon: 'profile' }, { path: 'kit', label: 'Teacher kit', teacher: true, kit: true, icon: 'kit' }, { path: 'my-hours', label: 'My hours', teacher: true, icon: 'hours' }, { path: 'suggestions', label: 'Suggestions', teacher: true, icon: 'idea' }, SHARE] },
 ];
 // Area of each page, for view-only mode (pages a role may only view hide their change buttons).
 const PAGE_AREA = { dashboard: 'dashboard', today: 'dashboard', pretests: 'pretests', candidate: 'pretests', calls: 'calls', lead: 'calls', slots: 'slots', share: 'share', leave: 'leave', admissions: 'admissions',
-  payments: 'payments', parents: 'students', students: 'students', student: 'students', calendar: 'classes', classes: 'classes', class: 'classes', 'past-classes': 'classes', teachers: 'teachers', pay: 'teachers', reports: 'reports', awards: 'teachers', 'teacher-suggestions': 'teachers', usage: 'reports', journey: 'dashboard', 'setup-check': 'classes' };
+  payments: ['payments', 'chase'], parents: 'students', students: 'students', student: 'students', calendar: 'classes', classes: 'classes', class: 'classes', 'past-classes': 'classes', teachers: 'teachers', pay: 'teachers', reports: 'reports', awards: 'teachers', 'teacher-suggestions': 'teachers', usage: 'reports', journey: 'dashboard', 'setup-check': 'classes' };
 const READ_ONLY_PAGES = new Set(['dashboard', 'reports']); // nothing to change there anyway
 const isTeacher = () => !!(state.me && state.me.access_role === 'teacher');
+const isSales = () => !!(state.me && state.me.access_role === 'sales');
 const showItem = i => (i.kit ? isTeacher() && state.me && state.me.kit !== false : i.teacher ? isTeacher() : i.admin ? isAdmin() : i.manager ? can('manager') && canView(i.area) : canView(i.area));
 
 const ROUTES = {
@@ -192,14 +194,44 @@ function renderLogin(message) {
   });
 }
 
+// ---------- Side menu (Dec 2026): icons, "Most used" (this person, on this device), then "All pages" ----------
+const MOST_N = 6;
+const MOST_DEFAULT = {
+  manager: ['today', 'students', 'payments', 'calendar', 'admissions', 'pretests'],
+  sales: ['today', 'calls', 'pretests', 'admissions', 'students', 'payments'],
+  viewer: ['dashboard', 'reports'],
+};
+const useKey = () => `nm:nav-use:${state.me ? state.me.id : 0}`;
+function readUse() { try { return JSON.parse(localStorage.getItem(useKey()) || '{}') || {}; } catch { return {}; } }
+/** Each opened page counts once per day, so a page opened often on many days rises to the top. */
+function countUse(path) {
+  if (!state.me || isTeacher()) return;
+  try {
+    const u = readUse(); const d = new Date().toISOString().slice(0, 10); const x = u[path] || { n: 0, d: '' };
+    if (x.d !== d) { x.n += 1; x.d = d; u[path] = x; localStorage.setItem(useKey(), JSON.stringify(u)); }
+  } catch { /* private window */ }
+}
+const navLink = (i, me) => `<li><a href="#/${i.path}" data-nav="${i.path}">${navIcon(i.icon)}<span class="nav-l">${esc(me.access_role === 'sales' && i.salesLabel ? i.salesLabel : i.label)}</span>${i.badge ? `<span class="count hidden" data-badge="${i.badge}"></span>` : ''}</a></li>`;
+function navHtml(me) {
+  const groups = (isTeacher() ? TEACHER_NAV : NAV).map(g => ({ ...g, items: g.items.filter(showItem) })).filter(g => g.items.length);
+  const all = groups.flatMap(g => g.items);
+  // Teachers and short menus: everything, as before (now with icons).
+  if (isTeacher() || all.length <= 8) return groups.map(g => (g.group ? `<li class="nav-group" aria-hidden="true">${esc(g.group)}</li>` : '') + g.items.map(i => navLink(i, me)).join('')).join('');
+  const use = readUse();
+  const def = MOST_DEFAULT[me.access_role] || MOST_DEFAULT[me.role] || MOST_DEFAULT.manager;
+  const score = i => ((use[i.path] && use[i.path].n) || 0) * 10 + (def.includes(i.path) ? MOST_N - def.indexOf(i.path) : 0);
+  const most = all.filter(i => i.path !== 'today').sort((a, b) => score(b) - score(a)).slice(0, MOST_N - 1);
+  const today = all.find(i => i.path === 'today');
+  const top = [today, ...most].filter(Boolean);
+  let open = false; try { open = localStorage.getItem(`nm:nav-all:${me.id}`) === '1'; } catch { /* private window */ }
+  return `<li class="nav-group" aria-hidden="true">Most used</li>${top.map(i => navLink(i, me)).join('')}
+    <li><button type="button" class="nav-all" id="nav-all" aria-expanded="${open}" aria-controls="nav-all-list">${navIcon('all')}<span class="nav-l">All pages</span><span class="nav-caret" aria-hidden="true">▾</span></button>
+      <ul class="nav nav-sub" id="nav-all-list"${open ? '' : ' hidden'}>${groups.map(g => (g.group ? `<li class="nav-group" aria-hidden="true">${esc(g.group)}</li>` : '') + g.items.map(i => navLink(i, me)).join('')).join('')}</ul></li>`;
+}
+
 function renderShell() {
   const me = state.me;
-  const nav = (isTeacher() ? TEACHER_NAV : NAV).map(g => {
-    const items = g.items.filter(showItem);
-    if (!items.length) return '';
-    return (g.group ? `<li class="nav-group" aria-hidden="true">${esc(g.group)}</li>` : '') +
-      items.map(i => `<li><a href="#/${i.path}" data-nav="${i.path}">${esc(i.label)}${i.badge ? `<span class="count hidden" data-badge="${i.badge}"></span>` : ''}</a></li>`).join('');
-  }).join('');
+  const nav = navHtml(me);
   app.innerHTML = `
     <div class="topbar"><button type="button" id="menu-btn" aria-expanded="false" aria-controls="side">Menu</button>
       <img class="brand-mark" src="img/mark-green.png" alt="" width="160" height="164"><strong>Nalla Malayalam Language Academy</strong>
@@ -235,6 +267,13 @@ function renderShell() {
   document.getElementById('nav-hide').addEventListener('click', () => setNav(true));
   document.getElementById('nav-show').addEventListener('click', () => setNav(false));
   mb.addEventListener('click', () => { const o = side.classList.toggle('open'); mb.setAttribute('aria-expanded', o); });
+  // "All pages": open or closed as this person left it (this computer or phone).
+  const allBtn = document.getElementById('nav-all');
+  allBtn?.addEventListener('click', () => {
+    const open = allBtn.getAttribute('aria-expanded') !== 'true';
+    allBtn.setAttribute('aria-expanded', String(open)); document.getElementById('nav-all-list').hidden = !open;
+    try { open ? localStorage.setItem(`nm:nav-all:${me.id}`, '1') : localStorage.removeItem(`nm:nav-all:${me.id}`); } catch { /* private window */ }
+  });
   side.addEventListener('click', e => { if (e.target.closest('a')) { side.classList.remove('open'); mb.setAttribute('aria-expanded', 'false'); } });
 }
 
@@ -276,13 +315,16 @@ async function route() {
   const page = document.getElementById('page');
   document.querySelectorAll('[data-nav]').forEach(a => a.toggleAttribute('aria-current', false));
   const navName = { class: 'classes', candidate: 'pretests', student: 'students', journey: 'dashboard', usage: 'reports', 'setup-check': 'today' }[name] || name;
-  document.querySelector(`[data-nav="${navName}"]`)?.setAttribute('aria-current', 'page');
+  document.querySelectorAll(`[data-nav="${navName}"]`).forEach(a => a.setAttribute('aria-current', 'page'));
+  countUse(navName);
   const fn = ROUTES[name];
   const seq = ++renderSeq;
   const area = PAGE_AREA[name];
   // View-only access: change buttons are hidden (the server refuses changes anyway). Teachers and Sales keep their own
   // screens, which already show only what their role does (e.g. a teacher schedules classes from a student page).
-  document.body.toggleAttribute('data-ro', Boolean(area && can('manager') && access(area) === 'view' && !READ_ONLY_PAGES.has(area)));
+  // Sales: their own students' pages are view-only; Payments shows the chasing buttons (Chase fees).
+  const lvl = a => Math.max(...[].concat(a).map(x => ['none', 'view', 'edit'].indexOf(access(x))));
+  document.body.toggleAttribute('data-ro', Boolean(area && (can('manager') || isSales()) && lvl(area) === 1 && !READ_ONLY_PAGES.has(area)));
   if (!fn) { page.innerHTML = stateBox('error', 'Page not found', 'Use the menu to find what you need.'); return; }
   if ((area && !canView(area)) || (name === 'settings' && !isAdmin())) { page.innerHTML = stateBox('error', 'You do not have access to this page', 'Ask the Admin if you need it (Settings → Roles & access).'); return; }
   if (ROUTES[name]) tracker.page(name);

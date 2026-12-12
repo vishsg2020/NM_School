@@ -232,8 +232,8 @@ export const qs = obj => { const s = new URLSearchParams(Object.entries(obj).fil
 export const can = (...roles) => state.me && roles.includes(state.me.role); // role = whose records (Admin / Report Viewer see all, like the Manager)
 /** Access from Settings → Roles & access: 'none' | 'view' | 'edit'. The server checks the same grid. */
 export const access = area => (state.me && state.me.perms && state.me.perms[area]) || 'none';
-export const canView = area => access(area) !== 'none';
-export const canEdit = area => access(area) === 'edit';
+export const canView = area => [].concat(area).some(a => access(a) !== 'none'); // an area, or any of several
+export const canEdit = area => [].concat(area).some(a => access(a) === 'edit');
 export const isAdmin = () => state.me && state.me.access_role === 'admin';
 
 export async function loadLookups() {

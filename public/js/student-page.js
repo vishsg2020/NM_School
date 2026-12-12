@@ -117,8 +117,9 @@ export async function mountStudentPage(box, token, { setSub = () => {}, extraTop
       ${has('fees') && (s.payments || []).length ? `<section class="sp-fees"><h2>Fees</h2>${s.payments.map(p => `<div class="sp-fee"><span><b>${esc(p.label || (p.stage === 'Extra' ? 'Extra class' : 'Course fee'))} ₹${Number(p.amount).toLocaleString('en-IN')}</b>
           ${p.status === 'Paid' ? ` · paid ${esc(dateText(p.date))}` : ` · due ${esc(dateText(p.date))}`}</span>
           ${p.status === 'Paid' ? (p.receipt ? `<a href="${esc(p.receipt)}" target="_blank" rel="noopener">Receipt</a>` : '<span class="small">Paid ✓</span>')
-            : s.pay_online ? `<button class="sp-pay" type="button" data-pay="${p.id}">Pay now</button>` : '<span class="small">Pending</span>'}</div>`).join('')}
-        ${s.pay_online && s.payments.some(p => p.status === 'Pending') ? '<p class="small muted">UPI, cards and net banking through Razorpay. International cards accepted.</p>' : ''}</section>` : ''}
+            : p.can_pay ? `<button class="sp-pay" type="button" data-pay="${p.id}">Pay now</button>`
+              : p.opens_on ? `<span class="small">Pay now opens on ${esc(dateText(p.opens_on))}</span>` : '<span class="small">Pending</span>'}</div>`).join('')}
+        ${s.payments.some(p => p.can_pay) ? '<p class="small muted">UPI, cards and net banking through Razorpay. International cards accepted. The receipt comes here.</p>' : ''}</section>` : ''}
       ${has('calendar') ? `<div class="sp-mhead"><button type="button" id="prev" aria-label="Previous month">‹</button><b>${MONTHS[Number(ym.slice(5)) - 1]} ${ym.slice(0, 4)}</b><button type="button" id="next" aria-label="Next month">›</button></div>
       ${calendar(ym, s.classes)}
       <div class="sp-legend"><span><i class="done"></i>Done</span><span><i class="upcoming"></i>Upcoming</span><span><i class="missed"></i>Missed</span><span><i class="cancelled"></i>Cancelled</span></div>` : ''}

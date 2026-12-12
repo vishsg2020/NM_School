@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const { linkToken } = require('../demo-context');
 const { audit } = require('../audit');
-const { notFound, str, idParam, bool, today, int, baseUrl } = require('../util');
+const { notFound, str, idParam, bool, today, addDays, int, baseUrl } = require('../util');
 const CD = require('../class-day');
 const tz = require('../tz');
 
@@ -83,6 +83,10 @@ module.exports.publicRoutes = (app, { db }) => {
       WHERE cl.enrollment_id = ? AND cl.status <> 'Rescheduled' ORDER BY cl.scheduled_at`, [e.id]);
     const pause = e.status === 'Paused' ? await db.get('SELECT paused_from FROM enrollment_pauses WHERE enrollment_id = ? AND restarted_on IS NULL', [e.id]) : null;
     const kind = s => (s === 'Completed' ? 'done' : s === 'Scheduled' ? 'upcoming' : s === 'Student Absent' ? 'missed' : 'cancelled');
+    const PL = require('../paylinks');
+    const pays = await db.all(`SELECT id, stage, inst_no, inst_of, amount, status, date, receipt_token FROM payments WHERE enrollment_id = ? AND status <> 'Waived' ORDER BY inst_no NULLS LAST, id`, [e.id]);
+    const paying = await PL.payingOn(db);
+    const links = await PL.openLinks(db, pays.filter(p => p.status === 'Pending').map(p => p.id));
     res.set('Cache-Control', 'no-store');
     res.json({
       student: e.first_name ? `${e.first_name}${e.last_name ? ' ' + e.last_name : ''}` : e.student_name,
@@ -98,9 +102,13 @@ module.exports.publicRoutes = (app, { db }) => {
       classes: classes.map(c => ({ at: c.scheduled_at, minutes: c.duration_min, kind: kind(c.status), substitute: c.teacher !== e.teacher_name ? c.teacher : undefined, moved: c.moved_for || undefined,
         local: c.status === 'Scheduled' ? tz.familyLabel(c.scheduled_at, e.family_tz) || undefined : undefined })),
       // Fees: Pay now (once online payments are live) and receipts.
-      payments: (await db.all(`SELECT id, stage, inst_no, inst_of, amount, status, date, receipt_token FROM payments WHERE enrollment_id = ? AND status <> 'Waived' ORDER BY inst_no NULLS LAST, id`, [e.id]))
-        .map(p => ({ id: p.id, stage: p.stage, label: require('../admission-helpers').feeName(p), amount: p.amount, status: p.status, date: p.date, receipt: p.status === 'Paid' && p.receipt_token ? `/api/public/receipt/${p.receipt_token}.pdf` : null })),
-      pay_online: (await require('../billing').liveState(db)).live,
+      // Pay now: from 3 days before the due date (and when overdue) once online paying is on, or whenever the fee
+      // already has a payment link (the team made one).
+      payments: pays.map(p => ({ id: p.id, stage: p.stage, label: require('../admission-helpers').feeName(p), amount: p.amount, status: p.status, date: p.date,
+        receipt: p.status === 'Paid' && p.receipt_token ? `/api/public/receipt/${p.receipt_token}.pdf` : null,
+        can_pay: p.status === 'Pending' && (Boolean(links[p.id]) || (paying && p.date <= addDays(today(), PL.AUTO_DAYS))),
+        opens_on: p.status === 'Pending' && paying && !links[p.id] && p.date > addDays(today(), PL.AUTO_DAYS) ? addDays(p.date, -PL.AUTO_DAYS) : null })),
+      pay_online: paying || Object.keys(links).length > 0,
       terms: (await termsText(db)).split('\n').map(x => x.trim()).filter(Boolean),
       after_course: await afterCourse(e),
     });

@@ -86,7 +86,7 @@ module.exports = (app, { db, access }) => {
     await audit(db, req.user, 'settings', 0, on ? 'payments_live' : 'payments_off', null, { mode: rzp.mode() });
     res.json(await status(db));
   });
-  app.get('/api/settings/reminder-schedule', perm('payments'), async (_req, res) => res.json(await reminders.schedule(db)));
+  app.get('/api/settings/reminder-schedule', perm(['payments', 'chase']), async (_req, res) => res.json(await reminders.schedule(db)));
   app.put('/api/settings/reminder-schedule', admin, async (req, res) => {
     const s = reminders.readSchedule(req.body);
     await putJson(db, reminders.KEY, s, req.user.id);
@@ -115,7 +115,7 @@ module.exports = (app, { db, access }) => {
   });
 
   // ---------- Payment links ----------
-  app.post('/api/payments/:id/link', perm('payments'), async (req, res) => {
+  app.post('/api/payments/:id/link', perm(['payments', 'chase']), async (req, res) => {
     const id = idParam(req.params.id);
     const live = (await billing.liveState(db)).live;
     if (!live && req.user.access_role !== 'admin') throw forbidden('Online payments are not live yet. The Admin can make test links in the meantime.');
@@ -141,12 +141,17 @@ module.exports = (app, { db, access }) => {
   });
 
   // ---------- Reminders ----------
-  app.get('/api/reminders/today', perm('payments'), async (req, res) => {
+  app.get('/api/reminders/today', perm(['payments', 'chase']), async (req, res) => {
     const live = (await billing.liveState(db)).live;
-    res.json({ ...(await reminders.dueToday(db)), live, can_link: rzp.configured() && (live || req.user.access_role === 'admin'), link_mode: rzp.mode() });
+    const due = await reminders.dueToday(db);
+    if (req.user.access_role === 'sales') { // Sales: their own students only
+      const own = new Set((await db.all(`SELECT s.id FROM students s JOIN candidates c ON c.id = s.candidate_id WHERE ${require('../sales-scope').OWN_SQL}`, { me: req.user.id })).map(r => r.id));
+      due.rows = due.rows.filter(r => own.has(r.student_id));
+    }
+    res.json({ ...due, live, can_link: rzp.configured() && (live || req.user.access_role === 'admin'), link_mode: rzp.mode() });
   });
   // The WhatsApp text for a fee (template + payment link when live); the person then presses Send in WhatsApp.
-  app.post('/api/payments/:id/reminder-message', perm('payments'), async (req, res) => {
+  app.post('/api/payments/:id/reminder-message', perm(['payments', 'chase']), async (req, res) => {
     const p = await paylinks.paymentRow(db, idParam(req.params.id));
     if (!p) throw notFound('Payment');
     if (p.status !== 'Pending') throw bad('This fee is already ' + p.status);
@@ -164,11 +169,12 @@ module.exports.publicRoutes = (app, { db }) => {
   });
 
   // Pay now (parent page): only once online payments are live; the fee must belong to that student page.
+  // Also when the fee already has a payment link (made by the team or automatically).
   app.post('/api/public/student/:token/pay/:paymentId', async (req, res) => {
-    if (!(await billing.liveState(db)).live) throw notFound('Not available');
     const p = await db.get(`SELECT p.id, p.status FROM payments p JOIN enrollments e ON e.id = p.enrollment_id
       WHERE e.share_token = ? AND p.id = ?`, [String(req.params.token || '').slice(0, 64), idParam(req.params.paymentId)]);
     if (!p) throw notFound('Fee');
+    if (!(await billing.liveState(db)).live && !(await paylinks.openLinks(db, [p.id]))[p.id]) throw notFound('Not available');
     if (p.status !== 'Pending') throw bad('This fee is already paid. Thank you!');
     const l = await paylinks.ensureLink(db, p.id, { base: baseUrl(req) }).catch(e => { throw bad(e.message); });
     res.json({ url: l.short_url, amount: l.amount });

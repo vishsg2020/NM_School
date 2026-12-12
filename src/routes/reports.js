@@ -79,6 +79,10 @@ module.exports = (app, { db , access }) => {
       const upcoming_pretests = (await db.all(`SELECT c.id, c.lead_id, c.student_name, c.pretest_at, c.status, c.time_confirmation, t.name teacher_name
         FROM candidates c LEFT JOIN teachers t ON t.id = c.pretest_teacher_id
         WHERE c.status IN ('Scheduled','Follow-up') AND c.pretest_at >= @t ORDER BY c.pretest_at LIMIT 10`, { t }));
+      // Fee reminders due today for their own students (Payments badge).
+      { const due = (await require('../reminders').dueToday(db).catch(() => ({ rows: [] }))).rows.filter(r => !r.done && !r.over_limit);
+        const own = new Set((await db.all(`SELECT s.id FROM students s JOIN candidates c ON c.id = s.candidate_id WHERE ${require('../sales-scope').OWN_SQL}`, { me: req.user.id })).map(r => r.id));
+        metrics.reminders_today = due.filter(r => own.has(r.student_id)).length; }
       return res.json({ role, today: t, month, metrics, upcoming_pretests });
     }
 

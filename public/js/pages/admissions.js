@@ -1,6 +1,6 @@
 import {
   api, get, esc, html, raw, pill, inr, fmtDate, fmtStamp, table, drawer, onSubmit, options, teacherOptions,
-  setQuery, toast, uid, todayLocal, stateBox, addDays, linkedFilters, wireLinked, clearLinked, copyText, state, isAdmin,
+  setQuery, toast, uid, todayLocal, stateBox, addDays, linkedFilters, wireLinked, clearLinked, copyText, state, isAdmin, canEdit,
 } from '../core.js';
 import { historyList } from '../history.js';
 import { feeLabel, feeWord } from '../shared.js';
@@ -503,7 +503,7 @@ export async function renderPayments(page, { query }) {
         { label: 'Follow-up', cell: x => followCell(x) },
         { label: 'Actions', cls: 'cell-actions', cell: x => (x.status === 'Pending' ? `${rt && rt.can_link ? `<button class="btn small primary" type="button" data-link="${x.id}">Payment link${rt.live ? '' : ' (test)'}</button> ` : ''}${rt && rt.live ? `<button class="btn small" type="button" data-remind-live="${x.id}">WhatsApp reminder</button>` : `<a class="btn small ${rt && rt.can_link ? '' : 'primary'}" target="_blank" rel="noopener" data-remind="${x.id}" href="${esc(whatsappUrl(x, remind, r.today))}">WhatsApp reminder</a>`} <button class="btn small" type="button" data-note="${x.id}">Note</button> ` : '')
           + (x.status === 'Paid' && x.receipt_no ? `<a class="btn small" href="/api/payments/${x.id}/receipt" target="_blank" rel="noopener" title="${esc(x.receipt_no)}">Receipt</a> ` : '')
-          + `<button class="btn small" type="button" data-pay="${x.id}">Update</button> <button class="btn small" type="button" data-hist="${x.id}">History</button>` },
+          + `${canEdit('payments') ? `<button class="btn small" type="button" data-pay="${x.id}">Update</button> ` : ''}<button class="btn small" type="button" data-hist="${x.id}">History</button>` },
       ], rows, { empty: 'No payments match these filters' });
     } catch (e) { if (my === seq) list.innerHTML = stateBox('error', 'Could not load payments', e.message); }
   }
@@ -616,6 +616,7 @@ function dueBadge(x, today) {
 function followCell(x) {
   if (x.status === 'Paid') return '<span class="muted">—</span>';
   const parts = [];
+  if (x.last_status) parts.push(`<span class="fu-st">${esc(x.last_status)}${x.last_contacted_on ? ` · ${esc(fmtDate(x.last_contacted_on))}` : ''}</span>`);
   if (x.next_date) parts.push(`<b>Next: ${esc(fmtDate(x.next_date))}</b>`);
   if (x.last_note) parts.push(`<span class="sub">${esc(x.last_note)}</span>`);
   parts.push(`<span class="sub">${x.reminders ? `Reminded ${x.reminders}× · last ${esc(fmtStamp(x.last_reminder_at))}` : 'Not reminded yet'}</span>`);
@@ -633,20 +634,31 @@ export function reminderText(x, s, today) {
 }
 const whatsappUrl = (x, s, today) => `https://wa.me/${waNumber(x.phone)}?text=${encodeURIComponent(reminderText(x, s, today))}`;
 
+const FU_STATUS = ['Promised to pay', 'Asked for more time', 'Paid, screenshot coming', 'Not reachable', 'Wants to stop the course', 'Other'];
 function followUpForm(x, after) {
+  const td = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10); // today in India
   drawer({
     title: `Follow-up: ${x.student_name}`,
     body: html`<form id="fu-form" novalidate>
       <p class="muted">${esc(feeLabel(x))} ${inr(x.amount)} · due ${fmtDate(x.date)}${raw(x.reminders ? ` · reminded ${x.reminders}×` : '')}</p>
+      <div class="grid2"><div class="field"><label for="fu-on">Followed up on *</label><input id="fu-on" name="contacted_on" type="date" value="${td}" max="${td}" required></div>
+        <div class="field"><label for="fu-how">How</label><select id="fu-how" name="how">${raw(options([['call', 'Phone call'], ['whatsapp', 'WhatsApp'], ['class', 'Spoke at class']], 'call'))}</select></div></div>
+      <div class="field"><label for="fu-st">Current status *</label><select id="fu-st" name="follow_status" required><option value="">Choose…</option>${raw(options(FU_STATUS.map(v => [v, v]), x.last_status || ''))}</select></div>
       <div class="field"><label for="fu-note">Note</label><textarea id="fu-note" name="note" rows="3" maxlength="1000" placeholder="e.g. Father said he will pay after salary"></textarea></div>
       <div class="field"><label for="fu-next">Promised / next follow-up date</label><input id="fu-next" name="next_date" type="date" value="${x.next_date || ''}"></div>
-      <p class="small muted">Notes and reminders are kept in the payment's History.</p>
+      <div id="fu-past" aria-live="polite"></div>
     </form>`,
-    foot: '<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="fu-form">Save note</button>',
-    onMount: (d, close) => onSubmit(d.querySelector('#fu-form'), async v => {
-      await api('POST', `/api/payments/${x.id}/notes`, v);
-      close(); toast('Note saved'); after && after();
-    }),
+    foot: '<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit" form="fu-form">Save follow-up</button>',
+    onMount: (d, close) => {
+      get(`/api/payments/${x.id}/followups`).then(rows => {
+        const box = d.querySelector('#fu-past'); if (!box || !rows.length) return;
+        box.innerHTML = `<h3 class="fu-h">Earlier follow-ups</h3><ul class="fu-past">${rows.map(r => `<li><span class="muted">${esc(fmtDate(r.contacted_on || r.created_at.slice(0, 10)))}</span> · ${esc(r.how || 'Note')}${r.follow_status ? ` · <b>${esc(r.follow_status)}</b>` : ''}${r.next_date ? ` · next ${esc(fmtDate(r.next_date))}` : ''}${r.note ? ` · “${esc(r.note)}”` : ''}${r.by_name ? ` · ${esc(r.by_name)}` : ''}</li>`).join('')}</ul>`;
+      }).catch(() => {});
+      onSubmit(d.querySelector('#fu-form'), async v => {
+        await api('POST', `/api/payments/${x.id}/notes`, v);
+        close(); toast('Follow-up saved'); after && after();
+      });
+    },
   });
 }
 

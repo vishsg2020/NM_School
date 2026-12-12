@@ -174,8 +174,8 @@ test('Paid / Pending / Overdue totals are correct and edits are audited', async 
   assert.ok(h.length >= 2); assert.equal(h[0].before.status, 'Pending'); assert.equal(h[0].after.status, 'Paid'); assert.equal(h[0].user_name, 'Anasooya');
   // reverting Paid needs a reason
   assert.equal((await M.patch(`/api/payments/${finalPay.id}`, { status: 'Pending' })).status, 400);
-  // sales and teachers can't see payments
-  assert.equal((await S.get('/api/payments')).status, 403);
+  // teachers can't see payments; Sales see only their own students' fees (Dec 2026: Chase fees)
+  assert.equal((await S.get('/api/payments')).status, 200);
   assert.equal((await T1.get('/api/payments')).status, 403);
   assert.equal((await T1.get(`/api/enrollments/${enrollment.id}`)).data.total_fee, undefined);
 });

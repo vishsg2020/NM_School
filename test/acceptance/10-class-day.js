@@ -51,7 +51,7 @@ test('Next class: Join opens N minutes before (setting), Meet link only once ope
     assert.equal(f.data.links.page.token, token);
     assert.equal(typeof f.data.links.outstanding, 'number');
     assert.ok(Array.isArray(f.data.links.leave));
-    assert.equal((await S.get(`/api/students/${e.student_id}/family`)).status, 403);
+    assert.ok([403, 404].includes((await S.get(`/api/students/${e.student_id}/family`)).status), 'not for Sales');
     assert.equal(typeof (await M.get(`/api/classes/${cl.id}`)).data.family_registered, 'boolean');
     // The family home installs like an app.
     const mf = await fetch(`${base}/family.webmanifest`); assert.equal(mf.status, 200);

@@ -130,7 +130,7 @@ module.exports = (app, { db, access }) => {
   app.get('/api/students/:id/class-day', P, async (req, res) => {
     const sid = idParam(req.params.id);
     const isMgr = req.user.role === 'manager';
-    const s = await db.get(`SELECT s.id, s.ml_home, c.student_name, c.first_name, c.age, c.family_tz, c.parent_name FROM students s JOIN candidates c ON c.id = s.candidate_id WHERE s.id = ?`, [sid]);
+    const s = await db.get(`SELECT s.id, s.ml_home, c.whatsapp_link, c.student_name, c.first_name, c.age, c.family_tz, c.parent_name FROM students s JOIN candidates c ON c.id = s.candidate_id WHERE s.id = ?`, [sid]);
     if (!s) throw notFound('Student');
     // ?class=ID: the page for one chosen class (opened from Today, the calendar or Class Activity), any day.
     const cid = req.query.class ? idParam(req.query.class) : null;
@@ -195,7 +195,7 @@ module.exports = (app, { db, access }) => {
     res.json({
       picked: !!picked, next_todo: todo ? todo.id : null,
       now, start_before: START_BEFORE, no_show_after: NO_SHOW_AFTER,
-      student: { id: s.id, name: s.student_name, first: s.first_name || s.student_name.split(' ')[0], age: s.age, ml_home: s.ml_home, parent: s.parent_name, family_zone: s.family_tz || null, family_now: zoneNow, happy_family: happy },
+      student: { id: s.id, name: s.student_name, first: s.first_name || s.student_name.split(' ')[0], age: s.age, ml_home: s.ml_home, parent: s.parent_name, family_zone: s.family_tz || null, family_now: zoneNow, happy_family: happy, class_group: s.whatsapp_link || null },
       grad_ids,
       course: e ? { id: e.id, course: e.course, class_mode: e.class_mode, status: e.status, total: e.total_classes, done: e.completed_classes, teacher: e.teacher_name, meet_link: !!e.meet_link } : null,
       today: withMs(today), last: last || null, next: next.map(withMs), tips,

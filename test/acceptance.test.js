@@ -40,3 +40,4 @@ require('./acceptance/35-css-layout');
 require('./acceptance/36-teacher-profile');
 require('./acceptance/37-teacher-suggestions');
 require('./acceptance/38-well-wishers');
+require('./acceptance/39-parent-app-sales');

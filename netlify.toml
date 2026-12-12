@@ -36,6 +36,10 @@
 [functions."push-alerts"]
   schedule = "*/5 * * * *"
 
+# Payment links for fees due within 3 days (Dec 2026): every hour, at 20 past.
+[functions."fee-links"]
+  schedule = "20 * * * *"
+
 # API → function. Express keeps seeing /api/... paths.
 [[redirects]]
   from = "/api/*"

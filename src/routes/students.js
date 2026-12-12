@@ -14,6 +14,7 @@ module.exports = (app, { db, access }) => {
   app.get('/api/students', perm('students'), async (req, res) => {
     const q = req.query; const where = []; const p = {};
     if (req.user.role === 'teacher') { where.push('EXISTS (SELECT 1 FROM enrollments x WHERE x.student_id = s.id AND x.teacher_id = @me)'); p.me = req.user.teacher_id; }
+    if (req.user.access_role === 'sales') { where.push(require('../sales-scope').OWN_SQL); p.me = req.user.id; } // Sales: their own students
     // Removed (archived) students are hidden unless asked for (PT-03).
     if (q.status === 'archived') where.push('s.archived_at IS NOT NULL'); else where.push('s.archived_at IS NULL');
     if (q.status === 'flagged') where.push('s.flagged_at IS NOT NULL');

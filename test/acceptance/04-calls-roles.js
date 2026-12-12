@@ -210,7 +210,7 @@ test('Royalty, fee targets per rep, and ST-07 pause / restart / terminate', asyn
   const ids = {};
   for (const d of ['2026-10-05', '2026-10-07', '2026-10-09', '2026-10-12', '2026-10-14', '2026-10-16', '2026-10-19']) ids[d] = await book(`${d}T17:00`);
   for (const d of ['2026-10-05', '2026-10-07']) assert.equal((await M.patch(`/api/classes/${ids[d]}`, { status: 'Completed', attendance: 'Present' })).status, 200);
-  assert.equal((await S.post(`/api/enrollments/${e.id}/pause`, { from: '2026-10-12', reason: 'x' })).status, 403);
+  assert.ok([403, 404].includes((await S.post(`/api/enrollments/${e.id}/pause`, { from: '2026-10-12', reason: 'x' })).status), 'Sales cannot pause');
   // Pause: preview, then remove the scheduled classes from that date
   r = await M.post(`/api/enrollments/${e.id}/pause?preview=1`, { from: '2026-10-12' });
   assert.equal(r.data.preview, true); assert.equal(r.data.classes_removed, 4);

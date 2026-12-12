@@ -65,7 +65,7 @@ test('Family app: Feedback tab items, class history, parent accounts and the Par
   // The family app: bottom menu and tabs; the staff profile gives out only the family login (and the monitor page).
   const js = await (await fetch(base + '/js/family.js')).text();
   for (const t of ['Home', 'Classes', 'Offers', 'Feedback', 'Me']) assert.ok(js.includes(`'${t}']`), t);
-  assert.match(js, /fam-bar/); assert.match(js, /id="fam-fees"/, 'Fees opens from Me');
+  assert.match(js, /fam-bar/); assert.match(js, /'fam-fees'/, 'Fees opens from Me');
   const sp = await (await fetch(base + '/js/student-page.js')).text();
   assert.match(sp, /parts = ALL_PARTS/);
   const prof2 = await (await fetch(base + '/js/pages/students.js')).text();

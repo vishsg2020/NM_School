@@ -123,6 +123,7 @@ function createApp(realDb) {
   require('./routes/royalty').publicRoutes(app, ctx);
   require('./routes/device-check').publicRoutes(app, ctx);
   app.use('/api', requireAuth);
+  app.use(require('./sales-scope').guard(ctx.db)); // Sales: only their own students, enrollments and payments
   require('./routes/users')(app, ctx);
   require('./routes/teachers')(app, ctx);
   require('./routes/teacher-join')(app, ctx);

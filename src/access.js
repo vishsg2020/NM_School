@@ -21,8 +21,9 @@ const AREAS = [
   { key: 'calls', name: 'Calls & leads', note: 'tele team calls, targets', own: ['sales'] },
   { key: 'slots', name: 'Free class times & groups', note: 'free times, suggested groups, plan a group' },
   { key: 'admissions', name: 'Admissions', note: 'admission setup, renewals' },
-  { key: 'students', name: 'Students', note: 'profiles, pause / terminate', own: ['teacher'] },
+  { key: 'students', name: 'Students', note: 'profiles, pause / terminate', own: ['teacher', 'sales'] },
   { key: 'payments', name: 'Payments & fees', note: 'record, waive, reminders' },
+  { key: 'chase', name: 'Chase fees', note: 'WhatsApp reminders, payment links, follow-up notes', own: ['sales'] },
   { key: 'classes', name: 'Calendar & Class Activity', note: 'schedule, record classes', own: ['teacher'] },
   { key: 'teachers', name: 'Teachers & pay', note: 'setup, hours, pay' },
   { key: 'leave', name: 'Leave & holidays', note: 'teacher leave, family choices, holidays, NM Office sync' },
@@ -30,8 +31,8 @@ const AREAS = [
 ];
 // Today's access (before roles could be changed) plus the two new roles. Admin always has everything.
 const DEFAULTS = {
-  manager: { share: 'edit', dashboard: 'edit', pretests: 'edit', results: 'edit', calls: 'edit', slots: 'edit', admissions: 'edit', students: 'edit', payments: 'edit', classes: 'edit', teachers: 'edit', leave: 'edit', reports: 'view' },
-  sales: { share: 'edit', dashboard: 'view', pretests: 'edit', results: 'view', calls: 'edit', slots: 'view' },
+  manager: { share: 'edit', dashboard: 'edit', pretests: 'edit', results: 'edit', calls: 'edit', slots: 'edit', admissions: 'edit', students: 'edit', payments: 'edit', chase: 'edit', classes: 'edit', teachers: 'edit', leave: 'edit', reports: 'view' },
+  sales: { share: 'edit', dashboard: 'view', pretests: 'edit', results: 'view', calls: 'edit', slots: 'view', students: 'view', chase: 'edit' },
   teacher: { dashboard: 'view', pretests: 'view', results: 'edit', students: 'view', classes: 'edit' },
   viewer: { dashboard: 'view', reports: 'view' },
 };

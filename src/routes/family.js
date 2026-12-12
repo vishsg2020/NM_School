@@ -60,7 +60,7 @@ const plusDays = n => new Date(Date.now() + n * 864e5).toISOString();
 
 /** The family's children: every student whose parent number is the family's number (siblings included). */
 const kidsOf = async (db, f) => (await db.all(`SELECT s.*, c.first_name, c.last_name, c.student_name, c.parent_name, c.parent_relationship, c.gender, c.email,
-    c.location, c.family_tz, c.address, c.phone, c.age
+    c.location, c.family_tz, c.address, c.phone, c.age, c.whatsapp_link
   FROM students s JOIN candidates c ON c.id = s.candidate_id
   WHERE s.archived_at IS NULL AND right(c.phone_norm, 9) = ? ORDER BY s.id`, [tail(f.phone_norm)])).filter(k => same(k.phone, f.phone_norm));
 
@@ -149,7 +149,7 @@ module.exports = (app, { db, access }) => {
 
   // Student profile → Family login box.
   app.get('/api/students/:id/family', staff, async (req, res) => {
-    const s = await db.get(`SELECT s.*, c.phone, c.phone_norm FROM students s JOIN candidates c ON c.id = s.candidate_id WHERE s.id = ?`, [idParam(req.params.id)]);
+    const s = await db.get(`SELECT s.*, c.phone, c.phone_norm, c.whatsapp_link, c.whatsapp_group_at FROM students s JOIN candidates c ON c.id = s.candidate_id WHERE s.id = ?`, [idParam(req.params.id)]);
     if (!s) throw notFound('Student');
     const f = await findFamily(db, s.phone_norm);
     const sessions = f ? (await db.get('SELECT COUNT(*)::int AS n FROM family_sessions WHERE family_id = ? AND expires_at > ?', [f.id, new Date().toISOString()])).n : 0;
@@ -158,7 +158,8 @@ module.exports = (app, { db, access }) => {
     // what is outstanding (Pay now is on the student page) and leave choices waiting for the family.
     const e = await db.get(`SELECT id, status FROM enrollments WHERE student_id = ?
       ORDER BY CASE status WHEN 'Active' THEN 0 WHEN 'Paused' THEN 1 WHEN 'Upcoming' THEN 2 ELSE 3 END, id DESC LIMIT 1`, [s.id]);
-    let links = { page: null, monitor: s.monitor_token ? { token: s.monitor_token } : null, rate: null, outstanding: 0, leave: [] };
+    const mon = await require('./student-actions').ensureMonitor(db, s.id); // on for every student unless switched off
+    let links = { page: null, monitor: mon ? { token: mon } : null, rate: null, outstanding: 0, leave: [] };
     if (e && !s.archived_at) {
       const since = new Date(Date.parse(today() + 'T00:00:00Z') - 7 * 864e5).toISOString().slice(0, 10);
       const cl = await db.get(`SELECT cl.id, cl.scheduled_at, f.token, f.submitted_at FROM classes cl
@@ -176,6 +177,7 @@ module.exports = (app, { db, access }) => {
     res.json({
       phone: s.phone, registered_at: s.registered_at, last_login_at: f ? f.last_login_at : null, signed_in_phones: sessions, last_link: link,
       dob: s.dob, ml_home: s.ml_home, instagram: s.instagram, photo_consent: s.photo_consent, links,
+      class_group: s.whatsapp_link ? { url: s.whatsapp_link, at: s.whatsapp_group_at } : null, monitor_off: !!s.monitor_off,
     });
   });
 
@@ -380,6 +382,11 @@ module.exports.publicRoutes = (app, { db }) => {
         id: k.id, name: k.first_name || k.student_name.split(' ')[0], full_name: k.student_name, registered: !!k.registered_at,
         course: e ? { course: e.course, class_mode: e.class_mode, status: e.status, teacher: e.teacher_name, page: await ensureShareToken(db, e.id) } : null,
         rate, notes,
+        // Me: the progress (Monitor) page, the class WhatsApp group and the device check (on Home until it is done).
+        progress: await require('./student-actions').ensureMonitor(db, k.id),
+        class_group: k.whatsapp_link || null,
+        device: await (async () => { const d = await require('./device-check').ensureForCandidate(db, k.candidate_id);
+          return d ? { token: d.token, done_at: d.done_at, result: d.result, platform: d.details && d.details.info ? d.details.info.platform || null : null } : null; })(),
       });
     }
     res.set('Cache-Control', 'no-store');

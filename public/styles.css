@@ -1108,9 +1108,9 @@ details.more[open] > summary { margin-bottom: 10px; }
 .fee-card { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; border-radius: 12px; padding: 12px 14px; margin: 0 0 14px; border: 1px solid; }
 .fee-card > div { flex: 1 1 170px; min-width: 0; }
 .fee-card .fee-ic { font-size: 22px; line-height: 1; }
-.fee-card.soon { background: var(--turmeric-soft); border-color: #EBCF95; color: var(--turmeric-ink); }
-.fee-card.late { background: var(--red-soft); border-color: #E8C3BC; color: var(--red); }
-.fee-card.late .btn.primary { background: var(--red); border-color: var(--red); color: #fff; }
+.fee-card.fee-soon { background: var(--turmeric-soft); border-color: #EBCF95; color: var(--turmeric-ink); }
+.fee-card.fee-late { background: var(--red-soft); border-color: #E8C3BC; color: var(--red); }
+.fee-card.fee-late .btn.primary { background: var(--red); border-color: var(--red); color: #fff; }
 .fee-card .btn { flex: none; margin-left: auto; }
 .push-set .err-text:empty, .push-card .err-text:empty { display: none; }
 
@@ -1805,3 +1805,50 @@ progress.ww-bar::-moz-progress-bar { background: var(--green); border-radius: 9p
   .ph-only { display: inline; }
   .ww-lrow { grid-template-columns: 1fr auto; } .ww-lrow input:nth-child(2) { grid-column: 1; }
 }
+
+/* Family app, Dec 2026: Me tiles, device check card, progress page */
+.fam-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0 8px; }
+.fam-tile { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; background: #fff; border: 1px solid #E3E8E4;
+  border-radius: 16px; padding: 14px 13px 13px; min-height: 112px; font: inherit; color: var(--ink); text-decoration: none; cursor: pointer; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+.fam-tile:hover { border-color: #C8D8C0; } .fam-tile:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+.fam-tile b { font-size: 15px; line-height: 1.25; } .fam-tile small { font-size: 12.5px; color: var(--muted); line-height: 1.35; }
+.fam-tile-ic { font-size: 22px; width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; background: #EEF5E9; margin-bottom: 6px; }
+.fam-tile.red .fam-tile-ic { background: #FBE7E3; } .fam-tile.blue .fam-tile-ic { background: #E6EEFA; } .fam-tile.gold .fam-tile-ic { background: #FBF0D9; }
+.fam-tile.wide { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 12px; min-height: 0; }
+.fam-tile.wide .fam-tile-ic { margin: 0; } .fam-tile.wide small { margin-left: auto; }
+.fam-tile .fam-me-tag { position: absolute; top: 10px; right: 10px; margin: 0; }
+.fam-me-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 6px 2px 0; }
+.fam-me-foot .linkbtn { color: var(--green); font-weight: 600; }
+.fee-card.fee-dev { background: #E8F1FB; border-color: #B9CFE8; color: #23458F; }
+.fam-prog-act { gap: 8px; margin: 4px 0 12px; } .fam-prog .mon-sec { margin-top: 14px; }
+/* Family device check: Google Meet or WhatsApp video */
+.dc-q { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px 14px; margin: 12px 0 14px; background: #fff; }
+.dc-q legend { font-weight: 600; padding: 0 4px; } .dc-q p { margin: 0 0 10px; }
+.dc-opts { display: flex; flex-wrap: wrap; gap: 8px; }
+.dc-opts label { cursor: pointer; } .dc-opts input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.dc-opts span { display: inline-block; border: 1px solid #CFD8D2; border-radius: 999px; padding: 9px 15px; font-size: 14.5px; background: #fff; }
+.dc-opts input:checked + span { background: var(--green); border-color: var(--green); color: #fff; }
+.dc-opts input:focus-visible + span { outline: 3px solid var(--green); outline-offset: 2px; }
+.dvc-plat { margin: 4px 0 10px; font-size: 14px; }
+/* Class WhatsApp group helper */
+.cg-steps { padding-left: 20px; margin: 8px 0 12px; } .cg-steps > li { margin-bottom: 10px; }
+.cg-name { font-weight: 600; } .cg-mem { margin: 6px 0 0; padding-left: 18px; } .cg-steps .msg-box { margin-top: 6px; }
+/* Fee follow-ups */
+.fu-st { display: block; font-weight: 600; font-size: 13px; }
+.fu-h { font-size: 14px; margin: 14px 0 6px; } .fu-past { margin: 0; padding-left: 18px; font-size: 13.5px; } .fu-past li { margin-bottom: 5px; }
+.fam-tile .fam-me-tag { background: #B3261E; color: #fff; border-radius: 99px; padding: 2px 8px; font-size: 11.5px; font-weight: 700; }
+
+/* Side menu, Dec 2026: icons, Most used, All pages */
+.nav a { justify-content: flex-start; gap: 11px; }
+.nav .ni { flex: none; color: #6A786F; }
+.nav a:hover .ni, .nav a[aria-current="page"] .ni { color: var(--green); }
+.nav .nav-l { flex: 1; min-width: 0; }
+.nav .count { margin-left: auto; }
+.nav-all { display: flex; align-items: center; gap: 11px; width: 100%; border: 0; background: none; font: inherit; font-weight: 500; color: var(--ink); padding: 9px 10px 9px 12px; border-radius: 6px; cursor: pointer; text-align: left; margin-top: 6px; }
+.nav-all:hover { background: #F3F7F0; } .nav-all .ni { flex: none; color: #6A786F; }
+.nav-all .nav-caret { color: var(--muted); transition: transform .15s; } .nav-all[aria-expanded="true"] .nav-caret { transform: rotate(180deg); }
+.nav-sub { margin: 0 0 6px; padding: 0; border-left: 2px solid var(--line); margin-left: 21px; padding-left: 4px; }
+.nav-sub .nav-group { margin: 12px 8px 2px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; }
+.brand-logo { width: 78px; }
+@media (prefers-reduced-motion: reduce) { .nav-all .nav-caret { transition: none; } }
+.cp-who { justify-content: flex-start; flex-wrap: wrap; gap: 8px; } .cp-who h1 { margin-right: auto; }

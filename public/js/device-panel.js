@@ -26,7 +26,8 @@ export function devicePanel(el, dc, { candidateId, canSend, onChange }) {
   const grid = shown.length ? `<div class="dvc-grid">${shown.map(k => { const x = checks[k]; const ic = { ok: '✓', tip: '!', bad: '✕', wait: '…' }[x.s] || '…';
     return `<div class="dvc s-${esc(x.s)}"><b>${ic} ${esc(LABEL[k])}</b><span>${esc(x.text)}</span></div>`; }).join('')}</div>` : '';
   const t = tips(checks);
-  el.innerHTML = `<section class="panel dvc-panel"><h2>Device check</h2>${head}${grid}
+  const plat = { meet: 'Google Meet', whatsapp: 'WhatsApp video', either: 'Either is fine' }[(dc && dc.details && dc.details.info && dc.details.info.platform) || ''];
+  el.innerHTML = `<section class="panel dvc-panel"><h2>Device check</h2>${head}${plat ? `<p class="dvc-plat"><b>Easier for the family:</b> ${esc(plat)}</p>` : ''}${grid}
     ${t.length ? `<p class="small muted">Tip for the family: ${esc(t.join('; '))}.</p>` : ''}
     ${canSend ? `<div class="row"><button class="btn small${dc ? '' : ' primary'}" type="button" data-dvc-send><span class="waicon" aria-hidden="true"></span>${dc ? 'Send again on WhatsApp' : 'Send on WhatsApp'}</button></div>` : ''}</section>`;
   el.querySelector('[data-dvc-send]')?.addEventListener('click', async () => {

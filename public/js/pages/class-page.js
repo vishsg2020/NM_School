@@ -51,7 +51,7 @@ export async function renderClassPage(page, { id, classId = null }) {
   page.innerHTML = `<div class="cp">
     ${d.picked ? `<div class="notice info cp-picked" id="cp-picked"></div>` : ''}
     <div class="crumb small"><a href="#/students">Students</a> › ${esc(s.name)}</div>
-    <div class="cp-who"><h1>${esc(s.name)}</h1><a class="btn small" href="#/student/${s.id}?view=details">Student details</a>${s.happy_family ? `<span id="cp-happy">${happyBtn(s.happy_family)}</span>` : ''}</div>
+    <div class="cp-who"><h1>${esc(s.name)}</h1><a class="btn small" href="#/student/${s.id}?view=details">Student details</a>${s.class_group ? `<a class="btn small" href="${esc(s.class_group)}" target="_blank" rel="noopener">👥 Class group</a>` : ''}${s.happy_family ? `<span id="cp-happy">${happyBtn(s.happy_family)}</span>` : ''}</div>
     <div class="cp-facts">${co ? `<span class="chip">${esc(co.course)} · ${esc(co.class_mode)}</span><span class="chip">${co.done} of ${co.total} classes done</span>` : ''}
       ${s.family_now ? `<span class="chip g">Family's time now: ${esc(s.family_now)}</span>` : ''}${s.age ? `<span class="chip g">Age ${s.age}</span>` : ''}${s.ml_home ? `<span class="chip g">Malayalam at home: ${esc(s.ml_home.toLowerCase())}</span>` : ''}</div>
     <section class="cp-hero" id="cp-hero" aria-live="polite"></section>

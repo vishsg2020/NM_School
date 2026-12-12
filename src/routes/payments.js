@@ -51,7 +51,7 @@ module.exports = (app, { db, access }) => {
   });
 
   // ---------- Payments ----------
-  app.get('/api/payments', perm('payments'), async (req, res) => {
+  app.get('/api/payments', perm(['payments', 'chase']), async (req, res) => {
     await require('../billing').issueReceipts(db).catch(() => {}); // receipts for fees paid since the last look
     const q = req.query; const where = []; const p = { today: today() };
     if (['Paid', 'Pending', 'Waived'].includes(q.status)) { where.push('p.status = @status'); p.status = q.status; }
@@ -68,13 +68,17 @@ module.exports = (app, { db, access }) => {
     if (q.teacher) { where.push('e.teacher_id = @tid'); p.tid = idParam(q.teacher); }
     if (MODES.includes(q.format)) { where.push('e.class_mode = @fmt'); p.fmt = q.format; }
     if (q.q) { where.push('(c.student_name ILIKE @q OR c.lead_id ILIKE @q OR p.reference ILIKE @q)'); p.q = `%${q.q}%`; }
+    const sales = req.user.access_role === 'sales'; // Sales: their own students' fees only
+    if (sales) { where.push(require('../sales-scope').OWN_SQL); p.me = req.user.id; }
     const rows = await db.all(`
       SELECT p.*, e.student_id, e.course, e.total_fee, e.lead_id, c.student_name, c.parent_name, c.phone,
              r.name AS sales_rep_name, (p.status = 'Pending' AND p.date < @today) AS overdue,
              (SELECT COUNT(*) FROM payment_followups f WHERE f.payment_id = p.id AND f.kind = 'reminder') AS reminders,
              (SELECT MAX(f.created_at) FROM payment_followups f WHERE f.payment_id = p.id AND f.kind = 'reminder') AS last_reminder_at,
              (SELECT f.note FROM payment_followups f WHERE f.payment_id = p.id AND f.kind = 'note' ORDER BY f.id DESC LIMIT 1) AS last_note,
-             (SELECT f.next_date FROM payment_followups f WHERE f.payment_id = p.id AND f.next_date IS NOT NULL ORDER BY f.id DESC LIMIT 1) AS next_date
+             (SELECT f.next_date FROM payment_followups f WHERE f.payment_id = p.id AND f.next_date IS NOT NULL ORDER BY f.id DESC LIMIT 1) AS next_date,
+             (SELECT f.follow_status FROM payment_followups f WHERE f.payment_id = p.id AND f.kind = 'note' ORDER BY f.id DESC LIMIT 1) AS last_status,
+             (SELECT f.contacted_on FROM payment_followups f WHERE f.payment_id = p.id AND f.kind = 'note' AND f.contacted_on IS NOT NULL ORDER BY f.id DESC LIMIT 1) AS last_contacted_on
       FROM payments p JOIN enrollments e ON e.id = p.enrollment_id
       JOIN students s ON s.id = e.student_id JOIN candidates c ON c.id = s.candidate_id
       JOIN users r ON r.id = e.sales_rep_id
@@ -90,7 +94,13 @@ module.exports = (app, { db, access }) => {
     const rng = []; const rp = { today: p.today };
     if (p.df) { rng.push('date >= @df'); rp.df = p.df; }
     if (p.dt) { rng.push('date <= @dt'); rp.dt = p.dt; }
-    const summary = await db.get(`SELECT
+    const summary = sales ? { // Sales: the figures for their own students
+      students: new Set(rows.map(r => r.student_id)).size,
+      received: rows.filter(r => r.status === 'Paid' && (!p.df || r.date >= p.df) && (!p.dt || r.date <= p.dt)).reduce((a, r) => a + r.amount, 0),
+      received_count: rows.filter(r => r.status === 'Paid' && (!p.df || r.date >= p.df) && (!p.dt || r.date <= p.dt)).length,
+      pending: totals.pending, pending_count: rows.filter(r => r.status === 'Pending').length,
+      overdue: totals.overdue, overdue_count: rows.filter(r => r.overdue).length,
+    } : await db.get(`SELECT
         (SELECT COUNT(DISTINCT student_id) FROM enrollments) AS students,
         (SELECT COALESCE(SUM(amount),0) FROM payments WHERE status='Paid' ${rng.length ? 'AND ' + rng.join(' AND ') : ''}) AS received,
         (SELECT COUNT(*) FROM payments WHERE status='Paid' ${rng.length ? 'AND ' + rng.join(' AND ') : ''}) AS received_count,
@@ -143,7 +153,7 @@ module.exports = (app, { db, access }) => {
     res.json({ ok: true });
   });
 
-  app.get('/api/payments/:id/history', perm('payments'), async (req, res) => {
+  app.get('/api/payments/:id/history', perm(['payments', 'chase']), async (req, res) => {
     res.json(await history(db, 'payment', idParam(req.params.id)));
   });
 };

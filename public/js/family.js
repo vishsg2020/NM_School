@@ -2,6 +2,7 @@
 import { practiceBand, notePractice } from './practice-band.js';
 practiceBand(); // a link made during Demo time: yellow "Practice link" band
 import { mountStudentPage, payNow } from './student-page.js';
+import { monitorHtml } from './monitor-view.js';
 import { mountPushCard, mountPushSettings, turnOff } from './push.js';
 import { zoneOptions } from './tz.js';
 import { esc, MONTHS, shrinkPhoto } from './shared.js';
@@ -218,6 +219,15 @@ function homeScreenTip() {
     <button type="button" class="hs-x" id="hs-tip-x" aria-label="Hide this tip">✕</button></section>`;
 }
 
+// Device check: a card on Home until the family has done it (Dec 2026). Opens the same check page as the WhatsApp link.
+function deviceCard(kid) {
+  const d = kid.device;
+  if (!d || d.done_at || !kid.course) return '';
+  return `<section class="fee-card fee-dev" role="status"><span class="fee-ic" aria-hidden="true">💻</span>
+    <div><b>Check your phone or laptop · 2 minutes</b><div class="small">Camera, microphone, sound and internet, before ${esc(kid.name)}'s classes. This card goes once it's done.</div></div>
+    <a class="btn primary small" href="/d/${esc(d.token)}?from=app">Start check</a></section>`;
+}
+
 // Fees: one coloured card under the next class — amber when due within a week, red when overdue. Gone once paid.
 const FEE_SOON = 7;
 function feeCard(el, s, token) {
@@ -233,10 +243,10 @@ function feeCard(el, s, token) {
   const more = (red ? late : soon).length > 1 ? ` (${(red ? late : soon).length} fees)` : '';
   const when = red ? (n < 0 ? `overdue by ${-n} day${n === -1 ? '' : 's'}` : 'overdue') : n === 0 ? 'due today' : n === 1 ? 'due tomorrow' : `due on ${day(p.date)}`;
   const wa = `https://wa.me/919645209001?text=${encodeURIComponent(`Hi, about ${String(s.student || 'my child').split(' ')[0]}'s fee (${when}).`)}`;
-  el.innerHTML = `<section class="fee-card ${red ? 'late' : 'soon'}" role="status"><span class="fee-ic" aria-hidden="true">💳</span>
+  el.innerHTML = `<section class="fee-card ${red ? 'fee-late' : 'fee-soon'}" role="status"><span class="fee-ic" aria-hidden="true">💳</span>
     <div><b>Fee ${esc(when)} · ₹${total.toLocaleString('en-IN')}${esc(more)}</b>
       <div class="small">${esc(p.label || (p.stage === 'Extra' ? 'Extra class' : 'Course fee'))}${red ? '. Please pay to keep the classes going.' : ''}</div></div>
-    ${s.pay_online ? `<button class="btn primary small" type="button" data-fee-pay="${p.id}">Pay now</button>`
+    ${p.can_pay ? `<button class="btn primary small" type="button" data-fee-pay="${p.id}">Pay now</button>`
       : `<a class="btn small" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp us</a>`}</section>`;
   el.querySelector('[data-fee-pay]')?.addEventListener('click', ev => payNow(token, p.id, ev.currentTarget));
 }
@@ -412,7 +422,7 @@ async function home(me, kidId) {
   tracker.taskClose();
   // Floating bottom menu: Home · Classes · Offers · Feedback · Me (the hash links to a tab; #fees opens Fees, under Me).
   const TABS = [['home', 'Home'], ['classes', 'Classes'], ['offers', 'Offers'], ['feedback', 'Feedback'], ['me', 'Me']];
-  const VIEWS = [...TABS.map(t => t[0]), 'fees'];
+  const VIEWS = [...TABS.map(t => t[0]), 'fees', 'progress'];
   const fromHash = location.hash.replace('#', '');
   let tab = VIEWS.includes(fromHash) ? fromHash : 'home';
   const fb = kid.feedback || { leave: [], ratings: [] };
@@ -434,11 +444,11 @@ async function home(me, kidId) {
   const go = t => { history.replaceState(null, '', `#${t}`); show(t); window.scrollTo(0, 0); };
   const show = async t => {
     tab = t; tracker.page(`family:${t}`);
-    const on = t === 'fees' ? 'me' : t; // Fees lives under Me
+    const on = t === 'fees' || t === 'progress' ? 'me' : t; // Fees and the progress page live under Me
     box.querySelectorAll('[data-tab]').forEach(a => a.toggleAttribute('aria-current', a.dataset.tab === on));
     if (t === 'home') {
       el.innerHTML = `<div class="row fam-top"><h2 class="fam-h">${esc(kid.name)}</h2></div>
-        <div id="fam-nc"></div><div id="fam-fee"></div><div id="fam-push"></div>${homeScreenTip()}${rateCard(kid)}${notesCard(kid)}<div id="fam-done"></div>`;
+        <div id="fam-nc"></div>${deviceCard(kid)}<div id="fam-fee"></div><div id="fam-push"></div>${homeScreenTip()}${rateCard(kid)}${notesCard(kid)}<div id="fam-done"></div>`;
       wireRate(el, kid);
       mountPushCard(el.querySelector('#fam-push'), { call, base: '/api/family/push',
         text: `Get a notification when Join opens, when ${kid.course ? esc(kid.course.teacher.split(' ')[0]) : 'the teacher'} starts the class or is running late, and if a class has to move.` });
@@ -460,7 +470,7 @@ async function home(me, kidId) {
         if (sp) spData = sp;
         if (sp) feeCard(el.querySelector('#fam-fee'), sp, page);
         if (sp && !(sp.payments || []).length) el.querySelector('#fam-sp').insertAdjacentHTML('afterbegin', '<p class="muted">No fees on record yet.</p>');
-        if (sp && !sp.pay_online && (sp.payments || []).some(x => x.status !== 'Paid')) el.insertAdjacentHTML('beforeend', '<p class="small muted">To pay, please WhatsApp us on <a href="https://wa.me/919645209001">+91 96452 09001</a>.</p>');
+        if (sp && !sp.pay_online && (sp.payments || []).some(x => x.status !== 'Paid')) el.insertAdjacentHTML('beforeend', '<p class="small muted fam-paywa">To pay, please WhatsApp us on <a href="https://wa.me/919645209001">+91 96452 09001</a>.</p>');
       } else el.querySelector('#fam-sp').innerHTML = '<p class="muted">No fees on record yet.</p>';
     } else if (t === 'offers') {
       el.innerHTML = `<h2 class="fam-h">Offers &amp; events</h2>${offersCards(offers)}`;
@@ -471,29 +481,56 @@ async function home(me, kidId) {
       el.innerHTML = `<h2 class="fam-h">Feedback</h2>${rateCard(kid)}${feedbackCards(kid, fb)}<div id="fam-team"></div>`;
       wireRate(el, kid);
       if (kid.course) await teamCards(el, kid);
+    } else if (t === 'progress') {
+      el.innerHTML = `<button type="button" class="fam-back" id="fam-back">‹ Me</button><h2 class="fam-h">Progress page</h2>
+        <p class="small muted">The same page grandparents or a sponsor see, without signing in.</p>
+        ${kid.progress ? `<div class="row fam-prog-act"><a class="btn primary small" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`${kid.name}'s Malayalam classes at Nalla Malayalam Language Academy: ${location.origin}/m/${kid.progress}`)}">Share on WhatsApp</a><button class="btn small" type="button" id="fam-prog-copy">Copy link</button></div>` : ''}
+        <div id="fam-prog" class="fam-prog"><p class="muted">Loading…</p></div>`;
+      el.querySelector('#fam-back').addEventListener('click', () => go('me'));
+      el.querySelector('#fam-prog-copy')?.addEventListener('click', async ev => {
+        try { await navigator.clipboard.writeText(`${location.origin}/m/${kid.progress}`); ev.target.textContent = 'Copied ✓'; } catch { ev.target.textContent = `${location.origin}/m/${kid.progress}`; }
+      });
+      const pg = el.querySelector('#fam-prog');
+      if (!kid.progress) pg.innerHTML = '<p class="muted">The progress page is switched off for your family. Ask us on WhatsApp if you would like it.</p>';
+      else {
+        try {
+          const r = await fetch(`/api/public/monitor/${encodeURIComponent(kid.progress)}`, { headers: { 'X-Requested-With': 'nm-app' } });
+          if (!r.ok) throw new Error();
+          pg.innerHTML = monitorHtml(await r.json());
+        } catch { pg.innerHTML = '<p class="muted">Could not load the progress page. Please try again.</p>'; }
+      }
     } else {
+      // Me: tiles (Dec 2026). Fees carries a Due tag; the device check, progress page and class group have their own tiles.
+      const dv = kid.device;
+      const tile = (id, ic, title, sub, cls = '', extra = '', href = '') => href
+        ? `<a class="fam-tile ${cls}" href="${esc(href)}" target="_blank" rel="noopener"><span class="fam-tile-ic" aria-hidden="true">${ic}</span><b>${title}</b><small>${sub}</small>${extra}</a>`
+        : `<button class="fam-tile ${cls}" type="button" id="${id}"><span class="fam-tile-ic" aria-hidden="true">${ic}</span><b>${title}</b><small>${sub}</small>${extra}</button>`;
+      const due = dueTag(spData);
       el.innerHTML = `<h2 class="fam-h">Me</h2>
-        <section class="fam-me"><b>${esc(me.phone)}</b><div class="small muted">Your sign-in (WhatsApp number)</div></section>
-        <div class="fam-me-list">
-          <button class="fam-me-row" type="button" id="fam-edit"><span>👤</span><span><b>${esc(kid.name)}'s profile and your details</b><span class="small muted">Name, contact, address, event news</span></span></button>
-          <button class="fam-me-row" type="button" id="fam-fees"><span>💳</span><span><b>Fees</b><span class="small muted">What is due, Pay now and receipts</span></span>${dueTag(spData)}</button>
-          <button class="fam-me-row" type="button" id="fam-phones"><span>📱</span><span><b>Sign in on another phone</b><span class="small muted">Get a link for a second phone</span></span></button>
-          <section class="fam-pset hidden" id="fam-ph"><div id="fam-ph-in"></div></section>
-          <button class="fam-me-row" type="button" id="fam-bell"><span>🔔</span><span><b>Notifications</b><span class="small muted">What this phone is told about</span></span></button>
-          <section class="fam-pset hidden" id="fam-pset"><div id="fam-pset-in"></div></section>
-          <a class="fam-me-row" href="https://wa.me/919645209001" target="_blank" rel="noopener"><span>💬</span><span><b>WhatsApp us</b><span class="small muted">+91 96452 09001</span></span></a>
-          <a class="fam-me-row" href="https://www.nallamalayalam.in/" target="_blank" rel="noopener"><span>🌐</span><span><b>nallamalayalam.in</b><span class="small muted">Books and news</span></span></a>
-          <button class="fam-me-row" type="button" id="fam-signout"><span>↩</span><span><b>Sign out</b><span class="small muted">On this phone</span></span></button>
-        </div>`;
+        <div class="fam-tiles">
+          ${tile('fam-fees', '💳', 'Fees', 'What is due, Pay now and receipts', due ? 'red' : '', due)}
+          ${tile('fam-progress', '📈', 'Progress page', 'Classes and topics · share with grandparents')}
+          ${kid.class_group ? tile('', '👥', 'Class group', `WhatsApp group${kid.course ? ` with ${esc(kid.course.teacher.split(' ')[0])}` : ''}`, 'blue', '', kid.class_group) : ''}
+          ${dv ? tile('', '💻', 'Device check', dv.done_at ? `Done ${esc(day(dv.done_at.slice(0, 10)))} · check again` : 'Not done yet · 2 minutes', dv.done_at ? 'blue' : 'gold', '', `/d/${dv.token}?from=app`) : ''}
+          ${tile('fam-edit', '👤', `${esc(kid.name)}'s profile`, 'Your details, contact and event news', 'gold')}
+          ${tile('fam-bell', '🔔', 'Notifications', 'What this phone is told about')}
+          ${tile('fam-phones', '📱', 'Another phone', 'Sign in on a second phone')}
+          ${tile('', '💬', 'WhatsApp us', '+91 96452 09001', '', '', 'https://wa.me/919645209001')}
+          ${tile('', '🌐', 'nallamalayalam.in', 'Books and news', 'wide', '', 'https://www.nallamalayalam.in/')}
+        </div>
+        <section class="fam-pset hidden" id="fam-ph"><div id="fam-ph-in"></div></section>
+        <section class="fam-pset hidden" id="fam-pset"><div id="fam-pset-in"></div></section>
+        <div class="fam-me-foot"><span class="small muted">Signed in as <b>${esc(me.phone)}</b></span><button class="linkbtn" type="button" id="fam-signout">Sign out</button></div>`;
       el.querySelector('#fam-edit').addEventListener('click', () => profileForm(kid, { registering: false, done: () => start(kid.id) }));
       el.querySelector('#fam-signout').addEventListener('click', () => outBtn.click());
       el.querySelector('#fam-fees').addEventListener('click', () => go('fees'));
+      el.querySelector('#fam-progress').addEventListener('click', () => go('progress'));
       el.querySelector('#fam-phones').addEventListener('click', () => {
-        const p = el.querySelector('#fam-ph'); if (p.classList.toggle('hidden') === false) otherPhones(el.querySelector('#fam-ph-in'));
+        const p = el.querySelector('#fam-ph'); if (p.classList.toggle('hidden') === false) { otherPhones(el.querySelector('#fam-ph-in')); p.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
       });
       el.querySelector('#fam-bell').addEventListener('click', () => {
         const p = el.querySelector('#fam-pset'); const open = p.classList.toggle('hidden') === false;
-        if (open) mountPushSettings(el.querySelector('#fam-pset-in'), { call, base: '/api/family/push' });
+        if (open) { mountPushSettings(el.querySelector('#fam-pset-in'), { call, base: '/api/family/push' }); p.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
       });
     }
     tracker.seen(box);

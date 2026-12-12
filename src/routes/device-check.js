@@ -71,9 +71,19 @@ module.exports.publicRoutes = (app, { db }) => {
     const checks = {};
     for (const k of CHECKS) if (src[k]) checks[k] = { s: STATES.includes(src[k].s) ? src[k].s : 'wait', text: String(src[k].text || '').slice(0, 160) };
     const info = {};
-    for (const k of ['device', 'browser', 'mbps', 'ping_ms', 'resolution', 'battery_pct', 'headphones']) if (req.body.info && req.body.info[k] != null) info[k] = String(req.body.info[k]).slice(0, 60);
+    for (const k of ['device', 'browser', 'mbps', 'ping_ms', 'resolution', 'battery_pct', 'headphones', 'platform']) if (req.body.info && req.body.info[k] != null) info[k] = String(req.body.info[k]).slice(0, 60);
     await db.run('UPDATE family_device_checks SET done_at = now_iso(), result = ?, details = ? WHERE id = ?', [result, JSON.stringify({ checks, info }), d.id]);
     res.json({ ok: true });
   });
 };
 module.exports.forCandidate = forCandidate;
+/** The family app's device check: the student's link (made the first time the family opens the app). */
+module.exports.ensureForCandidate = async (db, candidateId) => {
+  let r = await forCandidate(db, candidateId);
+  if (r) return r;
+  await db.run(`INSERT INTO family_device_checks (candidate_id, token) VALUES (?, ?) ON CONFLICT (candidate_id) DO NOTHING`,
+    [candidateId, linkToken(crypto.randomBytes(18).toString('base64url'))]);
+  return forCandidate(db, candidateId);
+};
+/** "Google Meet", "WhatsApp video" or "Either is fine": what the family said suits them in the check. */
+module.exports.PLATFORMS = { meet: 'Google Meet', whatsapp: 'WhatsApp video', either: 'Either is fine' };
